@@ -6,7 +6,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 assert.ok(process.argv.length === 3 || process.argv.length === 4,
-  'Usage: node prepare.cjs <empty overlay directory> [note|checkout-money|operation-recovery|pos-state-persistence|pos-durable-recovery|pos-cart-revalidation|pos-complementary|auth-jwt|electronic-documents-http|billing-series|sale-void|quote-conversion|sales-detail-http|sales-listing-filters|commercial-dates-dashboard|reports]');
+  'Usage: node prepare.cjs <empty overlay directory> [note|checkout-money|operation-recovery|pos-state-persistence|pos-durable-recovery|pos-cart-revalidation|pos-complementary|auth-jwt|electronic-documents-http|billing-series|sale-void|quote-conversion|sales-detail-http|sales-listing-filters|commercial-dates-dashboard|reports|units-confirmation-dialogs]');
 const source = path.resolve(__dirname, '..');
 const destination = fs.realpathSync(process.argv[2]);
 const worktrees = execFileSync('git', ['worktree', 'list', '--porcelain', '-z'], {
@@ -104,6 +104,11 @@ const batches = new Map([
       'low-stock-report-page.component.vitest.ts',
       'reports-dashboard-page.component.vitest.ts',
     ],
+    helpers: [],
+  }],
+  ['units-confirmation-dialogs', {
+    base: 'src/app/',
+    suites: ['features/catalog/units-page.component.vitest.ts', 'shared/dialogs/confirm-dialog.component.vitest.ts'],
     helpers: [],
   }],
 ]);
