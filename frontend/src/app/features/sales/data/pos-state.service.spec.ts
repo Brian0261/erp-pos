@@ -1,8 +1,10 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { PosDraftState, PosReceiptRecovery, PosStateService } from "./pos-state.service";
 import { CreateSaleRequest } from "./sales.models";
 
 describe("POS draft exact decimal persistence", () => {
   const key = "erp_pos_sales_draft_v1";
+  const nativeSetItem = sessionStorage.setItem;
   let service: PosStateService;
   const operationId = "00000000-0000-4000-8000-000000000077";
   const pending = (): CreateSaleRequest => ({ operationId, warehouseId: 1, confirmedTotal: 2.45,
@@ -23,7 +25,12 @@ describe("POS draft exact decimal persistence", () => {
     payments: [{ paymentMethod: "CASH", amount: 2.45, reference: "" }],
   });
   beforeEach(() => { sessionStorage.removeItem(key); service = new PosStateService(); });
-  afterEach(() => sessionStorage.removeItem(key));
+  afterEach(() => {
+    vi.restoreAllMocks();
+    sessionStorage.removeItem(key);
+    expect(sessionStorage.setItem).toBe(nativeSetItem);
+    expect(sessionStorage.getItem(key)).toBeNull();
+  });
 
   it("stores decimal text, restores fractions and policy, and marks the snapshot for revalidation", () => {
     service.save(draft());
@@ -37,8 +44,8 @@ describe("POS draft exact decimal persistence", () => {
     expect(restored.cart[0].discountAmount).toBe(0.05);
     expect(restored.cart[0].quantityPolicy).toBe("DECIMAL_2");
     expect(restored.preliminaryTotal).toBe("2.45");
-    expect(restored.requiresRevalidation).toBeTrue();
-    expect(restored.validationIssues).toEqual([]);
+    expect(restored.requiresRevalidation).toBe(true);
+    expect(restored.validationIssues).toStrictEqual([]);
   });
   it("preserves legacy quantity, price and discount instead of truncating or clamping", () => {
     const legacy = draft(); delete legacy.formatVersion; delete legacy.cart[0].quantityPolicy;
@@ -49,7 +56,7 @@ describe("POS draft exact decimal persistence", () => {
     expect(restored.cart[0].salePrice).toBe(10.005);
     expect(restored.cart[0].discountAmount).toBe(25);
     expect(restored.cart[0].quantityPolicy).toBeUndefined();
-    expect(restored.requiresRevalidation).toBeTrue();
+    expect(restored.requiresRevalidation).toBe(true);
     expect(restored.validationIssues!.length).toBeGreaterThan(0);
     service.save(restored);
     expect(service.load()!.cart[0].quantity).toBe(0.125);
@@ -64,7 +71,7 @@ describe("POS draft exact decimal persistence", () => {
     expect(restored.cart[0].quantityInput).toBe("0.0005");
     expect(restored.cart[0].discountInput).toBe("0.505");
     expect(restored.payments[0].amountInput).toBe("not-a-number");
-    expect(restored.requiresRevalidation).toBeTrue();
+    expect(restored.requiresRevalidation).toBe(true);
     service.save(restored);
     expect(service.load()!.payments[0].amountInput).toBe("not-a-number");
   });
@@ -83,39 +90,43 @@ describe("POS draft exact decimal persistence", () => {
     expect(restored.preliminaryTotal).toBe("99.99");
     expect(restored.cart[0].quantity).toBe(0.26);
     expect(restored.cart[0].stockAvailable).toBe(0.255);
-    expect(restored.validationIssues!.some(issue => issue.includes("stock"))).toBeTrue();
+    expect(restored.validationIssues!.some(issue => issue.includes("stock"))).toBe(true);
   });
   it("marks unsupported formats and never defaults an unknown payment method to cash", () => {
     const state = draft(); state.formatVersion = 99;
     (state.payments[0] as { paymentMethod: string }).paymentMethod = "INVALID";
     sessionStorage.setItem(key, JSON.stringify(state));
     const restored = service.load()!;
-    expect(restored.requiresRevalidation).toBeTrue();
+    expect(restored.requiresRevalidation).toBe(true);
     expect(restored.payments[0].paymentMethod as string).toBe("INVALID");
-    expect(restored.validationIssues!.some(issue => issue.includes("formato"))).toBeTrue();
+    expect(restored.validationIssues!.some(issue => issue.includes("formato"))).toBe(true);
   });
   it("handles corrupt JSON and storage failure without dispatching any operation", () => {
     sessionStorage.setItem(key, "{"); expect(service.load()).toBeNull();
-    spyOn(sessionStorage, "setItem").and.throwError("Synthetic quota");
+    const setItem = vi.spyOn(sessionStorage, "setItem").mockImplementation(() => {
+      throw new Error("Synthetic quota");
+    });
     expect(() => service.save(draft())).not.toThrow();
+    expect(setItem).toHaveBeenCalledTimes(1);
+    expect(sessionStorage.getItem(key)).toBe("{");
   });
 
   for (const type of ["TICKET", "RECEIPT", "INVOICE"] as const) {
     it("round-trips explicit " + type + " intent with its owner and operation", () => {
       const state = { ...draft(), pendingSaleRequest: pending(), receiptRecovery: recovery(type) };
-      expect(service.save(state)).toBeTrue();
+      expect(service.save(state)).toBe(true);
       const loaded = service.load()!;
-      expect(loaded.pendingSaleRequest).toEqual(state.pendingSaleRequest);
-      expect(loaded.receiptRecovery).toEqual(state.receiptRecovery);
-      expect(Object.isFrozen(loaded.receiptRecovery)).toBeTrue();
-      if (type !== "TICKET") expect(Object.isFrozen(loaded.receiptRecovery!.payload)).toBeTrue();
+      expect(loaded.pendingSaleRequest).toStrictEqual(state.pendingSaleRequest);
+      expect(loaded.receiptRecovery).toStrictEqual(state.receiptRecovery);
+      expect(Object.isFrozen(loaded.receiptRecovery)).toBe(true);
+      if (type !== "TICKET") expect(Object.isFrozen(loaded.receiptRecovery!.payload)).toBe(true);
       expect(loaded.formatVersion).toBe(2);
     });
   }
   it("preserves a legacy pending request as unknown intent instead of defaulting to ticket", () => {
     const state = { ...draft(), pendingSaleRequest: pending() };
     sessionStorage.setItem(key, JSON.stringify(state)); const loaded = service.load()!;
-    expect(loaded.pendingSaleRequest).toEqual(state.pendingSaleRequest);
+    expect(loaded.pendingSaleRequest).toStrictEqual(state.pendingSaleRequest);
     expect(loaded.receiptRecovery!.receiptType).toBe("UNKNOWN");
     expect(loaded.receiptRecovery!.creationState).toBe("REVIEW_REQUIRED");
     expect(loaded.receiptRecovery!.operationId).toBe(operationId);
@@ -133,7 +144,7 @@ describe("POS draft exact decimal persistence", () => {
       if (invalid === "type") raw.receiptRecovery.receiptType = "unsupported";
       if (invalid === "state") raw.receiptRecovery.creationState = "CONFIRMED";
       sessionStorage.setItem(key, JSON.stringify(raw)); const loaded = service.load()!;
-      expect(loaded.pendingSaleRequest).toEqual(state.pendingSaleRequest);
+      expect(loaded.pendingSaleRequest).toStrictEqual(state.pendingSaleRequest);
       expect(loaded.receiptRecovery!.creationState).toBe("REVIEW_REQUIRED");
       expect(loaded.receiptRecovery!.receiptType).not.toBe("TICKET");
       if (invalid === "series" || invalid === "customer") expect(loaded.receiptRecovery!.payload).toBeNull();
@@ -143,13 +154,13 @@ describe("POS draft exact decimal persistence", () => {
   }
   it("keeps a possibly sent creation across normal save and clearDraft", () => {
     const state = { ...draft(), receiptRecovery: { ...recovery(), saleId: 77, creationState: "POSSIBLY_SENT" as const } };
-    expect(service.save(state)).toBeTrue(); service.clearDraft();
-    expect(service.load()!.receiptRecovery).toEqual(state.receiptRecovery);
+    expect(service.save(state)).toBe(true); service.clearDraft();
+    expect(service.load()!.receiptRecovery).toStrictEqual(state.receiptRecovery);
     expect(service.load()!.pendingSaleRequest).toBeNull();
   });
   it("keeps a known sale whose receipt has not yet been dispatched", () => {
     const state = { ...draft(), receiptRecovery: { ...recovery(), saleId: 77 } };
-    service.save(state); service.clearDraft(); expect(service.load()!.receiptRecovery).toEqual(state.receiptRecovery);
+    service.save(state); service.clearDraft(); expect(service.load()!.receiptRecovery).toStrictEqual(state.receiptRecovery);
   });
   it("preserves a corrupted ticket context for review instead of clearing its confirmed sale", () => {
     const raw = { ...draft(), receiptRecovery: { ...recovery("TICKET"), version: 9, saleId: 77 } };
@@ -160,15 +171,15 @@ describe("POS draft exact decimal persistence", () => {
   it("does not mutate its caller's context during serialization", () => {
     const context = recovery(); const original = structuredClone(context);
     service.save({ ...draft(), pendingSaleRequest: pending(), receiptRecovery: context });
-    expect(context).toEqual(original); expect(service.load()!.receiptRecovery).not.toBe(context);
+    expect(context).toStrictEqual(original); expect(service.load()!.receiptRecovery).not.toBe(context);
   });
   it("retains a confirmed document reference without requiring a pending sale request", () => {
     const context = { ...recovery(), saleId: 77, documentId: 901, creationState: "CONFIRMED" as const };
     service.save({ ...draft(), receiptRecovery: context });
-    expect(service.load()!.receiptRecovery).toEqual(context);
+    expect(service.load()!.receiptRecovery).toStrictEqual(context);
   });
   it("does not create receipt recovery state for an ordinary historical draft", () => {
     service.save(draft()); expect(service.load()!.receiptRecovery).toBeNull();
-    service.clearDraft(); expect(service.load()!.cart).toEqual([]);
+    service.clearDraft(); expect(service.load()!.cart).toStrictEqual([]);
   });
 });

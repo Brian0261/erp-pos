@@ -1,3 +1,4 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting, TestRequest } from '@angular/common/http/testing';
 import { provideZoneChangeDetection } from '@angular/core';
@@ -50,7 +51,13 @@ describe('LowStockReportPageComponent', () => {
     form = page.querySelector<HTMLFormElement>('form')!;
   });
 
-  afterEach(() => http.verify());
+  afterEach(() => {
+    try { http.verify(); } finally {
+      try { profile.complete(); } finally {
+        try { TestBed.resetTestingModule(); } finally { vi.restoreAllMocks(); }
+      }
+    }
+  });
 
   function resolveProfile(role: string): void {
     profile.next({ id: 'synthetic-stock', username: 'synthetic', email: 'synthetic@example.invalid', roles: [role] });
@@ -92,23 +99,23 @@ describe('LowStockReportPageComponent', () => {
     it(`allows ${role} to load the report with the default threshold`, () => {
       resolveProfile(role);
       const request = expectLoad('5');
-      expect(apply.disabled).toBeTrue();
+      expect(apply.disabled).toBe(true);
       expect(page.querySelector('.ui-kpi-grid')).not.toBeNull();
-      expect(tableRows()).toEqual([]);
+      expect(tableRows()).toStrictEqual([]);
 
       request.flush([mainStock]);
       fixture.detectChanges();
 
-      expect(apply.disabled).toBeFalse();
+      expect(apply.disabled).toBe(false);
       expect(alertText()).toBeUndefined();
-      expect(cellText(tableRows()[0])).toEqual(['Cuaderno', 'SYN-41', '-', 'Principal (#7)', '0.00', '5.00']);
+      expect(cellText(tableRows()[0])).toStrictEqual(['Cuaderno', 'SYN-41', '-', 'Principal (#7)', '0.00', '5.00']);
     });
   }
 
   it('keeps the initial empty row and disables Apply until the profile is known', () => {
     http.expectNone(request => request.url === endpoint);
     expect(threshold.value).toBe('5');
-    expect(apply.disabled).toBeTrue();
+    expect(apply.disabled).toBe(true);
     expect(page.querySelector('.ui-kpi-grid')).toBeNull();
     expect(alertText()).toBeUndefined();
     expectEmptyRow();
@@ -118,7 +125,7 @@ describe('LowStockReportPageComponent', () => {
     resolveProfile('CAJERO');
 
     http.expectNone(request => request.url === endpoint);
-    expect(apply.disabled).toBeTrue();
+    expect(apply.disabled).toBe(true);
     expect(page.querySelector('.ui-kpi-grid')).toBeNull();
     expect(alertText()).toBe('No tienes permisos para ver este reporte.');
     expectEmptyRow();
@@ -129,7 +136,7 @@ describe('LowStockReportPageComponent', () => {
     fixture.detectChanges();
 
     http.expectNone(request => request.url === endpoint);
-    expect(apply.disabled).toBeTrue();
+    expect(apply.disabled).toBe(true);
     expect(page.querySelector('.ui-kpi-grid')).toBeNull();
     expect(alertText()).toBe('No se pudo validar permisos del usuario.');
     expectEmptyRow();
@@ -145,7 +152,7 @@ describe('LowStockReportPageComponent', () => {
 
     http.expectNone(request => request.url === endpoint);
     expect(alertText()).toBe('El threshold debe ser mayor o igual a 0.');
-    expect(apply.disabled).toBeFalse();
+    expect(apply.disabled).toBe(false);
     expect(tableRows()[0]).toBe(previousRow);
   });
 
@@ -154,17 +161,17 @@ describe('LowStockReportPageComponent', () => {
     expectLoad('5').flush([]);
     fixture.detectChanges();
     expectEmptyRow();
-    expect(apply.disabled).toBeFalse();
+    expect(apply.disabled).toBe(false);
 
     submitThreshold('2');
-    expect(apply.disabled).toBeTrue();
-    expect(tableRows()).toEqual([]);
+    expect(apply.disabled).toBe(true);
+    expect(tableRows()).toStrictEqual([]);
     expectLoad('2').flush({}, { status: 500, statusText: 'Synthetic error' });
     fixture.detectChanges();
 
     expect(alertText()).toBe('Error interno del servidor. Intenta nuevamente.');
     expectEmptyRow();
-    expect(apply.disabled).toBeFalse();
+    expect(apply.disabled).toBe(false);
   });
 
   it('keeps previous rows when a reload fails', () => {
@@ -174,7 +181,7 @@ describe('LowStockReportPageComponent', () => {
     const [previousRow] = tableRows();
 
     submitThreshold('4');
-    expect(apply.disabled).toBeTrue();
+    expect(apply.disabled).toBe(true);
     expect(tableRows()[0]).toBe(previousRow);
     expectLoad('4').flush({}, { status: 500, statusText: 'Synthetic error' });
     fixture.detectChanges();
@@ -183,7 +190,7 @@ describe('LowStockReportPageComponent', () => {
     expect(tableRows().length).toBe(1);
     expect(tableRows()[0]).toBe(previousRow);
     expect(page.querySelector('.ui-empty-state')).toBeNull();
-    expect(apply.disabled).toBeFalse();
+    expect(apply.disabled).toBe(false);
   });
 
   it('moves retained rows by product and warehouse, updates their content and preserves filter focus', () => {
@@ -192,9 +199,9 @@ describe('LowStockReportPageComponent', () => {
     fixture.detectChanges();
     const [mainRow, secondaryRow, removedRow] = tableRows();
     const mainChip = mainRow.querySelector('.ui-chip')!;
-    expect(mainChip.classList.contains('ui-chip--danger')).toBeTrue();
+    expect(mainChip.classList.contains('ui-chip--danger')).toBe(true);
     expect(Array.from(page.querySelectorAll('.low-stock-table > thead > tr > th'), cell => cell.textContent?.trim()))
-      .toEqual(['Producto', 'SKU', 'Barcode', 'Almacen', 'Stock actual', 'Threshold']);
+      .toStrictEqual(['Producto', 'SKU', 'Barcode', 'Almacen', 'Stock actual', 'Threshold']);
     threshold.focus();
     expect(document.activeElement).toBe(threshold);
 
@@ -211,14 +218,14 @@ describe('LowStockReportPageComponent', () => {
     expect(reordered.length).toBe(2);
     expect(reordered[0]).toBe(secondaryRow);
     expect(reordered[1]).toBe(mainRow);
-    expect(cellText(reordered[0])).toEqual(['Cuaderno', 'SYN-41', '-', 'Secundario (#9)', '1.00', '6.00']);
-    expect(cellText(reordered[1])).toEqual(['Cuaderno', 'SYN-41', '-', 'Principal (#7)', '4.00', '6.00']);
+    expect(cellText(reordered[0])).toStrictEqual(['Cuaderno', 'SYN-41', '-', 'Secundario (#9)', '1.00', '6.00']);
+    expect(cellText(reordered[1])).toStrictEqual(['Cuaderno', 'SYN-41', '-', 'Principal (#7)', '4.00', '6.00']);
     expect(mainRow.querySelector('.ui-chip')).toBe(mainChip);
-    expect(mainChip.classList.contains('ui-chip--info')).toBeTrue();
-    expect(mainChip.classList.contains('ui-chip--danger')).toBeFalse();
-    expect(page.contains(removedRow)).toBeFalse();
+    expect(mainChip.classList.contains('ui-chip--info')).toBe(true);
+    expect(mainChip.classList.contains('ui-chip--danger')).toBe(false);
+    expect(page.contains(removedRow)).toBe(false);
     expect(page.querySelector('input[formControlName="threshold"]')).toBe(threshold);
     expect(document.activeElement).toBe(threshold);
-    expect(apply.disabled).toBeFalse();
+    expect(apply.disabled).toBe(false);
   });
 });

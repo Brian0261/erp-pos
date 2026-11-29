@@ -1,3 +1,4 @@
+import { describe, expect, it, beforeEach, afterEach, vi } from "vitest";
 import { ElementRef, provideZoneChangeDetection } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ConfirmDialogComponent } from '../../../shared/dialogs/confirm-dialog.component';
@@ -39,12 +40,14 @@ describe('POS checkout modal presentation and focus isolation', () => {
     TestBed.inject(ConfirmDialogService).cancel();
     if (!fixture.componentRef.hostView.destroyed) fixture.destroy();
     shell.remove(); document.body.style.overflow = previousOverflow;
+    vi.restoreAllMocks();
+    if (vi.isFakeTimers()) throw new Error("Checkout modal test left a simulated clock active");
   });
 
   it('elevates the ancestor context, isolates background and focuses the visible close action', async () => {
     await open();
-    expect(shell.classList.contains('has-checkout-modal')).toBeTrue();
-    expect(sidebar.inert).toBeTrue(); expect(trigger.inert).toBeTrue(); expect(confirmations.inert).toBeFalse();
+    expect(shell.classList.contains('has-checkout-modal')).toBe(true);
+    expect(sidebar.inert).toBe(true); expect(trigger.inert).toBe(true); expect(confirmations.inert).toBe(false);
     expect(document.body.style.overflow).toBe('hidden');
     expect(fixture.nativeElement.querySelector('[role="dialog"]').getAttribute('aria-modal')).toBe('true');
     expect(document.activeElement).toBe(panel().querySelector('.checkout-modal__close'));
@@ -53,9 +56,9 @@ describe('POS checkout modal presentation and focus isolation', () => {
   it('wraps Tab and Shift+Tab without leaving the checkout', async () => {
     await open(); const buttons = controls(), first = buttons[0], last = buttons[buttons.length - 1];
     first.focus(); const backwards = new KeyboardEvent('keydown', {key: 'Tab', shiftKey: true, cancelable: true});
-    fixture.componentInstance.onDialogKeydown(backwards); expect(backwards.defaultPrevented).toBeTrue(); expect(document.activeElement).toBe(last);
+    fixture.componentInstance.onDialogKeydown(backwards); expect(backwards.defaultPrevented).toBe(true); expect(document.activeElement).toBe(last);
     const forwards = new KeyboardEvent('keydown', {key: 'Tab', cancelable: true});
-    fixture.componentInstance.onDialogKeydown(forwards); expect(forwards.defaultPrevented).toBeTrue(); expect(document.activeElement).toBe(first);
+    fixture.componentInstance.onDialogKeydown(forwards); expect(forwards.defaultPrevented).toBe(true); expect(document.activeElement).toBe(first);
   });
 
   it('prevents programmatic sidebar focus while open', async () => {
@@ -64,7 +67,7 @@ describe('POS checkout modal presentation and focus isolation', () => {
 
   it('restores the original inert flags, scroll and launcher focus on close', async () => {
     sidebar.inert = true; await open(); fixture.componentRef.setInput('isOpen', false); fixture.detectChanges(); await fixture.whenStable();
-    expect(shell.classList.contains('has-checkout-modal')).toBeFalse(); expect(sidebar.inert).toBeTrue(); expect(trigger.inert).toBeFalse();
+    expect(shell.classList.contains('has-checkout-modal')).toBe(false); expect(sidebar.inert).toBe(true); expect(trigger.inert).toBe(false);
     expect(document.body.style.overflow).toBe(previousOverflow); expect(document.activeElement).toBe(trigger);
   });
 
@@ -73,8 +76,8 @@ describe('POS checkout modal presentation and focus isolation', () => {
     const pending = service.confirm({title: 'Synthetic confirmation', description: 'No commercial operation', confirmText: 'Confirm', cancelText: 'Cancel', variant: 'warning'});
     const action = document.createElement('button'); confirmations.append(action); action.focus();
     const event = new KeyboardEvent('keydown', {key: 'Tab', cancelable: true}); fixture.componentInstance.onDialogKeydown(event);
-    expect(event.defaultPrevented).toBeFalse(); expect(document.activeElement).toBe(action);
-    service.cancel(); expect(await pending).toBeFalse();
+    expect(event.defaultPrevented).toBe(false); expect(document.activeElement).toBe(action);
+    service.cancel(); expect(await pending).toBe(false);
   });
 
   it('announces and focuses uncertainty inside the modal without changing the recovery action', async () => {
@@ -88,7 +91,7 @@ describe('POS checkout modal presentation and focus isolation', () => {
   });
 
   it('preserves close/finalize outputs and receipt validation', async () => {
-    await open(); const close = spyOn(fixture.componentInstance.close, 'emit'), finalize = spyOn(fixture.componentInstance.finalize, 'emit');
+    await open(); const close = vi.spyOn(fixture.componentInstance.close, 'emit').mockReturnValue(undefined), finalize = vi.spyOn(fixture.componentInstance.finalize, 'emit').mockReturnValue(undefined);
     fixture.componentRef.setInput('receiptType', 'INVOICE'); fixture.componentRef.setInput('invoiceRucInvalid', true);
     fixture.componentRef.setInput('receiptValidationError', 'RUC requerido'); fixture.detectChanges();
     fixture.componentInstance.handleFinalize(); fixture.detectChanges(); expect(finalize).not.toHaveBeenCalled();
@@ -98,18 +101,18 @@ describe('POS checkout modal presentation and focus isolation', () => {
   });
 
   it('explains a blocked review and never emits while payment or verification is invalid',async()=>{
-    await open();const finalize=spyOn(fixture.componentInstance.finalize,'emit');fixture.componentRef.setInput('reviewBlockedReason','Falta completar el pago');fixture.detectChanges();
-    expect(panel().querySelector<HTMLButtonElement>('.checkout-modal__action--primary')!.disabled).toBeTrue();expect(panel().textContent).toContain('Falta completar el pago');
+    await open();const finalize=vi.spyOn(fixture.componentInstance.finalize,'emit');fixture.componentRef.setInput('reviewBlockedReason','Falta completar el pago');fixture.detectChanges();
+    expect(panel().querySelector<HTMLButtonElement>('.checkout-modal__action--primary')!.disabled).toBe(true);expect(panel().textContent).toContain('Falta completar el pago');
     fixture.componentInstance.handleFinalize();expect(finalize).not.toHaveBeenCalled();fixture.componentRef.setInput('reviewBlockedReason','');fixture.componentRef.setInput('verificationPending',true);fixture.detectChanges();fixture.componentInstance.handleFinalize();expect(finalize).not.toHaveBeenCalled();
   });
   it('keeps recovery reads available without applying new-sale field requirements to the saved operation',async()=>{
-    await open();const finalize=spyOn(fixture.componentInstance.finalize,'emit');fixture.componentRef.setInput('recoveryActive',true);fixture.componentRef.setInput('checkoutButtonLabel','COMPROBAR RESULTADO');fixture.componentRef.setInput('receiptValidationError','Intención original incompleta');fixture.detectChanges();
-    expect(panel().querySelector<HTMLFieldSetElement>('fieldset')!.disabled).toBeTrue();expect(panel().querySelector<HTMLButtonElement>('.checkout-modal__action--primary')!.disabled).toBeFalse();fixture.componentInstance.handleFinalize();expect(finalize).toHaveBeenCalledTimes(1);
+    await open();const finalize=vi.spyOn(fixture.componentInstance.finalize,'emit');fixture.componentRef.setInput('recoveryActive',true);fixture.componentRef.setInput('checkoutButtonLabel','COMPROBAR RESULTADO');fixture.componentRef.setInput('receiptValidationError','Intención original incompleta');fixture.detectChanges();
+    expect(panel().querySelector<HTMLFieldSetElement>('fieldset')!.disabled).toBe(true);expect(panel().querySelector<HTMLButtonElement>('.checkout-modal__action--primary')!.disabled).toBe(false);fixture.componentInstance.handleFinalize();expect(finalize).toHaveBeenCalledTimes(1);
   });
 
   it('releases presentation ownership on destruction without removing a pre-existing shell marker', async () => {
     shell.classList.add('has-checkout-modal'); await open(); fixture.componentInstance.ngOnDestroy();
-    expect(shell.classList.contains('has-checkout-modal')).toBeTrue(); expect(sidebar.inert).toBeFalse();
+    expect(shell.classList.contains('has-checkout-modal')).toBe(true); expect(sidebar.inert).toBe(false);
     expect(document.body.style.overflow).toBe(previousOverflow);
   });
 
@@ -117,32 +120,32 @@ describe('POS checkout modal presentation and focus isolation', () => {
     document.body.style.overflow = 'auto'; sidebar.inert = true; await open();
     const originalPanel = panel();
     for (let i = 0; i < 3; i++) fixture.componentInstance.checkoutPanel = new ElementRef(originalPanel);
-    expect(utility.inert).toBeTrue(); expect(posShell.inert).toBeTrue(); expect(confirmations.inert).toBeFalse();
+    expect(utility.inert).toBe(true); expect(posShell.inert).toBe(true); expect(confirmations.inert).toBe(false);
     expect(document.body.style.overflow).toBe('hidden');
     await close();
-    expect(utility.inert).toBeFalse(); expect(posShell.inert).toBeFalse(); expect(trigger.inert).toBeFalse();
-    expect(sidebar.inert).toBeTrue(); expect(document.body.style.overflow).toBe('auto');
-    expect(shell.classList.contains('has-checkout-modal')).toBeFalse(); expect(document.activeElement).toBe(trigger);
+    expect(utility.inert).toBe(false); expect(posShell.inert).toBe(false); expect(trigger.inert).toBe(false);
+    expect(sidebar.inert).toBe(true); expect(document.body.style.overflow).toBe('auto');
+    expect(shell.classList.contains('has-checkout-modal')).toBe(false); expect(document.activeElement).toBe(trigger);
   });
 
   it('restores normal recovery hit-testing and focus after the uncertainty notice re-renders the open panel', async () => {
     await open(); const originalPanel = panel();
-    const setter = spyOnProperty(fixture.componentInstance, 'checkoutPanel', 'set').and.callThrough();
-    const finalize = spyOn(fixture.componentInstance.finalize, 'emit');
+    const setter = vi.spyOn(fixture.componentInstance, 'checkoutPanel', 'set');
+    const finalize = vi.spyOn(fixture.componentInstance.finalize, 'emit').mockReturnValue(undefined);
     fixture.componentRef.setInput('errorMessage', 'Synthetic response lost');
     fixture.componentRef.setInput('recoveryMessage', 'Conserva la operación y consulta su resultado.');
     fixture.componentRef.setInput('checkoutButtonLabel', 'RECUPERAR COBRO');
     fixture.detectChanges(); await fixture.whenStable();
-    expect(setter.calls.allArgs().some(([ref]) => ref?.nativeElement === originalPanel)).toBeTrue();
+    expect(setter.mock.calls.some(([ref]) => ref?.nativeElement === originalPanel)).toBe(true);
     expect(panel()).toBe(originalPanel); expect(document.activeElement).toBe(panel().querySelector('.checkout-modal__notice'));
-    expect(utility.inert).toBeTrue(); expect(posShell.inert).toBeTrue();
+    expect(utility.inert).toBe(true); expect(posShell.inert).toBe(true);
     const subscription = fixture.componentInstance.close.subscribe(() => fixture.componentRef.setInput('isOpen', false));
     try {
       panel().querySelector<HTMLButtonElement>('.checkout-modal__close')!.click();
       fixture.detectChanges(); await fixture.whenStable();
-      expect(fixture.componentInstance.isOpen).toBeFalse(); expect(fixture.nativeElement.querySelector('[aria-modal="true"]')).toBeNull();
-      expect(utility.inert).toBeFalse(); expect(posShell.inert).toBeFalse(); expect(sidebar.inert).toBeFalse();
-      expect(document.body.style.overflow).toBe(previousOverflow); expect(shell.classList.contains('has-checkout-modal')).toBeFalse();
+      expect(fixture.componentInstance.isOpen).toBe(false); expect(fixture.nativeElement.querySelector('[aria-modal="true"]')).toBeNull();
+      expect(utility.inert).toBe(false); expect(posShell.inert).toBe(false); expect(sidebar.inert).toBe(false);
+      expect(document.body.style.overflow).toBe(previousOverflow); expect(shell.classList.contains('has-checkout-modal')).toBe(false);
       expect(document.activeElement).toBe(trigger);
       const rect = recovery.getBoundingClientRect();
       expect(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)).toBe(recovery);
@@ -158,21 +161,21 @@ describe('POS checkout modal presentation and focus isolation', () => {
     const service = TestBed.inject(ConfirmDialogService);
     try {
       shared.detectChanges(); await open();
-      expect(document.activeElement).withContext('checkout owns focus before shared confirmation opens').toBe(panel().querySelector('.checkout-modal__close'));
+      expect(document.activeElement, 'checkout owns focus before shared confirmation opens').toBe(panel().querySelector('.checkout-modal__close'));
       const pending = service.confirm({title: 'Synthetic confirmation', description: 'No commercial operation',
         confirmText: 'Confirm', cancelText: 'Cancel', variant: 'warning'});
       shared.detectChanges(); await shared.whenStable();
       const buttons = shared.nativeElement.querySelectorAll('button') as NodeListOf<HTMLButtonElement>;
-      expect(document.activeElement).toBe(buttons[0]); expect(confirmations.inert).toBeFalse();
+      expect(document.activeElement).toBe(buttons[0]); expect(confirmations.inert).toBe(false);
       fixture.componentInstance.checkoutPanel = new ElementRef(panel()); await fixture.whenStable();
       expect(document.activeElement).toBe(buttons[0]);
-      buttons[1].click(); shared.detectChanges(); expect(await pending).toBeTrue();
+      buttons[1].click(); shared.detectChanges(); expect(await pending).toBe(true);
       await fixture.whenStable(); expect(document.activeElement).toBe(panel().querySelector('.checkout-modal__close'));
       fixture.componentRef.setInput('errorMessage', 'Synthetic response lost'); fixture.detectChanges(); await fixture.whenStable();
       expect(document.activeElement).toBe(panel().querySelector('.checkout-modal__notice'));
       await close();
-      expect(document.activeElement).toBe(trigger); expect(utility.inert).toBeFalse();
-      expect(document.body.style.overflow).toBe(previousOverflow); expect(shell.classList.contains('has-checkout-modal')).toBeFalse();
+      expect(document.activeElement).toBe(trigger); expect(utility.inert).toBe(false);
+      expect(document.body.style.overflow).toBe(previousOverflow); expect(shell.classList.contains('has-checkout-modal')).toBe(false);
     } finally { service.cancel(); shared.destroy(); }
   });
 
@@ -182,59 +185,59 @@ describe('POS checkout modal presentation and focus isolation', () => {
     await open();
     fixture.componentRef.setInput('errorMessage', 'Synthetic second-cycle notice'); fixture.detectChanges(); await fixture.whenStable();
     await close();
-    expect(sidebar.inert).toBeTrue(); expect(utility.inert).toBeFalse(); expect(posShell.inert).toBeFalse();
-    expect(shell.classList.contains('has-checkout-modal')).toBeTrue(); expect(document.body.style.overflow).toBe('scroll');
+    expect(sidebar.inert).toBe(true); expect(utility.inert).toBe(false); expect(posShell.inert).toBe(false);
+    expect(shell.classList.contains('has-checkout-modal')).toBe(true); expect(document.body.style.overflow).toBe('scroll');
     expect(document.activeElement).toBe(trigger);
   });
 
   it('releases a genuinely replaced panel without letting old focus restoration interrupt the new cycle', async () => {
     await open(); const originalPanel = panel();
     const replacement = originalPanel.cloneNode(true) as HTMLElement;
-    const triggerFocus = spyOn(trigger, 'focus').and.callThrough();
+    const triggerFocus = vi.spyOn(trigger, 'focus');
     originalPanel.replaceWith(replacement); fixture.componentInstance.checkoutPanel = new ElementRef(replacement);
     await fixture.whenStable();
-    expect(originalPanel.isConnected).toBeFalse(); expect(replacement.isConnected).toBeTrue();
+    expect(originalPanel.isConnected).toBe(false); expect(replacement.isConnected).toBe(true);
     expect(triggerFocus).not.toHaveBeenCalled(); expect(document.activeElement).toBe(replacement.querySelector('.checkout-modal__close'));
-    expect(utility.inert).toBeTrue(); expect(posShell.inert).toBeTrue(); expect(sidebar.inert).toBeTrue();
-    expect(shell.classList.contains('has-checkout-modal')).toBeTrue(); expect(document.body.style.overflow).toBe('hidden');
+    expect(utility.inert).toBe(true); expect(posShell.inert).toBe(true); expect(sidebar.inert).toBe(true);
+    expect(shell.classList.contains('has-checkout-modal')).toBe(true); expect(document.body.style.overflow).toBe('hidden');
     fixture.componentInstance.checkoutPanel = undefined; await Promise.resolve();
     expect(triggerFocus).toHaveBeenCalledTimes(1); expect(document.activeElement).toBe(trigger);
-    expect(utility.inert).toBeFalse(); expect(sidebar.inert).toBeFalse(); expect(document.body.style.overflow).toBe(previousOverflow);
-    expect(shell.classList.contains('has-checkout-modal')).toBeFalse();
+    expect(utility.inert).toBe(false); expect(sidebar.inert).toBe(false); expect(document.body.style.overflow).toBe(previousOverflow);
+    expect(shell.classList.contains('has-checkout-modal')).toBe(false);
   });
 
   it('ignores queued notice and close focus work after an immediate close and reopening', async () => {
     await open(); fixture.componentRef.setInput('errorMessage', 'Synthetic queued notice'); fixture.detectChanges();
     const oldNotice = panel().querySelector<HTMLElement>('.checkout-modal__notice')!;
-    const oldNoticeFocus = spyOn(oldNotice, 'focus').and.callThrough();
-    const triggerFocus = spyOn(trigger, 'focus').and.callThrough();
+    const oldNoticeFocus = vi.spyOn(oldNotice, 'focus');
+    const triggerFocus = vi.spyOn(trigger, 'focus');
     fixture.componentRef.setInput('isOpen', false); fixture.detectChanges();
     fixture.componentRef.setInput('errorMessage', ''); fixture.componentRef.setInput('isOpen', true); fixture.detectChanges();
     await fixture.whenStable();
     expect(oldNoticeFocus).not.toHaveBeenCalled(); expect(triggerFocus).not.toHaveBeenCalled();
-    expect(document.activeElement).toBe(panel().querySelector('.checkout-modal__close')); expect(utility.inert).toBeTrue();
-    await close(); expect(triggerFocus).toHaveBeenCalledTimes(1); expect(utility.inert).toBeFalse();
+    expect(document.activeElement).toBe(panel().querySelector('.checkout-modal__close')); expect(utility.inert).toBe(true);
+    await close(); expect(triggerFocus).toHaveBeenCalledTimes(1); expect(utility.inert).toBe(false);
   });
 
   it('restores all originals on destruction and never focuses a queued detached notice', async () => {
     sidebar.inert = true; document.body.style.overflow = 'auto'; shell.classList.add('has-checkout-modal'); await open();
     fixture.componentRef.setInput('errorMessage', 'Synthetic notice before destruction'); fixture.detectChanges();
-    const noticeFocus = spyOn(panel().querySelector<HTMLElement>('.checkout-modal__notice')!, 'focus').and.callThrough();
+    const noticeFocus = vi.spyOn(panel().querySelector<HTMLElement>('.checkout-modal__notice')!, 'focus');
     fixture.destroy(); await Promise.resolve();
-    expect(noticeFocus).not.toHaveBeenCalled(); expect(sidebar.inert).toBeTrue(); expect(utility.inert).toBeFalse();
-    expect(posShell.inert).toBeFalse(); expect(document.body.style.overflow).toBe('auto');
-    expect(shell.classList.contains('has-checkout-modal')).toBeTrue(); expect(document.activeElement).toBe(trigger);
+    expect(noticeFocus).not.toHaveBeenCalled(); expect(sidebar.inert).toBe(true); expect(utility.inert).toBe(false);
+    expect(posShell.inert).toBe(false); expect(document.body.style.overflow).toBe('auto');
+    expect(shell.classList.contains('has-checkout-modal')).toBe(true); expect(document.activeElement).toBe(trigger);
   });
 
   it('preserves Escape output rules during submitting and shared confirmation', async () => {
-    await open(); const emit = spyOn(fixture.componentInstance.close, 'emit');
+    await open(); const emit = vi.spyOn(fixture.componentInstance.close, 'emit').mockReturnValue(undefined);
     const escape = () => fixture.componentInstance.onDialogKeydown(new KeyboardEvent('keydown', {key: 'Escape', cancelable: true}));
     fixture.componentRef.setInput('submitting', true); fixture.detectChanges(); escape(); expect(emit).not.toHaveBeenCalled();
     fixture.componentRef.setInput('submitting', false); fixture.detectChanges();
     const service = TestBed.inject(ConfirmDialogService);
     const pending = service.confirm({title: 'Synthetic confirmation', description: 'No commercial operation',
       confirmText: 'Confirm', cancelText: 'Cancel', variant: 'warning'});
-    escape(); expect(emit).not.toHaveBeenCalled(); service.cancel(); expect(await pending).toBeFalse();
+    escape(); expect(emit).not.toHaveBeenCalled(); service.cancel(); expect(await pending).toBe(false);
     escape(); expect(emit).toHaveBeenCalledTimes(1);
   });
 });

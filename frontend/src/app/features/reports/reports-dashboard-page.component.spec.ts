@@ -1,3 +1,4 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { provideZoneChangeDetection } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
@@ -36,6 +37,12 @@ describe('ReportsDashboardPageComponent', () => {
     fixture.detectChanges();
   });
 
+  afterEach(() => {
+    try { profile.complete(); } finally {
+      try { TestBed.resetTestingModule(); } finally { vi.restoreAllMocks(); }
+    }
+  });
+
   function resolveProfile(...roles: string[]): void {
     profile.next({ id: 'synthetic-reports', username: 'synthetic', email: 'synthetic@example.invalid', roles });
     profile.complete();
@@ -55,7 +62,7 @@ describe('ReportsDashboardPageComponent', () => {
       'No hay reportes habilitados para tu rol en esta sesion.',
     );
     for (const selector of ['.cards-grid', '.quick-guide', '.hint-row']) {
-      expect(page.querySelector(selector)).withContext(selector).toBeNull();
+      expect.soft(page.querySelector(selector), selector).toBeNull();
     }
   }
 
@@ -63,7 +70,7 @@ describe('ReportsDashboardPageComponent', () => {
     it(`shows the eight report destinations in order for ${role}`, () => {
       resolveProfile(role);
 
-      expect(hrefs()).toEqual(reportRoutes);
+      expect(hrefs()).toStrictEqual(reportRoutes);
       expect(page.querySelector('.ui-alert--error')).toBeNull();
       expect(page.querySelector('.ui-empty-state')).toBeNull();
       expect(page.querySelector('.quick-guide')).not.toBeNull();
@@ -74,7 +81,7 @@ describe('ReportsDashboardPageComponent', () => {
   it('shows only the two inventory reports for ALMACENERO', () => {
     resolveProfile('ALMACENERO');
 
-    expect(hrefs()).toEqual(['/reportes/stock-bajo', '/reportes/movimientos-inventario']);
+    expect(hrefs()).toStrictEqual(['/reportes/stock-bajo', '/reportes/movimientos-inventario']);
     expect(page.querySelector('.ui-alert--error')).toBeNull();
     expect(page.querySelector('.ui-empty-state')).toBeNull();
   });
@@ -116,7 +123,7 @@ describe('ReportsDashboardPageComponent', () => {
     expect(links()[0]).toBe(stock);
     expect(links()[1]).toBe(movements);
     expect(stock.querySelector('.report-card__description')?.textContent?.trim()).toBe('Updated Stock bajo');
-    expect(hrefs()).toEqual(['/reportes/stock-bajo', '/reportes/movimientos-inventario']);
+    expect(hrefs()).toStrictEqual(['/reportes/stock-bajo', '/reportes/movimientos-inventario']);
     expect(document.activeElement).toBe(stock);
   });
 
@@ -128,9 +135,9 @@ describe('ReportsDashboardPageComponent', () => {
     component.cards = [{ ...movements }, { ...stock }];
     fixture.detectChanges();
 
-    expect(hrefs()).toEqual(['/reportes/movimientos-inventario', '/reportes/stock-bajo']);
+    expect(hrefs()).toStrictEqual(['/reportes/movimientos-inventario', '/reportes/stock-bajo']);
     expect(links()[0]).toBe(originalLinks[3]);
     expect(links()[1]).toBe(originalLinks[2]);
-    expect(page.contains(originalLinks[0])).toBeFalse();
+    expect(page.contains(originalLinks[0])).toBe(false);
   });
 });

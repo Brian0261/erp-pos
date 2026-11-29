@@ -1,3 +1,4 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   provideHttpClient,
   withInterceptorsFromDi,
@@ -90,7 +91,7 @@ describe("BillingSeriesService concurrency contract", () => {
     expect(request.request.headers.get("If-Match")).toBe(
       '"billing-series-7-v3"',
     );
-    expect(request.request.body).toEqual(payload);
+    expect(request.request.body).toStrictEqual(payload);
     expect(request.request.body.version).toBeUndefined();
     request.flush({ ...series, currentNumber: 13, version: 4 }, {
       headers: { ETag: '"billing-series-7-v4"' },
@@ -112,7 +113,7 @@ describe("BillingSeriesService concurrency contract", () => {
     expect(request.request.headers.get("If-Match")).toBe(
       '"billing-series-7-v3"',
     );
-    expect(request.request.body).toEqual(reactivatePayload);
+    expect(request.request.body).toStrictEqual(reactivatePayload);
     request.flush({ ...series, active: true, version: 4 });
 
     http.expectNone(`${endpoint}/${series.id}`);

@@ -1,3 +1,4 @@
+import { afterEach, beforeEach, describe, expect, it, vi, type Mocked } from "vitest";
 import { HttpErrorResponse } from "@angular/common/http";
 import { provideZoneChangeDetection } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
@@ -16,8 +17,8 @@ import { SaleVoidAttempts } from "./sale-void-attempts";
 import { SaleVoidPageComponent } from "./sale-void-page.component";
 
 describe("Sale void verification and recovery", () => {
-  let sales: jasmine.SpyObj<SalesService>, cash: jasmine.SpyObj<CashRegisterService>;
-  let documents: jasmine.SpyObj<ElectronicDocumentService>, dialog: jasmine.SpyObj<ConfirmDialogService>;
+  let sales: Mocked<Pick<SalesService, "getById" | "voidSale">>, cash: Mocked<Pick<CashRegisterService, "getById">>;
+  let documents: Mocked<Pick<ElectronicDocumentService, "listBySaleId">>, dialog: Mocked<Pick<ConfirmDialogService, "confirm">>;
   let token: string, actorId: string, roles: string[];
   let harness: RouterTestingHarness, page: SaleVoidPageComponent;
   const sale = noteSale();
@@ -26,11 +27,11 @@ describe("Sale void verification and recovery", () => {
 
   beforeEach(async () => {
     token = "synthetic-void"; actorId = "actor"; roles = ["ADMIN"];
-    sales = jasmine.createSpyObj("Sales", ["getById", "voidSale"]);
-    sales.getById.and.returnValue(of(sale));
-    cash = jasmine.createSpyObj("Cash", ["getById"]); cash.getById.and.returnValue(of(verifiedCash));
-    documents = jasmine.createSpyObj("Documents", ["listBySaleId"]); documents.listBySaleId.and.returnValue(of([]));
-    dialog = jasmine.createSpyObj("ConfirmDialog", ["confirm"]); dialog.confirm.and.resolveTo(true);
+    sales = { getById: vi.fn<SalesService["getById"]>(), voidSale: vi.fn<SalesService["voidSale"]>() };
+    sales.getById.mockReturnValue(of(sale));
+    cash = { getById: vi.fn<CashRegisterService["getById"]>() }; cash.getById.mockReturnValue(of(verifiedCash));
+    documents = { listBySaleId: vi.fn<ElectronicDocumentService["listBySaleId"]>() }; documents.listBySaleId.mockReturnValue(of([]));
+    dialog = { confirm: vi.fn<ConfirmDialogService["confirm"]>() }; dialog.confirm.mockResolvedValue(true);
     await TestBed.configureTestingModule({ providers: [
       provideZoneChangeDetection(),
       provideRouter([{ path: "ventas/:id/anular", component: SaleVoidPageComponent }, { path: "ventas/:id", children: [] }]),
@@ -53,7 +54,7 @@ describe("Sale void verification and recovery", () => {
     const response = new Subject<SaleResponse>();
     let notifySent!: () => void;
     const sent = new Promise<void>(resolve => notifySent = resolve);
-    sales.voidSale.and.callFake(() => { notifySent(); return response; });
+    sales.voidSale.mockImplementation(() => { notifySent(); return response; });
     const completion = page.voidSale();
     await sent;
     return { response, completion };
@@ -67,17 +68,17 @@ describe("Sale void verification and recovery", () => {
 
   it("verifies cash and documents before accepting a confirmation and binds a single v1 attempt", async () => {
     await open();
-    expect(page.canVoidSale()).toBeTrue();
-    expect(cash.getById).toHaveBeenCalledWith(sale.cashRegisterSessionId, jasmine.anything());
-    expect(documents.listBySaleId).toHaveBeenCalledWith(81, jasmine.anything());
+    expect(page.canVoidSale()).toBe(true);
+    expect(cash.getById).toHaveBeenCalledWith(sale.cashRegisterSessionId, expect.anything());
+    expect(documents.listBySaleId).toHaveBeenCalledWith(81, expect.anything());
     let confirm!: (value: boolean) => void;
-    dialog.confirm.and.returnValue(new Promise(resolve => confirm = resolve));
-    sales.voidSale.and.returnValue(of(noteSale(1, true)));
+    dialog.confirm.mockReturnValue(new Promise(resolve => confirm = resolve));
+    sales.voidSale.mockReturnValue(of(noteSale(1, true)));
     const first = page.voidSale();
     await page.voidSale();
     expect(dialog.confirm).toHaveBeenCalledTimes(1);
     const warning = harness.routeNativeElement!.querySelector(".warning-panel")!.textContent!;
-    const copy = dialog.confirm.calls.mostRecent().args[0].description as string;
+    const copy = dialog.confirm.mock.lastCall![0].description as string;
     for (const message of [warning, copy]) {
       expect(message).toContain(sale.saleNumber);
       expect(message).toContain("Se repondrán las cantidades vendidas al inventario");
@@ -87,18 +88,18 @@ describe("Sale void verification and recovery", () => {
     }
     confirm(true); await first; await harness.fixture.whenStable();
     expect(sales.voidSale).toHaveBeenCalledTimes(1);
-    const [id, payload, context] = sales.voidSale.calls.mostRecent().args;
-    expect(id).toBe(81); expect(payload).toEqual({ reason: "Motivo sintético" });
+    const [id, payload, context] = sales.voidSale.mock.lastCall!;
+    expect(id).toBe(81); expect(payload).toStrictEqual({ reason: "Motivo sintético" });
     expect(context?.get(BOUND_AUTH_CREDENTIALS)?.token).toBe(token);
     expect(TestBed.inject(Router).url).toContain("salesPage=1");
     expect(TestBed.inject(Router).url).toContain("status=voided");
   });
 
   it("blocks direct-route submission for closed cash, unknown documents, and unprivileged actor", async () => {
-    cash.getById.and.returnValue(of({ ...verifiedCash, status: "CLOSED" }));
+    cash.getById.mockReturnValue(of({ ...verifiedCash, status: "CLOSED" }));
     await open(); expect(page.blockedReason).toContain("cerrada"); await page.voidSale();
-    cash.getById.and.returnValue(of(verifiedCash));
-    documents.listBySaleId.and.returnValue(throwError(() => ({ status: 503 })));
+    cash.getById.mockReturnValue(of(verifiedCash));
+    documents.listBySaleId.mockReturnValue(throwError(() => ({ status: 503 })));
     await page.reload(); expect(page.errorMessage).toContain("bloqueada"); await page.voidSale();
     roles = ["CAJERO"]; await page.reload(); expect(page.blockedReason).toContain("permiso"); await page.voidSale();
     expect(dialog.confirm).not.toHaveBeenCalled(); expect(sales.voidSale).not.toHaveBeenCalled();
@@ -108,7 +109,7 @@ describe("Sale void verification and recovery", () => {
     await open();
     page.voidForm.controls.reason.setValue("   "); await page.voidSale();
     expect(dialog.confirm).not.toHaveBeenCalled();
-    documents.listBySaleId.and.returnValue(of([{ id: 7, saleId: 81, status: "DRAFT", documentType: "RECEIPT",
+    documents.listBySaleId.mockReturnValue(of([{ id: 7, saleId: 81, status: "DRAFT", documentType: "RECEIPT",
       environment: "BETA", createdAt: "2032-01-01T10:00:00Z" } as never]));
     await page.reload(); expect(page.blockedReason).toContain("activo");
     await page.voidSale(); expect(sales.voidSale).not.toHaveBeenCalled();
@@ -116,15 +117,15 @@ describe("Sale void verification and recovery", () => {
 
   it("does not write after cancellation, replacement of the actor or a changed route during confirmation", async () => {
     await open();
-    dialog.confirm.and.resolveTo(false); await page.voidSale();
+    dialog.confirm.mockResolvedValue(false); await page.voidSale();
     let confirm!: (value: boolean) => void;
-    dialog.confirm.and.returnValue(new Promise(resolve => confirm = resolve));
+    dialog.confirm.mockReturnValue(new Promise(resolve => confirm = resolve));
     const first = page.voidSale();
     await open("/ventas/82/anular");
     confirm(true); await first;
     expect(sales.voidSale).not.toHaveBeenCalled();
     await open();
-    dialog.confirm.and.returnValue(new Promise(resolve => confirm = resolve));
+    dialog.confirm.mockReturnValue(new Promise(resolve => confirm = resolve));
     const second = page.voidSale();
     token = "different-actor"; harness.detectChanges();
     confirm(true); await second;
@@ -135,11 +136,11 @@ describe("Sale void verification and recovery", () => {
     it(`focuses the heading when revalidation blocks confirmation after a change in ${change}`, async () => {
       await open();
       let confirm!: (value: boolean) => void;
-      dialog.confirm.and.returnValue(new Promise(resolve => confirm = resolve));
+      dialog.confirm.mockReturnValue(new Promise(resolve => confirm = resolve));
       const attempt = page.voidSale();
       harness.detectChanges();
       if (change === "permission") roles = ["CAJERO"];
-      else cash.getById.and.returnValue(of({ ...verifiedCash, status: "CLOSED" }));
+      else cash.getById.mockReturnValue(of({ ...verifiedCash, status: "CLOSED" }));
 
       confirm(true);
       await attempt;
@@ -147,7 +148,7 @@ describe("Sale void verification and recovery", () => {
       await harness.fixture.whenStable();
 
       expect(page.blockedReason).toContain(change === "permission" ? "permiso" : "cerrada");
-      expect(page.canVoidSale()).toBeFalse();
+      expect(page.canVoidSale()).toBe(false);
       expect(document.activeElement).toBe(harness.routeNativeElement!.querySelector("h1"));
       expect(sales.voidSale).not.toHaveBeenCalled();
     });
@@ -155,23 +156,23 @@ describe("Sale void verification and recovery", () => {
 
   it("reads after a 5xx, retains uncertainty across navigation and never retries the POST", async () => {
     await open();
-    sales.voidSale.and.returnValue(throwError(() => new HttpErrorResponse({ status: 503 })));
+    sales.voidSale.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 503 })));
     await page.voidSale();
     expect(sales.getById).toHaveBeenCalledTimes(3);
-    expect(page.attemptState).toBe("uncertain"); expect(page.canVoidSale()).toBeFalse();
+    expect(page.attemptState).toBe("uncertain"); expect(page.canVoidSale()).toBe(false);
     await harness.navigateByUrl("/ventas/81");
     await open();
     expect(page.attemptState).toBe("uncertain");
     await page.voidSale(); expect(sales.voidSale).toHaveBeenCalledTimes(1);
-    sales.getById.and.returnValue(of(noteSale(1, true)));
+    sales.getById.mockReturnValue(of(noteSale(1, true)));
     await page.verifyOutcome(); await harness.fixture.whenStable();
     expect(TestBed.inject(Router).url).toContain("status=voided");
   });
 
   it("treats an ambiguous success and failed verification as uncertain", async () => {
     await open();
-    sales.getById.and.returnValues(of(sale), throwError(() => ({ status: 0 })));
-    sales.voidSale.and.returnValue(of({ ...noteSale(1, true), id: 90 }));
+    sales.getById.mockReturnValue(undefined!).mockReturnValueOnce(of(sale)).mockReturnValueOnce(throwError(() => ({ status: 0 })));
+    sales.voidSale.mockReturnValue(of({ ...noteSale(1, true), id: 90 }));
     await page.voidSale();
     expect(page.attemptState).toBe("uncertain");
     expect(page.verificationMessage).toContain("No se pudo verificar");
@@ -180,11 +181,11 @@ describe("Sale void verification and recovery", () => {
 
   it("treats a timeout as uncertain and only reads to verify it", async () => {
     await open();
-    sales.voidSale.and.returnValue(throwError(() => new TimeoutError()));
+    sales.voidSale.mockReturnValue(throwError(() => new TimeoutError()));
     await page.voidSale();
     expect(sales.getById).toHaveBeenCalledTimes(3);
     expect(page.attemptState).toBe("uncertain");
-    expect(page.canVoidSale()).toBeFalse();
+    expect(page.canVoidSale()).toBe(false);
     await page.verifyOutcome();
     expect(sales.getById).toHaveBeenCalledTimes(4);
     expect(sales.voidSale).toHaveBeenCalledTimes(1);
@@ -193,12 +194,12 @@ describe("Sale void verification and recovery", () => {
   it("keeps a 409 rejection distinct from uncertainty and requires re-verification", async () => {
     await open();
     const rejection = "Rechazo sintético del servidor.";
-    sales.voidSale.and.returnValue(throwError(() => new HttpErrorResponse({ status: 409, error: { message: rejection } })));
+    sales.voidSale.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 409, error: { message: rejection } })));
     await page.voidSale();
     expect(page.attemptState).toBeUndefined();
     expect(page.errorMessage).toContain(rejection);
-    expect(page.canReload).toBeTrue();
-    expect(page.canVoidSale()).toBeFalse();
+    expect(page.canReload).toBe(true);
+    expect(page.canVoidSale()).toBe(false);
     await page.voidSale();
     expect(sales.voidSale).toHaveBeenCalledTimes(1);
     expect(sales.getById).toHaveBeenCalledTimes(2);
@@ -212,16 +213,16 @@ describe("Sale void verification and recovery", () => {
     expect(page.attemptState).toBe("sending");
     harness.detectChanges();
     expect(harness.routeNativeElement!.textContent).toContain("Anulación en curso…");
-    expect(page.canVoidSale()).toBeFalse();
+    expect(page.canVoidSale()).toBe(false);
     await page.voidSale();
 
-    const reads = sales.getById.calls.count();
-    sales.getById.and.returnValue(of(noteSale(1, true)));
+    const reads = sales.getById.mock.calls.length;
+    sales.getById.mockReturnValue(of(noteSale(1, true)));
     response.next(noteSale(1, true));
     await completion;
     await harness.fixture.whenStable();
     expect(sales.getById).toHaveBeenCalledTimes(reads + 1);
-    expect(sales.getById.calls.mostRecent().args[1]?.get(BOUND_AUTH_CREDENTIALS)?.token).toBe(token);
+    expect(sales.getById.mock.lastCall![1]?.get(BOUND_AUTH_CREDENTIALS)?.token).toBe(token);
     expect(TestBed.inject(Router).url).toContain("salesPage=1");
     expect(TestBed.inject(Router).url).toContain("status=voided");
     expect(sales.voidSale).toHaveBeenCalledTimes(1);
@@ -235,15 +236,15 @@ describe("Sale void verification and recovery", () => {
     harness.detectChanges();
     expect(page.errorMessage).toContain("Conflicto de datos");
     expect(page.errorMessage).not.toContain("Datos privados");
-    expect(page.canReload).toBeTrue();
-    expect(page.canVoidSale()).toBeFalse();
+    expect(page.canReload).toBe(true);
+    expect(page.canVoidSale()).toBe(false);
     await page.voidSale();
 
-    const checks = [sales.getById, cash.getById, documents.listBySaleId].map(spy => spy.calls.count());
+    const checks = [sales.getById, cash.getById, documents.listBySaleId].map(spy => spy.mock.calls.length);
     await page.reload();
-    expect([sales.getById, cash.getById, documents.listBySaleId].map(spy => spy.calls.count())).toEqual(checks.map(count => count + 1));
+    expect([sales.getById, cash.getById, documents.listBySaleId].map(spy => spy.mock.calls.length)).toEqual(checks.map(count => count + 1));
     expect(page.errorMessage).toBe("");
-    expect(page.canVoidSale()).toBeTrue();
+    expect(page.canVoidSale()).toBe(true);
     expect(sales.voidSale).toHaveBeenCalledTimes(1);
   });
 
@@ -254,12 +255,12 @@ describe("Sale void verification and recovery", () => {
     await completion;
     harness.detectChanges();
     expect(harness.routeNativeElement!.textContent).toContain("Resultado por verificar");
-    const reads = sales.getById.calls.count();
+    const reads = sales.getById.mock.calls.length;
     await page.verifyOutcome();
     await page.voidSale();
     expect(sales.getById).toHaveBeenCalledTimes(reads + 1);
     expect(page.attemptState).toBe("uncertain");
-    expect(page.canVoidSale()).toBeFalse();
+    expect(page.canVoidSale()).toBe(false);
     expect(sales.voidSale).toHaveBeenCalledTimes(1);
   });
 
@@ -269,8 +270,8 @@ describe("Sale void verification and recovery", () => {
     response.error(new HttpErrorResponse({ status: 403 }));
     await completion;
     expect(page.errorMessage).toBe("No tienes permisos para esta accion.");
-    expect(page.canReload).toBeFalse();
-    expect(page.canVoidSale()).toBeFalse();
+    expect(page.canReload).toBe(false);
+    expect(page.canVoidSale()).toBe(false);
     await page.voidSale();
     expect(sales.voidSale).toHaveBeenCalledTimes(1);
   });
@@ -278,18 +279,18 @@ describe("Sale void verification and recovery", () => {
   it("offers manual verification if a confirmed POST is followed by a failed or stale GET", async () => {
     const { response, completion } = await startPendingVoid();
     await reopenPendingVoid();
-    sales.getById.and.returnValue(throwError(() => new HttpErrorResponse({ status: 503 })));
+    sales.getById.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 503 })));
     response.next(noteSale(1, true));
     await completion;
     await harness.fixture.whenStable();
     expect(page.verificationMessage).toContain("No se pudo verificar");
-    expect(page.canVoidSale()).toBeFalse();
+    expect(page.canVoidSale()).toBe(false);
 
-    sales.getById.and.returnValue(of(sale));
+    sales.getById.mockReturnValue(of(sale));
     await page.verifyOutcome();
     expect(page.verificationMessage).toContain("aún figura registrada");
-    expect(page.canVoidSale()).toBeFalse();
-    sales.getById.and.returnValue(of(noteSale(1, true)));
+    expect(page.canVoidSale()).toBe(false);
+    sales.getById.mockReturnValue(of(noteSale(1, true)));
     await page.verifyOutcome();
     await harness.fixture.whenStable();
     expect(TestBed.inject(Router).url).toContain("status=voided");
@@ -300,10 +301,10 @@ describe("Sale void verification and recovery", () => {
     const { response, completion } = await startPendingVoid();
     await harness.navigateByUrl("/ventas/81");
     const initialRead = new Subject<SaleResponse>();
-    sales.getById.and.returnValues(initialRead, of(noteSale(1, true)));
-    const reads = sales.getById.calls.count();
+    sales.getById.mockReturnValue(undefined!).mockReturnValueOnce(initialRead).mockReturnValueOnce(of(noteSale(1, true)));
+    const reads = sales.getById.mock.calls.length;
     page = await harness.navigateByUrl(contextUrl, SaleVoidPageComponent);
-    expect(page.loading).toBeTrue();
+    expect(page.loading).toBe(true);
     expect(sales.getById).toHaveBeenCalledTimes(reads + 1);
 
     response.next(noteSale(1, true));
@@ -321,8 +322,8 @@ describe("Sale void verification and recovery", () => {
     response.next(noteSale(1, true));
     await completion;
 
-    const reads = sales.getById.calls.count();
-    sales.getById.and.returnValue(of(noteSale(1, true)));
+    const reads = sales.getById.mock.calls.length;
+    sales.getById.mockReturnValue(of(noteSale(1, true)));
     await harness.navigateByUrl(contextUrl);
     await harness.fixture.whenStable();
     expect(sales.getById).toHaveBeenCalledTimes(reads + 1);
@@ -334,14 +335,14 @@ describe("Sale void verification and recovery", () => {
     it(`unsubscribes and ignores the pending outcome after ${change}`, async () => {
       const attempts = TestBed.inject(SaleVoidAttempts);
       const observe = attempts.observe.bind(attempts);
-      const unsubscribed = jasmine.createSpy("unsubscribed");
-      spyOn(attempts, "observe").and.callFake(key => observe(key).pipe(finalize(unsubscribed)));
+      const unsubscribed = vi.fn();
+      vi.spyOn(attempts, "observe").mockImplementation(key => observe(key).pipe(finalize(unsubscribed)));
       const { response, completion } = await startPendingVoid();
       await reopenPendingVoid();
       expect(attempts.observe).toHaveBeenCalledTimes(1);
 
       if (change === "sale") {
-        sales.getById.and.returnValue(of({ ...sale, id: 82 }));
+        sales.getById.mockReturnValue(of({ ...sale, id: 82 }));
         page = await harness.navigateByUrl("/ventas/82/anular", SaleVoidPageComponent);
       } else if (change === "actor") {
         token = "other-credential"; actorId = "other-actor";
@@ -349,7 +350,7 @@ describe("Sale void verification and recovery", () => {
         await reopenPendingVoid();
         expect(page.attemptState).toBeUndefined();
       } else await harness.navigateByUrl("/ventas/81");
-      const reads = sales.getById.calls.count();
+      const reads = sales.getById.mock.calls.length;
       const route = TestBed.inject(Router).url;
       expect(unsubscribed).toHaveBeenCalledTimes(1);
 
@@ -371,10 +372,14 @@ describe("Sale void verification and recovery", () => {
     await completion;
     await harness.fixture.whenStable();
     expect(page.errorMessage).toContain("sesión actual");
-    expect(page.canReload).toBeTrue();
-    expect(page.canVoidSale()).toBeFalse();
+    expect(page.canReload).toBe(true);
+    expect(page.canVoidSale()).toBe(false);
     await page.reload();
-    expect(page.canVoidSale()).toBeTrue();
+    expect(page.canVoidSale()).toBe(true);
     expect(sales.voidSale).toHaveBeenCalledTimes(1);
+  });
+
+  afterEach(() => {
+    try { harness?.fixture.destroy(); } finally { vi.restoreAllMocks(); }
   });
 });

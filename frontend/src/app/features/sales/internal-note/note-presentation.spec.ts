@@ -1,3 +1,4 @@
+import { describe, expect, it } from "vitest";
 import { Content, TDocumentDefinitions } from "pdfmake/interfaces";
 import { NOTE_CONFIG, NOTE_PROFILES, toInternalNote } from "./note-model";
 import { noteDefinition } from "./note-pdf";

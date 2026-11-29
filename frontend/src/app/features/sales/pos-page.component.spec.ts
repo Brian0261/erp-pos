@@ -1,3 +1,4 @@
+import { describe, expect, it, beforeEach, afterEach, vi, type Mock, type Mocked } from "vitest";
 import { HttpContext, provideHttpClient } from "@angular/common/http";
 import {
   HttpTestingController,
@@ -24,14 +25,17 @@ import { SalesService } from "./data/sales.service";
 import { PosPageComponent } from "./pos-page.component";
 import { PaymentLine } from "./data/pos-ui.models";
 import { SaleOperationsService } from "./data/sale-operations.service";
-import { createOperationDouble } from "./testing/sale-operation-double.spec";
+import { createOperationDouble } from "./testing/sale-operation-double";
 
 const SPEC_CREDENTIAL = "synthetic-pos-component-credential";
 
-function createAuthDouble(user: UserProfile): jasmine.SpyObj<AuthService> {
-  const auth = jasmine.createSpyObj<AuthService>("AuthService", ["me", "getToken"]);
-  auth.getToken.and.returnValue(SPEC_CREDENTIAL);
-  auth.me.and.callFake((context?: HttpContext) => {
+function createAuthDouble(user: UserProfile): Mocked<Pick<AuthService, "me" | "getToken">> {
+  const auth = {
+    me: vi.fn<AuthService["me"]>(),
+    getToken: vi.fn<AuthService["getToken"]>(),
+  };
+  auth.getToken.mockReturnValue(SPEC_CREDENTIAL);
+  auth.me.mockImplementation((context?: HttpContext) => {
     if (context !== undefined && (!(context instanceof HttpContext)
         || !context.has(BOUND_AUTH_CREDENTIALS)
         || context.get(BOUND_AUTH_CREDENTIALS)?.token !== SPEC_CREDENTIAL)) {
@@ -42,40 +46,47 @@ function createAuthDouble(user: UserProfile): jasmine.SpyObj<AuthService> {
   return auth;
 }
 
-function expectVerifiedContext(auth: jasmine.SpyObj<AuthService>, sales: jasmine.SpyObj<SalesService>): HttpContext {
-  expect(auth.getToken.calls.count()).toBeGreaterThanOrEqual(2);
+function expectVerifiedContext(auth: Mocked<Pick<AuthService, "me" | "getToken">>, sales: Mocked<Pick<SalesService, "create">>): HttpContext {
+  expect(auth.getToken.mock.calls.length).toBeGreaterThanOrEqual(2);
   expect(auth.me).toHaveBeenCalledTimes(2);
-  expect(auth.me.calls.first().args[0]).toBeUndefined();
-  const context = auth.me.calls.mostRecent().args[0];
-  expect(context instanceof HttpContext).toBeTrue();
+  expect(auth.me.mock.calls[0][0]).toBeUndefined();
+  const context = auth.me.mock.lastCall![0];
+  expect(context instanceof HttpContext).toBe(true);
   if (!(context instanceof HttpContext)) throw new Error("Missing bound verification context");
-  expect(context.has(BOUND_AUTH_CREDENTIALS)).toBeTrue();
+  expect(context.has(BOUND_AUTH_CREDENTIALS)).toBe(true);
   expect(context.get(BOUND_AUTH_CREDENTIALS)).toEqual({ token: SPEC_CREDENTIAL });
-  expect(Object.isFrozen(context.get(BOUND_AUTH_CREDENTIALS))).toBeTrue();
-  expect(sales.create.calls.mostRecent().args[1]).toBe(context);
+  expect(Object.isFrozen(context.get(BOUND_AUTH_CREDENTIALS))).toBe(true);
+  expect(sales.create.mock.lastCall![1]).toBe(context);
   return context;
 }
 
 describe("PosPageComponent cash and electronic payment policy", () => {
   let fixture: ReturnType<typeof TestBed.createComponent<PosPageComponent>>;
   let component: PosPageComponent;
-  let sales: jasmine.SpyObj<SalesService>;
-  let confirm: jasmine.SpyObj<ConfirmDialogService>;
-  let documents: jasmine.SpyObj<ElectronicDocumentService>;
+  let sales: Mocked<Pick<SalesService, "create">>;
+  let confirm: Mocked<Pick<ConfirmDialogService, "confirm">>;
+  let documents: Mocked<Pick<ElectronicDocumentService, "createFromSale" | "generateXml" | "sign" | "send">>;
   let http: HttpTestingController;
-  let auth: jasmine.SpyObj<AuthService>;
+  let auth: Mocked<Pick<AuthService, "me" | "getToken">>;
   const line = (paymentMethod: PaymentLine["paymentMethod"], amount: number): PaymentLine =>
     ({ paymentMethod, amount, reference: `QA-${paymentMethod}` });
 
   beforeEach(async () => {
     auth = createAuthDouble({ id: "qa-money", username: "qa", email: "qa@example.test", roles: ["CAJERO"] });
-    sales = jasmine.createSpyObj<SalesService>("SalesService", ["create"]);
-    sales.create.and.returnValue(of());
-    confirm = jasmine.createSpyObj<ConfirmDialogService>("ConfirmDialogService", ["confirm"]);
-    confirm.confirm.and.returnValue(Promise.resolve(false));
-    documents = jasmine.createSpyObj<ElectronicDocumentService>(
-      "ElectronicDocumentService", ["createFromSale", "generateXml", "sign", "send"],
-    );
+    sales = {
+      create: vi.fn<SalesService["create"]>(),
+    };
+    sales.create.mockReturnValue(of());
+    confirm = {
+      confirm: vi.fn<ConfirmDialogService["confirm"]>(),
+    };
+    confirm.confirm.mockReturnValue(Promise.resolve(false));
+    documents = {
+      createFromSale: vi.fn<ElectronicDocumentService["createFromSale"]>(),
+      generateXml: vi.fn<ElectronicDocumentService["generateXml"]>(),
+      sign: vi.fn<ElectronicDocumentService["sign"]>(),
+      send: vi.fn<ElectronicDocumentService["send"]>(),
+    };
     await TestBed.configureTestingModule({
       imports: [PosPageComponent],
       providers: [
@@ -161,24 +172,24 @@ describe("PosPageComponent cash and electronic payment policy", () => {
     component.payments = [line("TRANSFER", 40), line("CARD", 40), line("CASH", 30)];
     const originalCart = structuredClone(component.cart);
     const originalPayments = structuredClone(component.payments);
-    confirm.confirm.and.returnValue(Promise.resolve(true));
-    sales.create.and.returnValue(throwError(() => ({ status: 422, error: { message: "Synthetic rejection" } })));
+    confirm.confirm.mockReturnValue(Promise.resolve(true));
+    sales.create.mockReturnValue(throwError(() => ({ status: 422, error: { message: "Synthetic rejection" } })));
     component.finalizeSale();
     await fixture.whenStable();
-    expect(sales.create).toHaveBeenCalledOnceWith({ warehouseId: 1,
-      operationId: jasmine.any(String), confirmedTotal: 100,
+    expect(sales.create).toHaveBeenCalledExactlyOnceWith({ warehouseId: 1,
+      operationId: expect.any(String), confirmedTotal: 100,
       items: [{ productId: 101, quantity: 1, discountAmount: 0, confirmedUnitPrice: 100 }],
       payments: originalPayments }, expectVerifiedContext(auth, sales));
     expect(component.cart).toEqual(originalCart);
     expect(component.payments).toEqual(originalPayments);
-    expect(component.submitting).toBeFalse();
+    expect(component.submitting).toBe(false);
     expect(component.errorMessage).not.toBe("");
   });
 
   it("rechecks electronic overpayment after asynchronous confirmation before sending", async () => {
     component.payments = [line("CARD", 80), line("CASH", 30)];
     let resolve!: (confirmed: boolean) => void;
-    confirm.confirm.and.returnValue(new Promise<boolean>(r => { resolve = r; }));
+    confirm.confirm.mockReturnValue(new Promise<boolean>(r => { resolve = r; }));
     component.finalizeSale();
     component.payments[0].amount = 110;
     resolve(true);
@@ -214,18 +225,30 @@ describe("PosPageComponent monetary reconciliation", () => {
       save: (value: PosDraftState) => { draft = structuredClone(value); },
       clearAll: () => { draft = null; },
     };
-    const sales = jasmine.createSpyObj<SalesService>("SalesService", ["create"]);
-    const documents = jasmine.createSpyObj<ElectronicDocumentService>(
-      "ElectronicDocumentService", ["createFromSale", "generateXml", "sign", "send"],
-    );
-    const cash = jasmine.createSpyObj<CashRegisterService>(
-      "CashRegisterService", ["current", "open", "close"],
-    );
-    cash.current.and.returnValue(of(cashSession));
-    const confirm = jasmine.createSpyObj<ConfirmDialogService>("ConfirmDialogService", ["confirm"]);
-    confirm.confirm.and.returnValue(Promise.resolve(false));
-    const pos = jasmine.createSpyObj<PosService>("PosService", ["search", "lookup"]);
-    pos.search.and.returnValue(of(products));
+    const sales = {
+      create: vi.fn<SalesService["create"]>(),
+    };
+    const documents = {
+      createFromSale: vi.fn<ElectronicDocumentService["createFromSale"]>(),
+      generateXml: vi.fn<ElectronicDocumentService["generateXml"]>(),
+      sign: vi.fn<ElectronicDocumentService["sign"]>(),
+      send: vi.fn<ElectronicDocumentService["send"]>(),
+    };
+    const cash = {
+      current: vi.fn<CashRegisterService["current"]>(),
+      open: vi.fn<CashRegisterService["open"]>(),
+      close: vi.fn<CashRegisterService["close"]>(),
+    };
+    cash.current.mockReturnValue(of(cashSession));
+    const confirm = {
+      confirm: vi.fn<ConfirmDialogService["confirm"]>(),
+    };
+    confirm.confirm.mockReturnValue(Promise.resolve(false));
+    const pos = {
+      search: vi.fn<PosService["search"]>(),
+      lookup: vi.fn<PosService["lookup"]>(),
+    };
+    pos.search.mockReturnValue(of(products));
 
     await TestBed.configureTestingModule({
       imports: [PosPageComponent],
@@ -302,7 +325,7 @@ describe("PosPageComponent monetary reconciliation", () => {
       updateInput(element(host, 'input[formControlName="code"]'), "QA products");
       button(element(host, "app-pos-search-panel"), "Buscar").click();
       await render();
-      expect(pos.search).toHaveBeenCalledOnceWith("QA products", warehouse.id);
+      expect(pos.search).toHaveBeenCalledExactlyOnceWith("QA products", warehouse.id);
       const results = host.querySelectorAll("app-pos-search-results article");
       expect(results.length).toBe(2);
       for (const result of Array.from(results)) {
@@ -324,7 +347,7 @@ describe("PosPageComponent monetary reconciliation", () => {
       expect(initialTotal).toBe(initialLines.reduce((sum, value) => sum + value, 0));
 
       const decrease = element<HTMLButtonElement>(row(products[0].name), '[aria-label="Disminuir cantidad"]');
-      expect(decrease.disabled).toBeFalse();
+      expect(decrease.disabled).toBe(false);
       decrease.click();
       await render();
       const finalLines = lineCents();
@@ -343,8 +366,7 @@ describe("PosPageComponent monetary reconciliation", () => {
 
       // Reconcile independently rendered amounts; do not prescribe a discount policy
       // or turn the observed defect into an expected, permanently incorrect total.
-      expect(finalTotal)
-        .withContext(`Cart total must reconcile with net lines (cents): lines=${JSON.stringify(finalLines)}, sum=${sumOfLines}, total=${finalTotal}, difference=${difference}`)
+      expect(finalTotal, `Cart total must reconcile with net lines (cents): lines=${JSON.stringify(finalLines)}, sum=${sumOfLines}, total=${finalTotal}, difference=${difference}`)
         .toBe(sumOfLines);
     } finally {
       expect(sales.create).not.toHaveBeenCalled();
@@ -379,13 +401,13 @@ describe("PosPageComponent controlled discount correction", () => {
   let component: PosPageComponent;
   let http: HttpTestingController;
   let draft: PosDraftState | null;
-  let sales: jasmine.SpyObj<SalesService>;
-  let documents: jasmine.SpyObj<ElectronicDocumentService>;
-  let cash: jasmine.SpyObj<CashRegisterService>;
-  let confirm: jasmine.SpyObj<ConfirmDialogService>;
+  let sales: Mocked<Pick<SalesService, "create">>;
+  let documents: Mocked<Pick<ElectronicDocumentService, "createFromSale" | "generateXml" | "sign" | "send">>;
+  let cash: Mocked<Pick<CashRegisterService, "current" | "open" | "close">>;
+  let confirm: Mocked<Pick<ConfirmDialogService, "confirm">>;
   let allowedMockSalesCalls: number;
-  let saveDraft: jasmine.Spy;
-  let auth: jasmine.SpyObj<AuthService>;
+  let saveDraft: Mock<(value: PosDraftState) => void>;
+  let auth: Mocked<Pick<AuthService, "me" | "getToken">>;
 
   const cart = () => [
     { productId: 101, sku: "QA-A", barcode: null, name: "QA Product A", salePrice: 10,
@@ -428,20 +450,35 @@ describe("PosPageComponent controlled discount correction", () => {
     fixture = undefined;
     draft = null;
     allowedMockSalesCalls = 0;
-    saveDraft = jasmine.createSpy("save isolated draft").and.callFake((value: PosDraftState) => {
+    saveDraft = vi.fn<(value: PosDraftState) => void>().mockImplementation((value: PosDraftState) => {
       draft = structuredClone(value);
     });
-    sales = jasmine.createSpyObj<SalesService>("SalesService", ["create"]);
-    documents = jasmine.createSpyObj<ElectronicDocumentService>(
-      "ElectronicDocumentService", ["createFromSale", "generateXml", "sign", "send"],
-    );
-    cash = jasmine.createSpyObj<CashRegisterService>("CashRegisterService", ["current", "open", "close"]);
-    cash.current.and.returnValue(of(cashSession));
-    confirm = jasmine.createSpyObj<ConfirmDialogService>("ConfirmDialogService", ["confirm"]);
-    confirm.confirm.and.returnValue(Promise.resolve(false));
-    const pos = jasmine.createSpyObj<PosService>("PosService", ["search", "lookup", "snapshot"]);
-    pos.search.and.returnValue(of([]));
-    pos.snapshot.and.callFake((ids: number[]) => of(cart().filter(p => ids.includes(p.productId))));
+    sales = {
+      create: vi.fn<SalesService["create"]>(),
+    };
+    documents = {
+      createFromSale: vi.fn<ElectronicDocumentService["createFromSale"]>(),
+      generateXml: vi.fn<ElectronicDocumentService["generateXml"]>(),
+      sign: vi.fn<ElectronicDocumentService["sign"]>(),
+      send: vi.fn<ElectronicDocumentService["send"]>(),
+    };
+    cash = {
+      current: vi.fn<CashRegisterService["current"]>(),
+      open: vi.fn<CashRegisterService["open"]>(),
+      close: vi.fn<CashRegisterService["close"]>(),
+    };
+    cash.current.mockReturnValue(of(cashSession));
+    confirm = {
+      confirm: vi.fn<ConfirmDialogService["confirm"]>(),
+    };
+    confirm.confirm.mockReturnValue(Promise.resolve(false));
+    const pos = {
+      search: vi.fn<PosService["search"]>(),
+      lookup: vi.fn<PosService["lookup"]>(),
+      snapshot: vi.fn<PosService["snapshot"]>(),
+    };
+    pos.search.mockReturnValue(of([]));
+    pos.snapshot.mockImplementation((ids: number[]) => of(cart().filter(p => ids.includes(p.productId))));
 
     await TestBed.configureTestingModule({
       imports: [PosPageComponent],
@@ -543,7 +580,7 @@ describe("PosPageComponent controlled discount correction", () => {
     Object.assign(component.cart[0], { quantity: 1, stockAvailable: 0, discountAmount: 0 });
     component.payments[0].amount = 100;
     await render();
-    const savesBefore = saveDraft.calls.count();
+    const savesBefore = saveDraft.mock.calls.length;
     const quantity = element<HTMLInputElement>(host(), 'app-pos-cart-item [aria-label="Cantidad del producto"]');
     input(quantity, "3");
     await render();
@@ -551,7 +588,7 @@ describe("PosPageComponent controlled discount correction", () => {
     expect(component.cart.length).toBe(2);
     expect(component.cart[0].quantity).toBe(1);
     expect(component.cart[0].discountAmount).toBe(0);
-    expect(saveDraft.calls.count()).toBe(savesBefore + 1);
+    expect(saveDraft.mock.calls.length).toBe(savesBefore + 1);
     expect(savedDraft().cart[0].quantityInput).toBe("3");
     expect(host().querySelector('[role="status"]')).toBeNull();
     component.finalizeSale();
@@ -571,7 +608,7 @@ describe("PosPageComponent controlled discount correction", () => {
     });
     expect(component.cart.map((item) => item.discountAmount)).toEqual([25, 1.25, Infinity, -2]);
     expect(savedDraft().cart.map((item) => item.discountAmount)).toEqual([25, 1.25, Infinity, -2]);
-    expect(Number.isNaN(component.total)).toBeTrue();
+    expect(Number.isNaN(component.total)).toBe(true);
     expect(component.cartVerificationMessage).toContain("descuento");
     expect(component.discountAdjustmentMessage).toBe("");
     component.payments[0].amount = 100;
@@ -638,7 +675,7 @@ describe("PosPageComponent controlled discount correction", () => {
 
     component.payments[0].amount = 100;
     let resolveConfirmation!: (confirmed: boolean) => void;
-    confirm.confirm.and.returnValue(new Promise<boolean>((resolve) => { resolveConfirmation = resolve; }));
+    confirm.confirm.mockReturnValue(new Promise<boolean>((resolve) => { resolveConfirmation = resolve; }));
     component.finalizeSale();
     expect(confirm.confirm).toHaveBeenCalledTimes(1);
     component.cart[0].discountAmount = 15;
@@ -646,7 +683,7 @@ describe("PosPageComponent controlled discount correction", () => {
     await render();
     expect(component.errorMessage).toContain("no puede superar el subtotal");
     expect(component.cart[0].discountAmount).toBe(15);
-    expect(component.submitting).toBeFalse();
+    expect(component.submitting).toBe(false);
   });
 
   it("builds only the existing sale contract from the corrected cart using a simulated sale service", async () => {
@@ -657,9 +694,9 @@ describe("PosPageComponent controlled discount correction", () => {
       { paymentMethod: "CASH", amount: 10, reference: " QA payment " },
       { paymentMethod: "CARD", amount: 0, reference: "" },
     ];
-    confirm.confirm.and.returnValue(Promise.resolve(true));
+    confirm.confirm.mockReturnValue(Promise.resolve(true));
     // Complete without any HTTP request or simulated sale issuance side effects.
-    sales.create.and.returnValue(of());
+    sales.create.mockReturnValue(of());
     allowedMockSalesCalls = 1;
     component.finalizeSale();
     await render();
@@ -667,9 +704,9 @@ describe("PosPageComponent controlled discount correction", () => {
     expect(component.total).toBe(4);
     expect(component.total).toBe(component.cartLineTotals.reduce((sum, net) => sum + net, 0));
     expect(confirm.confirm).toHaveBeenCalledTimes(1);
-    expect(sales.create).toHaveBeenCalledOnceWith({
+    expect(sales.create).toHaveBeenCalledExactlyOnceWith({
       warehouseId: warehouse.id,
-      operationId: jasmine.any(String), confirmedTotal: 4,
+      operationId: expect.any(String), confirmedTotal: 4,
       items: [
         { productId: 101, quantity: 1, discountAmount: 10, confirmedUnitPrice: 10 },
         { productId: 102, quantity: 1, discountAmount: 1.25, confirmedUnitPrice: 5.25 },
@@ -687,7 +724,7 @@ describe("PosPageComponent controlled discount correction", () => {
     const quantity = element<HTMLInputElement>(host(), 'app-pos-cart-item [aria-label="Cantidad del producto"]');
     expect(quantity.step).toBe("0.01");
     expect(quantity.min).toBe("0.01");
-    expect(element<HTMLButtonElement>(host(), 'app-pos-cart-item [aria-label="Aumentar cantidad"]').disabled).toBeTrue();
+    expect(element<HTMLButtonElement>(host(), 'app-pos-cart-item [aria-label="Aumentar cantidad"]').disabled).toBe(true);
     component.decreaseQuantity(0);
     expect(component.cart[0].quantity).toBe(0.24);
     expect(component.cart[0].discountAmount).toBe(2.40);
@@ -751,7 +788,7 @@ describe("PosPageComponent controlled discount correction", () => {
     expect(confirm.confirm).not.toHaveBeenCalled();
     component.setPaymentAmount(0, "100.001");
     expect(component.payments[0].amountInput).toBe("100.001");
-    expect(Number.isNaN(component.paidTotal)).toBeTrue();
+    expect(Number.isNaN(component.paidTotal)).toBe(true);
   });
 
   it("accepts thirty cents, rejects twenty-nine cents and displays an exact pending balance", async () => {
@@ -782,7 +819,7 @@ describe("PosPageComponent controlled discount correction", () => {
     expect(component.cart[0].salePrice).toBe(10);
     expect(component.cart[0].discountAmount).toBe(0.05);
     expect(component.total).toBe(6.45);
-    expect(savedDraft().requiresRevalidation).toBeTrue();
+    expect(savedDraft().requiresRevalidation).toBe(true);
     expect(savedDraft().preliminaryTotal).toBe("6.45");
     component.finalizeSale();
     expect(component.cartVerificationMessage).toContain("cantidad debe ser entera");

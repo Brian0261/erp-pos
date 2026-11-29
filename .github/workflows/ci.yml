@@ -219,7 +219,12 @@ jobs:
 
           case "$INKTOY_FRONTEND_TASK" in
             install) run_verified_pnpm install --frozen-lockfile --store-dir "$RUNNER_TEMP/inktoy-pnpm-store" ;;
-            test|build|e2e:billing-series:ci|e2e:internal-note:ci) run_verified_pnpm run "$INKTOY_FRONTEND_TASK" ;;
+            test)
+              report="$(mktemp "$RUNNER_TEMP/inktoy-unit.XXXXXXXX.json")"
+              run_verified_pnpm run test --reporters=json --output-file="$report" --reporters=default || exit $?
+              node e2e/qa/verify-unit-report.mjs "$report"
+              ;;
+            build|e2e:billing-series:ci|e2e:internal-note:ci) run_verified_pnpm run "$INKTOY_FRONTEND_TASK" ;;
             chromium)
               test -x node_modules/.bin/playwright
               playwright_version="$(run_verified_pnpm exec playwright --version)"
@@ -228,6 +233,14 @@ jobs:
               ;;
             *) echo 'Unknown frontend pnpm task' >&2; exit 1 ;;
           esac
+
+      - name: Install Playwright Chromium
+        if: needs.changes.outputs.mode == 'full'
+        shell: bash
+        env:
+          INKTOY_BOOTSTRAP_PNPM: *frontend_pnpm_bin
+          INKTOY_FRONTEND_TASK: chromium
+        run: *run_verified_frontend_pnpm
 
       - name: Run frontend unit tests
         if: needs.changes.outputs.mode == 'full'
@@ -243,14 +256,6 @@ jobs:
         env:
           INKTOY_BOOTSTRAP_PNPM: *frontend_pnpm_bin
           INKTOY_FRONTEND_TASK: build
-        run: *run_verified_frontend_pnpm
-
-      - name: Install Playwright Chromium
-        if: needs.changes.outputs.mode == 'full'
-        shell: bash
-        env:
-          INKTOY_BOOTSTRAP_PNPM: *frontend_pnpm_bin
-          INKTOY_FRONTEND_TASK: chromium
         run: *run_verified_frontend_pnpm
 
       - name: Run billing series concurrency E2E

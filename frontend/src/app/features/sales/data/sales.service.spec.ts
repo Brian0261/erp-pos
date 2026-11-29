@@ -1,3 +1,4 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
@@ -5,7 +6,7 @@ import { AuthService } from '../../../core/auth/auth.service';
 import { createBoundAuthContext } from '../../../core/auth/bound-auth-context';
 import { jwtInterceptor } from '../../../core/interceptors/jwt.interceptor';
 import { SalesService } from './sales.service';
-import { CreateSaleRequest } from './sales.models';
+import type { CreateSaleRequest, SalesListPage } from './sales.models';
 
 describe('SalesService optional bound HTTP context', () => {
   let service: SalesService; let http: HttpTestingController;
@@ -21,7 +22,7 @@ describe('SalesService optional bound HTTP context', () => {
   afterEach(() => http.verify());
   it('uses only v2 for the paged list and encodes literal prefixes and false presence', () => {
     const context = createBoundAuthContext(token);
-    const receive = jasmine.createSpy('receive');
+    const receive = vi.fn<(page: SalesListPage) => void>();
     service.listPage({ page: 2, size: 50, saleNumberPrefix: 'A%_', from: '2032-12-31',
       status: 'VOIDED', cashRegisterSessionId: 7, createdBy: 'qa', hasElectronicDocument: false }, context).subscribe(receive);
     const request = http.expectOne(r => r.url === '/api/v2/sales');
@@ -35,13 +36,14 @@ describe('SalesService optional bound HTTP context', () => {
     expect(request.request.params.get('hasElectronicDocument')).toBe('false');
     const page = { items: [], page: 2, size: 50, totalItems: 0, totalPages: 0 };
     request.flush(page);
-    expect(receive).toHaveBeenCalledOnceWith(page);
+    expect(receive).toHaveBeenCalledTimes(1);
+    expect(receive.mock.calls[0]).toStrictEqual([page]);
   });
   it('rejects an envelope for a different request instead of accepting an empty array', () => {
-    const fail = jasmine.createSpy('fail');
+    const fail = vi.fn<(error: unknown) => void>();
     service.listPage({ page: 0, size: 20 }, createBoundAuthContext(token)).subscribe({ error: fail });
     http.expectOne(r => r.url === '/api/v2/sales').flush({ items: [], page: 1, size: 20, totalItems: 0, totalPages: 0 });
-    expect(fail).toHaveBeenCalledWith(jasmine.any(Error));
+    expect(fail).toHaveBeenCalledWith(expect.any(Error));
   });
   it('keeps list filters and bound authorization on a GET only', () => {
     const context = createBoundAuthContext(token);
