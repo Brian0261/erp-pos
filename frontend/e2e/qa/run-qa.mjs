@@ -126,7 +126,7 @@ async function main(flags) {
   try {
     log('PREPARATION: approved tools/images/dependencies; application processes have not started');
     await chmod(temp, 0o700);
-    for (const file of ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.dockerignore', 'angular.json', 'tsconfig.json', 'tsconfig.app.json', 'tsconfig.spec.json', 'playwright.auth.config.ts', 'playwright.config.ts', 'proxy.conf.json', 'src'])
+    for (const file of ['package.json', 'pnpm-lock.yaml', 'pnpm-workspace.yaml', '.dockerignore', 'angular.json', 'tsconfig.json', 'tsconfig.app.json', 'tsconfig.spec.json', 'vitest.config.cjs', 'playwright.auth.config.ts', 'playwright.config.ts', 'proxy.conf.json', 'src'])
       await cp(join(frontend, file), join(stage, file), { recursive: true });
     for (const folder of ['qa', 'fixtures', 'guards', 'helpers', 'setup', 'specs'])
       await cp(join(frontend, 'e2e', folder), join(stage, 'e2e', folder), { recursive: true });
@@ -255,20 +255,20 @@ async function main(flags) {
       const regression=await create('regression',runtimeImage,['--network','none',...hardened,'--shm-size','256m',
         '--tmpfs','/tmp:rw,nosuid,size=512m,uid=1001,gid=1001','--tmpfs','/qa-run:rw,exec,nosuid,size=512m,uid=1001,gid=1001,mode=0700',
         '--tmpfs','/app/.angular:rw,nosuid,size=512m,uid=1001,gid=1001',
+        '--tmpfs','/app/node_modules/.vite:rw,nosuid,nodev,noexec,size=128m,uid=1001,gid=1001,mode=0700',
         '--tmpfs','/app/e2e/test-results:rw,nosuid,size=64m,uid=1001,gid=1001',
         '--tmpfs','/app/e2e/playwright-report:rw,nosuid,size=64m,uid=1001,gid=1001'],
         {HOME:'/tmp',XDG_CONFIG_HOME:'/tmp/.config',XDG_CACHE_HOME:'/tmp/.cache'});
       await own(regression,'none');await docker(['start',regression]);
       await execNode(regression,`import os from 'node:os';if(Object.values(os.networkInterfaces()).flat().some(a=>!a.internal))throw Error('NETWORK_ISOLATION_NOT_PROVEN');`);
-      // Container-only launch shim; Karma/Jasmine configuration remains unchanged.
-      await execNode(regression,`import fs from 'node:fs';import {chromium} from '@playwright/test';fs.writeFileSync('/qa-run/chrome',['#!/bin/sh','exec '+chromium.executablePath()+' --no-sandbox "$@"',''].join(String.fromCharCode(10)),{mode:0o700});`);
       const pnpm='/opt/pnpm/pnpm';
-      const unit=await command('docker',['exec','--env','CHROME_BIN=/qa-run/chrome',regression,pnpm,'test'],{timeout:240000});
+      const unitReport='/qa-run/angular-unit.json';
+      const unit=await command('docker',['exec',regression,pnpm,'test','--reporters=json','--output-file='+unitReport,'--reporters=default'],{timeout:240000});
       // This separate namespace has no credentials/session/backend; show tool error lines only.
-      if(unit.code!==0) for(const line of (unit.stdout+unit.stderr).split('\n').filter(l=>/ERROR|Error:|EACCES|EROFS|ENOENT|ChromeHeadless|Cannot/.test(l)).slice(-12)) log(line.replace(/\u001b\[[0-9;]*m/g,''));
+      if(unit.code!==0) for(const line of (unit.stdout+unit.stderr).split('\n').filter(l=>/ERROR|Error:|EACCES|EROFS|ENOENT|Chromium|browserType\.launch|Cannot/.test(l)).slice(-12)) log(line.replace(/\u001b\[[0-9;]*m/g,''));
       assert(unit.code===0,'QA_ANGULAR_UNIT_REGRESSION');
-      const total=(unit.stdout+unit.stderr).match(/TOTAL: \d+ SUCCESS/g)?.at(-1);
-      assert(total,'QA_ANGULAR_UNIT_COUNT_MISSING');log('REGRESSION PASS: Angular '+total);
+      const unitSummary=await docker(['exec',regression,'node','e2e/qa/verify-unit-report.mjs',unitReport],{timeout:30000});
+      log('REGRESSION PASS: '+unitSummary.trim());
       await docker(['exec',regression,pnpm,'run','build','--output-path=/qa-run/dist'],{timeout:240000});log('REGRESSION PASS: Angular build');
       // Playwright clears its output directory. Keep it below tmpfs, not at a mount root.
       const series=await command('docker',['exec',regression,'node','node_modules/@playwright/test/cli.js','test','e2e/specs/billing-series-concurrency.spec.ts','--workers=1','--reporter=json','--output=/qa-run/series-results'],{timeout:240000});

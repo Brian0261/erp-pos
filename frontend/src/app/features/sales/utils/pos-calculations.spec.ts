@@ -1,3 +1,4 @@
+import { describe, expect, it } from "vitest";
 import { PosCartItem, PaymentLine } from "../data/pos-ui.models";
 import { availableQuantity, decimalText, moneyCents, quantityHundredths, scaledNumber, stockMillis } from "./pos-decimal";
 import { calculatePosChange, calculatePosLineSubtotal, calculatePosRemaining, calculatePosTotal,
@@ -59,7 +60,7 @@ describe("POS exact decimal arithmetic", () => {
   });
   it("does not mask invalid input or total as zero", () => {
     const invalid = item(1, 1); invalid.discountInput = "0.005";
-    expect(Number.isNaN(calculatePosTotal([invalid]))).toBeTrue();
+    expect(Number.isNaN(calculatePosTotal([invalid]))).toBe(true);
     expect(() => posPaidCents([{ ...payment("CASH", 1), amountInput: "" }])).toThrow();
   });
   it("shows an invalid saved price unchanged instead of rounding it for presentation", () => {
@@ -83,10 +84,10 @@ describe("POS exact decimal arithmetic", () => {
     expect(availableQuantity("0.255", "DECIMAL_2")).toBe(0.25);
     expect(availableQuantity("0.999", "WHOLE")).toBe(0);
     const fraction = { ...item(10, 0.24), stockAvailable: 0.255 };
-    expect(canPosStep(fraction, 1)).toBeTrue();
+    expect(canPosStep(fraction, 1)).toBe(true);
     fraction.quantity = 0.25;
-    expect(canPosStep(fraction, 1)).toBeFalse();
-    expect(canPosStep({ ...fraction, quantity: 0.01 }, -1)).toBeFalse();
+    expect(canPosStep(fraction, 1)).toBe(false);
+    expect(canPosStep({ ...fraction, quantity: 0.01 }, -1)).toBe(false);
     expect(decimalText(quantityHundredths("0.25", "DECIMAL_2"))).toBe("0.25");
   });
 });

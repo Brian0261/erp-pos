@@ -1,3 +1,4 @@
+import { describe, expect, it, beforeEach, afterEach, vi, type Mocked } from "vitest";
 import { provideHttpClient } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
 import { provideZoneChangeDetection } from "@angular/core";
@@ -21,18 +22,26 @@ describe("MONEY-QA-0 POS decimal precision reproduction", () => {
   let fixture: ReturnType<typeof TestBed.createComponent<PosPageComponent>>;
   let component: PosPageComponent;
   let http: HttpTestingController;
-  let sales: jasmine.SpyObj<SalesService>;
-  let confirm: jasmine.SpyObj<ConfirmDialogService>;
-  let documents: jasmine.SpyObj<ElectronicDocumentService>;
+  let sales: Mocked<Pick<SalesService, "create">>;
+  let confirm: Mocked<Pick<ConfirmDialogService, "confirm">>;
+  let documents: Mocked<Pick<ElectronicDocumentService, "createFromSale" | "generateXml" | "sign" | "send">>;
 
   beforeEach(async () => {
-    sales = jasmine.createSpyObj<SalesService>("SalesService", ["create"]);
-    sales.create.and.returnValue(of());
-    confirm = jasmine.createSpyObj<ConfirmDialogService>("ConfirmDialogService", ["confirm"]);
+    sales = {
+      create: vi.fn<SalesService["create"]>(),
+    };
+    sales.create.mockReturnValue(of());
+    confirm = {
+      confirm: vi.fn<ConfirmDialogService["confirm"]>(),
+    };
     // Even if validation passes, never dispatch a sale: the synthetic confirmation is declined.
-    confirm.confirm.and.returnValue(Promise.resolve(false));
-    documents = jasmine.createSpyObj<ElectronicDocumentService>("ElectronicDocumentService",
-      ["createFromSale", "generateXml", "sign", "send"]);
+    confirm.confirm.mockReturnValue(Promise.resolve(false));
+    documents = {
+      createFromSale: vi.fn<ElectronicDocumentService["createFromSale"]>(),
+      generateXml: vi.fn<ElectronicDocumentService["generateXml"]>(),
+      sign: vi.fn<ElectronicDocumentService["sign"]>(),
+      send: vi.fn<ElectronicDocumentService["send"]>(),
+    };
     await TestBed.configureTestingModule({
       imports: [PosPageComponent],
       providers: [
@@ -93,13 +102,13 @@ describe("MONEY-QA-0 POS decimal precision reproduction", () => {
       internalDifference: component.total - component.paidTotal,
       displayedTotal,
       validationError: component.errorMessage,
-      confirmationCalls: confirm.confirm.calls.count(),
-      saleCalls: sales.create.calls.count(),
+      confirmationCalls: confirm.confirm.mock.calls.length,
+      saleCalls: sales.create.mock.calls.length,
     }));
 
-    expect(displayedTotal).withContext("Presentation uses the real POS number pipe").toBe("S/ 0.30");
-    expect(component.errorMessage).withContext("Exact cent payment must not be falsely rejected").toBe("");
-    expect(confirm.confirm).withContext("Valid input must reach confirmation, without dispatching a sale")
+    expect(displayedTotal, "Presentation uses the real POS number pipe").toBe("S/ 0.30");
+    expect(component.errorMessage, "Exact cent payment must not be falsely rejected").toBe("");
+    expect(confirm.confirm, "Valid input must reach confirmation, without dispatching a sale")
       .toHaveBeenCalledTimes(1);
   });
 });

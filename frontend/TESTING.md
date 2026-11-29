@@ -72,17 +72,15 @@ The frontend runtime receives the Angular static output and Nginx config.
 The unchanged rolling Nginx tag can change the runtime image independently of
 the frozen application dependencies.
 
-## Unit baseline
+## Angular unit tests
 
-The current Angular 21 frontend retains the Karma 6 and Jasmine 5 safety
-baseline introduced under Angular 18. Run the headless suite once with:
-
-```powershell
-pnpm run test
-```
-
-The target uses `ChromeHeadless`, `zone.js/testing` and
-`frontend/tsconfig.spec.json`. There is no initial coverage threshold.
+Install the locked Chromium locally with `pnpm run e2e:install`, then run `pnpm test`.
+The Angular unit-test builder runs Vitest Browser Mode in Chromium headless,
+with Zone.js, Angular TestBed and isolation by test file. The default is a
+single run. Use `pnpm test --include=src/app/path/to/suite.spec.ts` for a focused
+run, `pnpm exec ng test --watch` for an interactive run, and `pnpm test --coverage`
+for V8 coverage under `coverage/erp-pos-frontend`. The reports include HTML,
+JSON and LCOV. Compare coverage across runners by matched source regions.
 
 The original P0/P1 billing-series baseline covered:
 
@@ -132,17 +130,14 @@ availability risk; it does not guarantee that every future request will succeed.
 
 The frontend job then runs:
 
-1. `pnpm run test`;
-2. `pnpm run build`;
-3. `pnpm exec playwright install --with-deps chromium` after checking the
-   installed Playwright CLI is 1.61.1;
-4. `pnpm run e2e:billing-series:ci` and `pnpm run e2e:internal-note:ci`.
+1. Install Chromium with `pnpm exec playwright install --with-deps chromium`
+   after checking that the Playwright CLI is 1.61.1.
+2. Run `pnpm test` once and verify the JSON report against the unit file inventory.
+3. Run `pnpm run build`.
+4. Reuse Chromium for the billing-series and internal-note Playwright jobs.
 
 The QA jobs invoke `qa-toolchain.mjs launch auth|recovery` with the verified
 absolute pnpm path. Commercial CI requires schema v3 with pnpm on both the
 host and the QA image. It checks the checkout commit (including the test
 merge commit for a PR), lockfile and observed Docker browser image before
 accepting the result. The historical v1, v2 and v3 evidence remains readable.
-
-Karma remains a temporary safety baseline. Any decision to retain it or migrate
-to Vitest belongs to the separate QA-FE-2 phase.

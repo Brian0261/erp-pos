@@ -1,3 +1,4 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { provideHttpClient } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
 import { TestBed } from "@angular/core/testing";
@@ -12,7 +13,7 @@ describe("POS batch snapshot read contract", () => {
   });
   afterEach(() => http.verify());
   it("reads product and warehouse IDs without dispatching a write", () => {
-    service.snapshot([1, 2, 2], 7).subscribe(result => expect(result).toEqual([]));
+    service.snapshot([1, 2, 2], 7).subscribe(result => expect(result).toStrictEqual([]));
     const request = http.expectOne(r => r.url.endsWith("/pos/products/snapshot"));
     expect(request.request.method).toBe("GET");
     expect(request.request.params.get("productIds")).toBe("1,2");
@@ -33,7 +34,7 @@ describe("POS batch snapshot read contract", () => {
     for(const request of requests){expect(request.request.method).toBe("GET");expect(request.request.context.get(BOUND_AUTH_CREDENTIALS)?.token).toBe("synthetic-verified-token");request.flush([]);}
   });
   it("does not send a request for an empty cart", () => {
-    service.snapshot([], 7).subscribe(result => expect(result).toEqual([]));
+    service.snapshot([], 7).subscribe(result => expect(result).toStrictEqual([]));
     http.expectNone(() => true);
   });
 });

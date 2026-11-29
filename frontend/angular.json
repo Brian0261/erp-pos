@@ -51,13 +51,48 @@
           "defaultConfiguration": "development"
         },
         "test": {
-          "builder": "@angular-devkit/build-angular:karma",
+          "builder": "@angular/build:unit-test",
           "options": {
-            "polyfills": ["zone.js", "zone.js/testing"],
+            "runner": "vitest",
+            "buildTarget": "erp-pos-frontend:build-unit",
             "tsConfig": "tsconfig.spec.json",
-            "assets": ["src/favicon.ico", "src/assets"],
-            "styles": ["src/styles.css"],
-            "scripts": []
+            "browsers": [
+              "ChromiumHeadless"
+            ],
+            "include": [
+              "src/app/**/*.spec.ts"
+            ],
+            "runnerConfig": "vitest.config.cjs",
+            "coverageInclude": [
+              "src/app/**/*.ts"
+            ],
+            "coverageReporters": [
+              "text-summary",
+              "html",
+              "json",
+              "json-summary",
+              "lcovonly"
+            ]
+          }
+        },
+        "build-unit": {
+          "builder": "@angular/build:application",
+          "options": {
+            "browser": "src/main.ts",
+            "tsConfig": "tsconfig.app.json",
+            "polyfills": [
+              "zone.js"
+            ],
+            "assets": [
+              "src/favicon.ico",
+              "src/assets"
+            ],
+            "styles": [
+              "src/styles.css"
+            ],
+            "optimization": false,
+            "extractLicenses": false,
+            "sourceMap": true
           }
         }
       }

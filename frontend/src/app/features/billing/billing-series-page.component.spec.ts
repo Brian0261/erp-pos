@@ -1,3 +1,4 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { HttpErrorResponse } from "@angular/common/http";
 import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { Observable, of, throwError } from "rxjs";
@@ -143,9 +144,9 @@ describe("BillingSeriesPageComponent concurrency failures", () => {
 
       expect(seriesService.updateCalls.length).toBe(1);
       expect(seriesService.listCount).toBe(2);
-      expect(component.loading).toBeFalse();
+      expect(component.loading).toBe(false);
       expect(component.successMessage).toBe("");
-      expect(component.showForm).toBeFalse();
+      expect(component.showForm).toBe(false);
       expect(component.editingId).toBeNull();
       expect(component.editingContext).toBeNull();
       expectConcurrencyMessage(status);
@@ -158,7 +159,7 @@ describe("BillingSeriesPageComponent concurrency failures", () => {
 
       expect(seriesService.updateCalls.length).toBe(1);
       expect(seriesService.listCount).toBe(2);
-      expect(component.loading).toBeFalse();
+      expect(component.loading).toBe(false);
       expect(component.successMessage).toBe("");
       expect(component.errorMessage).not.toBe("");
       expectConcurrencyMessage(status);
@@ -171,7 +172,7 @@ describe("BillingSeriesPageComponent concurrency failures", () => {
 
       expect(seriesService.deactivateCalls.length).toBe(1);
       expect(seriesService.listCount).toBe(2);
-      expect(component.loading).toBeFalse();
+      expect(component.loading).toBe(false);
       expect(component.successMessage).toBe("");
       expect(component.errorMessage).not.toBe("");
       expectConcurrencyMessage(status);
@@ -191,9 +192,9 @@ describe("BillingSeriesPageComponent concurrency failures", () => {
 
       expect(seriesService.updateCalls.length).toBe(1);
       expect(seriesService.listCount).toBe(1);
-      expect(component.loading).toBeFalse();
+      expect(component.loading).toBe(false);
       expect(component.successMessage).toBe("");
-      expect(component.showForm).toBeTrue();
+      expect(component.showForm).toBe(true);
       expect(component.errorMessage).toContain(scenario.expected);
       expect(component.errorMessage).not.toContain(
         "No se pudo verificar la versión vigente",

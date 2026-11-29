@@ -1,3 +1,4 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
 import { provideHttpClient } from "@angular/common/http";
 import { TestBed } from "@angular/core/testing";
@@ -5,9 +6,16 @@ import { createBoundAuthContext } from "../../../core/auth/bound-auth-context";
 import { PrepareSaleOperationRequest, SaleOperationsService } from "./sale-operations.service";
 
 describe("A recovery REST transport", () => {
-  let operations: SaleOperationsService, http: HttpTestingController;
-  const context = createBoundAuthContext("synthetic-operation-credential");
-  beforeEach(() => { TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] }); operations = TestBed.inject(SaleOperationsService); http = TestBed.inject(HttpTestingController); });
+  let operations: SaleOperationsService;
+  let http: HttpTestingController;
+  let context: ReturnType<typeof createBoundAuthContext>;
+
+  beforeEach(() => {
+    context = createBoundAuthContext("synthetic-operation-credential");
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    operations = TestBed.inject(SaleOperationsService);
+    http = TestBed.inject(HttpTestingController);
+  });
   afterEach(() => http.verify());
   it("uses the approved methods, pagination and bound context without persisting a credential in payload", () => {
     const body: PrepareSaleOperationRequest = { protocolVersion: 1, origin: "QUOTE", operationId: "00000000-0000-4000-8000-000000000001", command: null,
@@ -25,7 +33,7 @@ describe("A recovery REST transport", () => {
     operations.list(0,context,undefined,true).subscribe();
     const req=http.expectOne(r=>r.url.endsWith("/sales/operations"));
     expect(req.request.method).toBe("GET");expect(req.request.params.get("attention")).toBe("true");
-    expect(req.request.params.has("state")).toBeFalse();expect(req.request.context).toBe(context);req.flush({});
+    expect(req.request.params.has("state")).toBe(false);expect(req.request.context).toBe(context);req.flush({});
   });
 
 });

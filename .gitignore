@@ -7,6 +7,7 @@
 
 # Angular
 frontend/.angular/cache/
+frontend/coverage/
 frontend/dist/
 frontend/node_modules/
 

@@ -1,3 +1,4 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { provideZoneChangeDetection } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 
@@ -12,7 +13,7 @@ describe("ConfirmDialogComponent keyboard boundary", () => {
     }).compileComponents();
     const fixture = TestBed.createComponent(ConfirmDialogComponent);
     const service = TestBed.inject(ConfirmDialogService);
-    const handler = spyOn(fixture.componentInstance, "onTabKey").and.callThrough();
+    const handler = vi.spyOn(fixture.componentInstance, "onTabKey");
     try {
       fixture.detectChanges();
       const result = service.confirm({
@@ -35,51 +36,50 @@ describe("ConfirmDialogComponent keyboard boundary", () => {
       expect(document.activeElement).toBe(first);
 
       const tab = (shiftKey = false): KeyboardEvent => {
-        const previousCalls = handler.calls.count();
+        const previousCalls = handler.mock.calls.length;
         const event = new KeyboardEvent("keydown", {
           key: "Tab", shiftKey, bubbles: true, cancelable: true,
         });
         document.dispatchEvent(event);
-        expect(handler.calls.count()).toBe(previousCalls + 1);
+        expect(handler.mock.calls.length).toBe(previousCalls + 1);
         return event;
       };
       last.focus();
-      expect(tab().defaultPrevented).toBeTrue();
+      expect(tab().defaultPrevented).toBe(true);
       expect(document.activeElement).toBe(first);
-      expect(tab(true).defaultPrevented).toBeTrue();
+      expect(tab(true).defaultPrevented).toBe(true);
       expect(document.activeElement).toBe(last);
 
       const middle = document.createElement("input");
       last.before(middle);
       middle.focus();
-      expect(tab().defaultPrevented).toBeFalse();
+      expect(tab().defaultPrevented).toBe(false);
       expect(document.activeElement).toBe(middle);
-      expect(tab(true).defaultPrevented).toBeFalse();
+      expect(tab(true).defaultPrevented).toBe(false);
 
       const disabled = document.createElement("button");
       disabled.disabled = true;
       last.after(disabled);
       last.focus();
-      expect(tab().defaultPrevented).toBeTrue();
+      expect(tab().defaultPrevented).toBe(true);
       expect(document.activeElement).toBe(first);
 
       const unrelated = new Event("keydown", { cancelable: true });
       fixture.componentInstance.onTabKey(unrelated);
-      expect(unrelated.defaultPrevented).toBeFalse();
+      expect(unrelated.defaultPrevented).toBe(false);
       expect(document.activeElement).toBe(first);
       middle.focus();
-      const previousCalls = handler.calls.count();
+      const previousCalls = handler.mock.calls.length;
       document.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
-      expect(handler.calls.count()).toBe(previousCalls);
+      expect(handler.mock.calls.length).toBe(previousCalls);
       expect(document.activeElement).toBe(middle);
 
       service.cancel();
-      expect(await result).toBeFalse();
+      expect(await result).toBe(false);
       const closedTab = tab();
-      expect(closedTab.defaultPrevented).toBeFalse();
+      expect(closedTab.defaultPrevented).toBe(false);
     } finally {
-      service.cancel();
-      fixture.destroy();
+      try { service.cancel(); } finally { fixture.destroy(); }
     }
   });
 });
@@ -101,7 +101,7 @@ describe("ConfirmDialogComponent bounded content and focus", () => {
     service = TestBed.inject(ConfirmDialogService);
     fixture.detectChanges();
   });
-  afterEach(() => { service.cancel(); fixture.destroy(); });
+  afterEach(() => { try { service?.cancel(); } finally { fixture?.destroy(); } });
 
   for (const count of [1, 5, 100]) {
     it(`preserves all ${count} product comparisons and explicit decision labels`, async () => {
@@ -114,7 +114,7 @@ describe("ConfirmDialogComponent bounded content and focus", () => {
       expect(host.querySelector('footer')?.textContent).toContain('Aceptar nuevos precios');
       const panel = host.querySelector<HTMLElement>('[aria-modal="true"]')!;
       if (count === 100) {
-        expect(panel.hasAttribute('aria-describedby')).toBeFalse();
+        expect(panel.hasAttribute('aria-describedby')).toBe(false);
         expect(document.activeElement).toBe(host.querySelector('h2'));
         expect(body.tabIndex).toBe(0);
         expect(body.querySelectorAll('p').length).toBe(count);
@@ -192,7 +192,12 @@ describe("ConfirmDialogComponent bounded content and focus", () => {
         expect(header.getBoundingClientRect().top).toBe(headerTop);
         expect(footer.getBoundingClientRect().bottom).toBe(footerBottom);
         expect(body.querySelector('p:last-child')!.getBoundingClientRect().bottom).toBeLessThanOrEqual(footer.getBoundingClientRect().top);
-      } finally { frame.remove(); }
+      } finally {
+        try {
+          const host: HTMLElement = fixture.nativeElement;
+          if (host.ownerDocument === frame.contentDocument) host.remove();
+        } finally { frame.remove(); }
+      }
     });
   }
 
@@ -205,6 +210,10 @@ describe("ConfirmDialogComponent bounded content and focus", () => {
     expect(host.querySelector('.confirm-dialog__highlight')?.textContent).toBe('Existing highlight');
     expect(host.querySelectorAll('button')[0].textContent?.trim()).toBe('Cancel');
     host.querySelectorAll('button')[1].click();
-    expect(await result).toBeTrue();
+    expect(await result).toBe(true);
   });
+});
+
+afterEach(() => {
+  try { TestBed.resetTestingModule(); } finally { vi.restoreAllMocks(); }
 });
