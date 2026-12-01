@@ -1,4 +1,4 @@
-import { HttpClient, HttpParams } from "@angular/common/http";
+import { HttpClient, HttpContext, HttpParams } from "@angular/common/http";
 import { Injectable } from "@angular/core";
 import { Observable } from "rxjs";
 
@@ -53,10 +53,12 @@ export class InventoryService {
 
   registerAdjustment(
     payload: AdjustmentRequest,
+    context?: HttpContext,
   ): Observable<InventoryMovementResponse> {
     return this.http.post<InventoryMovementResponse>(
       `${this.endpoint}/adjustments`,
       payload,
+      { context },
     );
   }
 
