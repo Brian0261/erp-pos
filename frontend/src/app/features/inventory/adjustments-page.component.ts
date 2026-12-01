@@ -1,5 +1,5 @@
 import { CommonModule } from "@angular/common";
-import { Component, OnDestroy, OnInit } from "@angular/core";
+import { Component, inject, OnDestroy, OnInit } from "@angular/core";
 import {
   FormBuilder,
   ReactiveFormsModule,
@@ -7,6 +7,8 @@ import {
 } from "@angular/forms";
 import { Subject, takeUntil } from "rxjs";
 
+import { AuthService } from "../../core/auth/auth.service";
+import { BOUND_AUTH_CREDENTIALS, createBoundAuthContext } from "../../core/auth/bound-auth-context";
 import { ProductAutocompleteComponent } from "../../shared/components/product-autocomplete/product-autocomplete.component";
 import { ProductLookupResponse } from "../catalog/data/catalog.models";
 import { toHttpErrorMessage } from "./data/http-error-message";
@@ -142,6 +144,7 @@ const QUANTITY_PATTERN = /^(?:0\.[1-9]|[1-9]\d*(?:\.[0-9])?)$/;
             type="submit"
             class="ui-button ui-button--primary"
             [disabled]="saving"
+            [attr.aria-disabled]="confirmingAdjustment || null"
           >
             {{ saving ? "Registrando..." : "Registrar ajuste" }}
           </button>
@@ -392,6 +395,14 @@ const QUANTITY_PATTERN = /^(?:0\.[1-9]|[1-9]\d*(?:\.[0-9])?)$/;
   successMessage = "";
 
   private readonly destroy$ = new Subject<void>();
+  private readonly auth = inject(AuthService);
+  private readonly viewContext = this.captureViewContext();
+  private destroyed = false;
+  private adjustmentIntent: symbol | null = null;
+
+  get confirmingAdjustment(): boolean {
+    return this.adjustmentIntent !== null;
+  }
 
   constructor(
     private readonly formBuilder: FormBuilder,
@@ -405,65 +416,129 @@ const QUANTITY_PATTERN = /^(?:0\.[1-9]|[1-9]\d*(?:\.[0-9])?)$/;
   }
 
   ngOnDestroy(): void {
+    this.destroyed = true;
     this.destroy$.next();
     this.destroy$.complete();
   }
 
   async submit(): Promise<void> {
+    if (this.destroyed || this.confirmingAdjustment || this.saving) return;
+
+    const context = this.viewContext;
+    if (!context || !this.hasCurrentViewContext()) {
+      this.showStaleConfirmation();
+      return;
+    }
+
     if (this.form.invalid || !this.selectedProduct) {
       this.form.markAllAsTouched();
       return;
     }
 
-    this.errorMessage = "";
-    this.successMessage = "";
-
     const value = this.form.getRawValue();
-    const type = value.type as AdjustmentType;
-    const quantity = Number(value.quantity);
-    const reason = (value.reason ?? "").trim();
-    const warehouseLabel = this.selectedWarehouseLabel;
-    const productLabel = `${this.selectedProduct.name} (SKU: ${this.selectedProduct.sku})`;
-    const confirmed = await this.confirmDialog.confirm({
-      title: "Confirmar ajuste de stock",
-      description: this.buildConfirmationDescription({
-        productLabel,
-        warehouseLabel,
-        type,
-        quantity,
-        reason,
-      }),
-      highlightText: this.getAdjustmentTypeLabel(type),
-      confirmText: "Registrar ajuste",
-      cancelText: "Cancelar",
-      variant: type === "OUT" ? "warning" : "info",
-    });
-
-    if (!confirmed) {
+    const product = Object.freeze({ ...this.selectedProduct });
+    const warehouse = this.warehouses.find((item) => item.id === value.warehouseId);
+    if (product.id !== value.productId || !warehouse) {
+      this.showStaleConfirmation();
       return;
     }
 
-    this.saving = true;
-    this.inventoryService
-      .registerAdjustment({
-        type,
-        productId: Number(value.productId),
-        warehouseId: Number(value.warehouseId),
-        quantity,
-        reason,
-      })
-      .pipe(takeUntil(this.destroy$))
-      .subscribe({
+    const warehouseActive = warehouse.active;
+    const warehouseType = warehouse.type;
+    const warehouseLabel = this.getWarehouseDisplayLabel(warehouse);
+    const productLabel = `${product.name} (SKU: ${product.sku})`;
+    const payload = Object.freeze({
+      type: value.type as AdjustmentType,
+      productId: Number(value.productId),
+      warehouseId: Number(value.warehouseId),
+      quantity: Number(value.quantity),
+      reason: (value.reason ?? "").trim(),
+    });
+
+    this.errorMessage = "";
+    this.successMessage = "";
+    const intent = Symbol();
+    this.adjustmentIntent = intent;
+    try {
+      const confirmed = await this.confirmDialog.confirm({
+        title: "Confirmar ajuste de stock",
+        description: this.buildConfirmationDescription({
+          productLabel,
+          warehouseLabel,
+          type: payload.type,
+          quantity: payload.quantity,
+          reason: payload.reason,
+        }),
+        highlightText: this.getAdjustmentTypeLabel(payload.type),
+        confirmText: "Registrar ajuste",
+        cancelText: "Cancelar",
+        variant: payload.type === "OUT" ? "warning" : "info",
+      });
+
+      if (!confirmed || this.destroyed || this.adjustmentIntent !== intent) return;
+
+      const current = this.form.getRawValue();
+      const selected = this.selectedProduct;
+      const currentWarehouse = this.warehouses.find((item) => item.id === current.warehouseId);
+      if (!this.hasCurrentViewContext() || this.form.invalid
+          || current.productId !== value.productId || current.warehouseId !== value.warehouseId
+          || current.type !== value.type || current.quantity !== value.quantity
+          || current.reason !== value.reason
+          || !selected || selected.id !== product.id || selected.name !== product.name
+          || selected.sku !== product.sku || selected.active !== product.active
+          || !currentWarehouse || currentWarehouse.active !== warehouseActive
+          || currentWarehouse.type !== warehouseType
+          || this.getWarehouseDisplayLabel(currentWarehouse) !== warehouseLabel) {
+        this.showStaleConfirmation();
+        return;
+      }
+
+      this.saving = true;
+      this.inventoryService.registerAdjustment(payload, context).pipe(takeUntil(this.destroy$)).subscribe({
         next: () => {
           this.saving = false;
+          if (!this.hasCurrentViewContext()) {
+            this.showStaleConfirmation();
+            return;
+          }
           this.successMessage = "Ajuste registrado correctamente.";
           this.resetAfterSuccess();
         },
         error: (error: unknown) => {
           this.saving = false;
+          if (!this.hasCurrentViewContext()) {
+            this.showStaleConfirmation();
+            return;
+          }
           this.errorMessage = this.toSubmitErrorMessage(error);
         },
       });
+    } finally {
+      if (this.adjustmentIntent === intent) this.adjustmentIntent = null;
+    }
+  }
+
+  private captureViewContext() {
+    try {
+      return createBoundAuthContext(this.auth.getToken());
+    } catch {
+      return null;
+    }
+  }
+
+  private hasCurrentViewContext(): boolean {
+    const credential = this.viewContext?.get(BOUND_AUTH_CREDENTIALS)?.token;
+    if (!credential) return false;
+    try {
+      return this.auth.getToken() === credential;
+    } catch {
+      return false;
+    }
+  }
+
+  private showStaleConfirmation(): void {
+    this.successMessage = "";
+    this.errorMessage = "El contexto de esta operación ha cambiado. Vuelve a revisar los datos antes de confirmar.";
   }
 
   isInvalid(controlName: string): boolean {

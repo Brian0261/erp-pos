@@ -33,10 +33,12 @@ export class CashRegisterService {
   close(
     id: number,
     payload: CloseCashRegisterRequest,
+    context?: HttpContext,
   ): Observable<CashRegisterResponse> {
     return this.http.post<CashRegisterResponse>(
       `${this.endpoint}/${id}/close`,
       payload,
+      { context },
     );
   }
 }

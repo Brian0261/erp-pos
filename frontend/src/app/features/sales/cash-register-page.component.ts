@@ -1,7 +1,9 @@
 import { CommonModule } from "@angular/common";
-import { Component, OnInit } from "@angular/core";
+import { Component, DestroyRef, inject, OnInit } from "@angular/core";
 import { FormBuilder, ReactiveFormsModule, Validators } from "@angular/forms";
 
+import { AuthService } from "../../core/auth/auth.service";
+import { BOUND_AUTH_CREDENTIALS, createBoundAuthContext } from "../../core/auth/bound-auth-context";
 import { ConfirmDialogService } from "../../shared/dialogs/confirm-dialog.service";
 import { toHttpErrorMessage } from "./data/http-error-message";
 import { CashRegisterService } from "./data/cash-register.service";
@@ -158,6 +160,7 @@ import { CashRegisterResponse } from "./data/sales.models";
             type="submit"
             class="ui-button ui-button--danger"
             [disabled]="closing"
+            [attr.aria-disabled]="confirmingClose || null"
           >
             {{ closing ? "Cerrando..." : "Cerrar caja" }}
           </button>
@@ -671,6 +674,15 @@ export class CashRegisterPageComponent implements OnInit {
   opening = false;
   closing = false;
 
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly auth = inject(AuthService);
+  private readonly viewContext = this.captureViewContext();
+  private closeIntent: symbol | null = null;
+
+  get confirmingClose(): boolean {
+    return this.closeIntent !== null;
+  }
+
   errorMessage = "";
   successMessage = "";
 
@@ -759,6 +771,14 @@ export class CashRegisterPageComponent implements OnInit {
   }
 
   async closeCashRegister(): Promise<void> {
+    if (this.destroyRef.destroyed || this.confirmingClose || this.closing) return;
+
+    const context = this.viewContext;
+    if (!context || !this.hasCurrentViewContext()) {
+      this.showStaleConfirmation();
+      return;
+    }
+
     if (!this.currentSession || !this.hasOpenSession) {
       this.errorMessage = "No hay caja abierta para cerrar.";
       return;
@@ -771,46 +791,94 @@ export class CashRegisterPageComponent implements OnInit {
       return;
     }
 
-    const confirmed = await this.confirmDialogService.confirm({
-      title: "Cerrar caja actual",
-      description:
-        "Se registrara el efectivo contado y se finalizara la sesion de caja. Verifica el monto antes de confirmar.",
-      confirmText: "Cerrar caja",
-      cancelText: "Cancelar",
-      variant: "danger",
-    });
-
-    if (!confirmed) {
-      return;
-    }
-
-    this.closing = true;
-    this.errorMessage = "";
-    this.successMessage = "";
-
+    const resource = Object.freeze({ ...this.currentSession });
     const value = this.closeForm.getRawValue();
+    const payload = Object.freeze({
+      countedAmount: Number(value.countedAmount ?? 0),
+      notes: value.notes?.trim() ? value.notes.trim() : null,
+    });
+    const intent = Symbol();
+    this.closeIntent = intent;
+    try {
+      const confirmed = await this.confirmDialogService.confirm({
+        title: "Cerrar caja actual",
+        description:
+          "Se registrara el efectivo contado y se finalizara la sesion de caja. Verifica el monto antes de confirmar.",
+        confirmText: "Cerrar caja",
+        cancelText: "Cancelar",
+        variant: "danger",
+      });
 
-    this.cashRegisterService
-      .close(this.currentSession.id, {
-        countedAmount: Number(value.countedAmount ?? 0),
-        notes: value.notes?.trim() ? value.notes.trim() : null,
-      })
-      .subscribe({
+      if (!confirmed || this.destroyRef.destroyed || this.closeIntent !== intent) return;
+
+      const current = this.currentSession;
+      const form = this.closeForm.getRawValue();
+      if (!this.hasCurrentViewContext() || !current || current.id !== resource.id
+          || current.status !== resource.status || current.openedAt !== resource.openedAt
+          || current.openedByUserId !== resource.openedByUserId
+          || current.openingAmount !== resource.openingAmount
+          || current.expectedCashAmount !== resource.expectedCashAmount
+          || this.closeForm.invalid || form.countedAmount !== value.countedAmount
+          || form.notes !== value.notes) {
+        this.showStaleConfirmation();
+        return;
+      }
+
+      this.closing = true;
+      this.errorMessage = "";
+      this.successMessage = "";
+      this.cashRegisterService.close(resource.id, payload, context).subscribe({
         next: (session) => {
+          if (this.destroyRef.destroyed) return;
           this.closing = false;
+          if (!this.hasCurrentViewContext()) {
+            this.showStaleConfirmation();
+            return;
+          }
           this.currentSession = session;
           this.lastClosedSession = session;
           this.successMessage = `Caja #${session.id} cerrada correctamente.`;
           this.closeForm.reset({ countedAmount: 0, notes: "" });
         },
         error: (error: unknown) => {
+          if (this.destroyRef.destroyed) return;
           this.closing = false;
+          if (!this.hasCurrentViewContext()) {
+            this.showStaleConfirmation();
+            return;
+          }
           this.errorMessage = this.humanizeErrorMessage(toHttpErrorMessage(
             error,
             "No se pudo cerrar la caja.",
           ));
         },
       });
+    } finally {
+      if (this.closeIntent === intent) this.closeIntent = null;
+    }
+  }
+
+  private captureViewContext() {
+    try {
+      return createBoundAuthContext(this.auth.getToken());
+    } catch {
+      return null;
+    }
+  }
+
+  private hasCurrentViewContext(): boolean {
+    const credential = this.viewContext?.get(BOUND_AUTH_CREDENTIALS)?.token;
+    if (!credential) return false;
+    try {
+      return this.auth.getToken() === credential;
+    } catch {
+      return false;
+    }
+  }
+
+  private showStaleConfirmation(): void {
+    this.successMessage = "";
+    this.errorMessage = "El contexto de esta operación ha cambiado. Vuelve a revisar los datos antes de confirmar.";
   }
 
   lookupById(): void {
