@@ -1,8 +1,10 @@
 import { CommonModule } from "@angular/common";
-import { Component, OnInit } from "@angular/core";
+import { Component, DoCheck, HostListener, OnDestroy, OnInit } from "@angular/core";
 import { FormBuilder, ReactiveFormsModule } from "@angular/forms";
+import { Subscription } from "rxjs";
 
 import { AuthService } from "../../core/auth/auth.service";
+import { BoundAuthSessionError, createBoundAuthContext } from "../../core/auth/bound-auth-context";
 import { toHttpErrorMessage } from "./data/http-error-message";
 import { LowStockItemResponse } from "./data/reports.models";
 import { ReportsService } from "./data/reports.service";
@@ -75,7 +77,7 @@ import { ReportsService } from "./data/reports.service";
             <p class="ui-kpi-label">Umbral aplicado</p>
             <p class="ui-kpi-value">
               {{
-                numberOf(filtersForm.controls.threshold.value) | number: "1.2-2"
+                (appliedThreshold | number: "1.2-2") ?? "-"
               }}
             </p>
           </article>
@@ -166,13 +168,17 @@ import { ReportsService } from "./data/reports.service";
     `,
     ]
 })
-export class LowStockReportPageComponent implements OnInit {
+export class LowStockReportPageComponent implements OnInit, DoCheck, OnDestroy {
+  private credential: string | null = null;
+  private readonly reads = new Subscription();
+
   readonly filtersForm = this.formBuilder.group({
     threshold: ["5"],
   });
 
   canView = false;
   loading = false;
+  appliedThreshold: number | null = null;
   items: LowStockItemResponse[] = [];
 
   permissionMessage = "";
@@ -185,8 +191,22 @@ export class LowStockReportPageComponent implements OnInit {
   ) {}
 
   ngOnInit(): void {
-    this.authService.me().subscribe({
+    if (this.reads.closed) return;
+
+    const credential = this.readCredential();
+    let context;
+    try {
+      context = createBoundAuthContext(credential);
+    } catch {
+      this.invalidateSession();
+      return;
+    }
+    this.credential = credential;
+
+    this.reads.add(this.authService.me(context).subscribe({
       next: (user) => {
+        if (!this.ownsSession()) return;
+
         this.canView = user.roles.some((role) =>
           ["ADMIN", "SUPERVISOR", "ALMACENERO"].includes(role),
         );
@@ -198,10 +218,60 @@ export class LowStockReportPageComponent implements OnInit {
 
         this.loadReport();
       },
-      error: () => {
+      error: (error: unknown) => this.handleReadError(error, () => {
         this.permissionMessage = "No se pudo validar permisos del usuario.";
-      },
-    });
+      }),
+    }));
+  }
+
+  ngDoCheck(): void {
+    this.ownsSession();
+  }
+
+  @HostListener("window:storage")
+  @HostListener("window:focus")
+  checkSession(): void {
+    this.ownsSession();
+  }
+
+  ngOnDestroy(): void {
+    this.credential = null;
+    this.reads.unsubscribe();
+  }
+
+  private readCredential(): string | null {
+    try {
+      return this.authService.getToken();
+    } catch {
+      return null;
+    }
+  }
+
+  private ownsSession(): boolean {
+    if (!this.credential) return false;
+    if (this.readCredential() === this.credential) return true;
+    this.invalidateSession();
+    return false;
+  }
+
+  private invalidateSession(): void {
+    this.credential = null;
+    this.reads.unsubscribe();
+    this.canView = false;
+    this.loading = false;
+    this.items = [];
+    this.appliedThreshold = null;
+    this.errorMessage = "";
+    this.permissionMessage = "La sesión cambió o no pudo verificarse. Vuelve a abrir esta vista.";
+  }
+
+  private handleReadError(error: unknown, handleCurrentError: () => void): void {
+    if (!this.ownsSession()) return;
+    if (error instanceof BoundAuthSessionError) {
+      this.invalidateSession();
+      return;
+    }
+    handleCurrentError();
   }
 
   applyFilters(): void {
@@ -225,9 +295,7 @@ export class LowStockReportPageComponent implements OnInit {
   }
 
   private loadReport(): void {
-    if (!this.canView) {
-      return;
-    }
+    if (!this.ownsSession() || !this.canView || this.loading) return;
 
     const threshold = this.numberOf(this.filtersForm.controls.threshold.value);
     if (threshold < 0) {
@@ -235,25 +303,29 @@ export class LowStockReportPageComponent implements OnInit {
       return;
     }
 
+    this.appliedThreshold ??= threshold;
     this.loading = true;
     this.errorMessage = "";
 
-    this.reportsService.lowStock(threshold).subscribe({
+    const context = createBoundAuthContext(this.credential);
+    this.reads.add(this.reportsService.lowStock(threshold, context).subscribe({
       next: (rows) => {
+        if (!this.ownsSession()) return;
         this.loading = false;
+        this.appliedThreshold = threshold;
         this.items = rows.map((row) => ({
           ...row,
           currentStock: this.numberOf(row.currentStock),
           threshold: this.numberOf(row.threshold),
         }));
       },
-      error: (error: unknown) => {
+      error: (error: unknown) => this.handleReadError(error, () => {
         this.loading = false;
         this.errorMessage = toHttpErrorMessage(
           error,
           "No se pudo cargar el reporte de stock bajo.",
         );
-      },
-    });
+      }),
+    }));
   }
 }

@@ -1,3 +1,7 @@
+import { BOUND_AUTH_CREDENTIALS } from '../../core/auth/bound-auth-context';
+import { jwtInterceptor } from '../../core/interceptors/jwt.interceptor';
+import { provideHttpClient, withInterceptors } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { provideZoneChangeDetection } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
@@ -29,7 +33,7 @@ describe('ReportsDashboardPageComponent', () => {
       providers: [
         provideZoneChangeDetection(),
         provideRouter([]),
-        { provide: AuthService, useValue: { me: () => profile.asObservable() } },
+        { provide: AuthService, useValue: { getToken: () => 'synthetic-existing-reports-owner', me: () => profile.asObservable() } },
       ],
     });
     fixture = TestBed.createComponent(ReportsDashboardPageComponent);
@@ -139,5 +143,167 @@ describe('ReportsDashboardPageComponent', () => {
     expect(links()[0]).toBe(originalLinks[3]);
     expect(links()[1]).toBe(originalLinks[2]);
     expect(page.contains(originalLinks[0])).toBe(false);
+  });
+});
+describe('S2 Reports dashboard ownership in Chromium', () => {
+  const key = 'erp_pos_token';
+  const owner = 'synthetic-dashboard-owner';
+  const replacement = 'synthetic-dashboard-replacement';
+  const profileUrl = '/api/v1/auth/me';
+  const profile = { id: 'synthetic', username: 'synthetic', email: 'synthetic@example.invalid', roles: ['ADMIN'] };
+  let http: HttpTestingController;
+  let auth: AuthService;
+  let previous: string | null;
+
+  beforeEach(() => {
+    previous = localStorage.getItem(key);
+    localStorage.setItem(key, owner);
+    TestBed.configureTestingModule({
+      imports: [ReportsDashboardPageComponent],
+      providers: [provideRouter([]), provideZoneChangeDetection(), provideHttpClient(withInterceptors([jwtInterceptor])),
+        provideHttpClientTesting()],
+    });
+    auth = TestBed.inject(AuthService);
+    http = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(() => {
+    try { http.verify(); }
+    finally {
+      TestBed.resetTestingModule();
+      vi.restoreAllMocks();
+      if (previous === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, previous);
+    }
+  });
+
+  function start() {
+    const fixture = TestBed.createComponent(ReportsDashboardPageComponent);
+    fixture.detectChanges();
+    return fixture;
+  }
+
+  function expectInactive(fixture: ComponentFixture<ReportsDashboardPageComponent>) {
+    expect(fixture.componentInstance.cards).toEqual([]);
+    const page: HTMLElement = fixture.nativeElement;
+    expect(page.querySelector('.cards-grid')).toBeNull();
+    expect(page.querySelector('.quick-guide')).toBeNull();
+    expect(page.querySelector('.hint-row')).toBeNull();
+    expect(page.textContent).toContain('Vuelve a abrir esta vista.');
+    expect(page.textContent).not.toContain('No se pudo validar permisos del usuario.');
+  }
+
+  it('S2 A2 cancels pending profile on destroy and never applies detached cards', () => {
+    const fixture = start();
+    const request = http.expectOne(profileUrl);
+    fixture.destroy();
+    const cancelled = request.cancelled;
+    if (!cancelled) request.flush(profile);
+    expect.soft(cancelled).toBe(true);
+    expect(fixture.componentInstance.cards).toEqual([]);
+  });
+
+  it.each([false, true])('S2 C2 drops dashboard profile A after same-document login B, error=%s', failed => {
+    const fixture = start();
+    const request = http.expectOne(profileUrl);
+    const context = request.request.context.get(BOUND_AUTH_CREDENTIALS);
+    expect(request.request.headers.get('Authorization')).toBe('Bearer ' + owner);
+    auth.login({ usernameOrEmail: 'synthetic', password: 'synthetic-only' }).subscribe();
+    http.expectOne('/api/v1/auth/login').flush({ accessToken: replacement, tokenType: 'Bearer', expiresAt: '2032-12-31T00:00:00Z', user: profile });
+    if (failed) request.flush({}, { status: 401, statusText: 'Synthetic' });
+    else request.flush(profile);
+    fixture.detectChanges();
+    expect.soft(context?.token).toBe(owner);
+    expectInactive(fixture);
+    expect(auth.getToken()).toBe(replacement);
+  });
+
+  it.each([false, true])('S2 native storage removes visible cards or cancels pending profile, pending=%s', async pending => {
+    const fixture = start();
+    const request = http.expectOne(profileUrl);
+    if (!pending) {
+      request.flush(profile);
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelectorAll('.report-card')).toHaveLength(8);
+    }
+    const frame = document.createElement('iframe');
+    const ready = new Promise<void>(resolve => frame.addEventListener('load', () => resolve(), { once: true }));
+    document.body.append(frame);
+    await ready;
+    let receive: ((event: StorageEvent) => void) | undefined;
+    try {
+      const native = new Promise<{ event: StorageEvent; cleared: boolean; cancelled: boolean }>(resolve => {
+        receive = event => {
+          if (event.key === key && event.newValue === replacement) {
+            resolve({ event, cleared: fixture.componentInstance.cards.length === 0,
+              cancelled: pending ? request.cancelled : true });
+          }
+        };
+        window.addEventListener('storage', receive);
+      });
+      expect(frame.contentDocument).not.toBe(document);
+      frame.contentWindow!.localStorage.setItem(key, replacement);
+      const { event, cleared, cancelled } = await native;
+      expect(event.isTrusted).toBe(true);
+      expect(event.storageArea).toBe(localStorage);
+      expect(event.oldValue).toBe(owner);
+      if (pending && !request.cancelled) request.flush(profile);
+      expect.soft(cleared).toBe(true);
+      expect.soft(cancelled).toBe(true);
+      fixture.detectChanges();
+      expectInactive(fixture);
+      http.expectNone(profileUrl);
+    } finally {
+      if (receive) window.removeEventListener('storage', receive);
+      frame.remove();
+    }
+  });
+
+  it('S2 clears eight already rendered cards on same-document logout at the next check', () => {
+    const fixture = start();
+    http.expectOne(profileUrl).flush(profile);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelectorAll('.report-card')).toHaveLength(8);
+    auth.logout();
+    expect(fixture.nativeElement.querySelectorAll('.report-card')).toHaveLength(8);
+    fixture.detectChanges();
+    expectInactive(fixture);
+  });
+
+  it('clears idle visible cards after login inside Angular without a manual fixture check', async () => {
+    const fixture = start();
+    http.expectOne(profileUrl).flush(profile);
+    fixture.autoDetectChanges();
+    await fixture.whenStable();
+    expect(fixture.nativeElement.querySelectorAll('.report-card')).toHaveLength(8);
+    fixture.ngZone!.run(() => {
+      auth.login({ usernameOrEmail: 'synthetic', password: 'synthetic-only' }).subscribe();
+      http.expectOne('/api/v1/auth/login').flush({ accessToken: replacement, tokenType: 'Bearer',
+        expiresAt: '2032-12-31T00:00:00Z', user: profile });
+    });
+    await fixture.whenStable();
+    expectInactive(fixture);
+    http.expectNone(profileUrl);
+  });
+
+  it('S2 clears previous permission messages on invalidation and removes dashboard listeners on destroy', () => {
+    const fixture = start();
+    http.expectOne(profileUrl).flush({ ...profile, roles: ['CAJERO'] });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('No tienes permisos para consultar reportes operativos.');
+    const instance = fixture.componentInstance as ReportsDashboardPageComponent & { checkSession(): void };
+    expect(typeof instance.checkSession).toBe('function');
+    const check = vi.spyOn(instance, 'checkSession');
+    auth.logout();
+    window.dispatchEvent(new Event('focus'));
+    expect(check).toHaveBeenCalledTimes(1);
+    fixture.detectChanges();
+    expectInactive(fixture);
+    expect(fixture.nativeElement.textContent).not.toContain('No tienes permisos para consultar reportes operativos.');
+    fixture.destroy();
+    check.mockClear();
+    window.dispatchEvent(new Event('focus'));
+    window.dispatchEvent(new StorageEvent('storage'));
+    expect(check).not.toHaveBeenCalled();
   });
 });

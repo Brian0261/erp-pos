@@ -38,10 +38,10 @@ export class ReportsService {
     );
   }
 
-  lowStock(threshold: number): Observable<LowStockItemResponse[]> {
+  lowStock(threshold: number, context?: HttpContext): Observable<LowStockItemResponse[]> {
     const params = new HttpParams().set("threshold", String(threshold));
     return this.http.get<LowStockItemResponse[]>(`${this.endpoint}/low-stock`, {
-      params,
+      params, context,
     });
   }
 

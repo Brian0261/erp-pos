@@ -41,3 +41,35 @@ describe('Commercial report bound reads', () => {
     req.flush(kind === 'sales' ? {} : []);
   });
 });
+
+describe('Stock bajo transport compatibility', () => {
+  it.each([true, false])('keeps the GET, threshold and DTO with bound context = %s', (bound) => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(withInterceptors([jwtInterceptor])),
+        provideHttpClientTesting(),
+        { provide: AuthService, useValue: { getToken: () => 'synthetic-service-owner' } },
+      ],
+    });
+    const service = TestBed.inject(ReportsService);
+    const http = TestBed.inject(HttpTestingController);
+    const context = bound ? createBoundAuthContext('synthetic-service-owner') : undefined;
+    const row = { productId: 5, warehouseId: 2, productName: 'Synthetic', sku: null, barcode: null,
+      warehouseName: 'Synthetic', currentStock: '1.00', threshold: '2.75' };
+    try {
+      let received: unknown;
+      service.lowStock(2.75, context).subscribe(value => received = value);
+      const req = http.expectOne('/api/v1/reports/low-stock?threshold=2.75');
+      expect(req.request.method).toBe('GET');
+      expect(req.request.body).toBeNull();
+      expect(req.request.params.keys()).toEqual(['threshold']);
+      expect(req.request.headers.get('Authorization')).toBe('Bearer synthetic-service-owner');
+      if (context) expect(req.request.context).toBe(context);
+      req.flush([row]);
+      expect(received).toEqual([row]);
+      http.verify();
+    } finally {
+      TestBed.resetTestingModule();
+    }
+  });
+});
