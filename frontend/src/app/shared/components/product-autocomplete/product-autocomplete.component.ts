@@ -11,13 +11,14 @@ import {
   SimpleChanges,
 } from "@angular/core";
 import { FormControl, ReactiveFormsModule } from "@angular/forms";
-import { Subject, of } from "rxjs";
+import { EMPTY, Subject, of } from "rxjs";
 import {
   catchError,
   debounceTime,
   distinctUntilChanged,
   finalize,
   map,
+  startWith,
   switchMap,
   takeUntil,
   tap,
@@ -46,7 +47,7 @@ let productAutocompleteUid = 0;
             [disabled]="disabled"
             role="combobox"
             aria-autocomplete="list"
-            [attr.aria-expanded]="panelOpen"
+            [attr.aria-expanded]="panelVisible"
             [attr.aria-controls]="listboxId"
             [attr.aria-activedescendant]="activeOptionId"
             (focus)="onFocus()"
@@ -91,7 +92,7 @@ let productAutocompleteUid = 0;
 
       <div
         class="product-autocomplete__panel"
-        *ngIf="panelOpen"
+        *ngIf="panelVisible"
         [id]="listboxId"
         role="listbox"
       >
@@ -278,9 +279,13 @@ let productAutocompleteUid = 0;
 })
 export class ProductAutocompleteComponent implements OnChanges, OnInit, OnDestroy {
   private readonly destroy$ = new Subject<void>();
+  private readonly resetLookup$ = new Subject<void>();
+  private destroyed = false;
   private readonly uid = ++productAutocompleteUid;
   private internalSelectedProduct: ProductLookupResponse | null = null;
-  private scrollFrame = 0;
+  private scrollFrame: number | null = null;
+  private lookupQuery: string | null = null;
+  private panelDismissed = false;
   private lastEmittedQuery = "";
   private _disabled = false;
 
@@ -332,14 +337,20 @@ export class ProductAutocompleteComponent implements OnChanges, OnInit, OnDestro
     return `product-autocomplete-listbox-${this.uid}`;
   }
 
+  get panelVisible(): boolean {
+    return this.panelOpen && (this.lookupQuery === null ||
+      this.lookupQuery === this.normalizeQuery(this.queryControl.value));
+  }
+
   get activeOptionId(): string | null {
-    return this.activeIndex >= 0 ? this.optionId(this.activeIndex) : null;
+    return this.panelVisible && this.activeIndex >= 0 ? this.optionId(this.activeIndex) : null;
   }
 
   ngOnChanges(changes: SimpleChanges): void {
     if (changes["selectedProduct"] && this.syncSelectedToInput) {
       const product = changes["selectedProduct"].currentValue as ProductLookupResponse | null;
       if (product) {
+        this.resetLookup();
         this.queryControl.setValue(this.getProductLabel(product), { emitEvent: false });
         this.internalSelectedProduct = null;
       }
@@ -352,43 +363,44 @@ export class ProductAutocompleteComponent implements OnChanges, OnInit, OnDestro
   }
 
   ngOnDestroy(): void {
+    if (this.destroyed) return;
+    this.destroyed = true;
     this.destroy$.next();
     this.destroy$.complete();
-    if (this.scrollFrame) {
-      cancelAnimationFrame(this.scrollFrame);
-    }
+    this.resetLookup$.complete();
+    this.cancelScrollFrame();
   }
 
   clear(): void {
+    if (this.destroyed) return;
+    this.resetLookup();
     this.internalSelectedProduct = null;
     this.queryControl.setValue("", { emitEvent: false });
-    this.results = [];
-    this.errorMessage = "";
-    this.loading = false;
-    this.panelOpen = false;
-    this.activeIndex = -1;
     this.lastEmittedQuery = "";
     this.cleared.emit();
-    this.queryChange.emit("");
+    if (!this.destroyed) this.queryChange.emit("");
   }
 
   focusInput(): void {
+    if (this.destroyed) return;
     const input = this.findInput();
     input?.focus();
   }
 
   onFocus(): void {
+    if (this.destroyed) return;
     this.focused.emit();
-    this.openPanelIfPossible();
+    if (!this.destroyed) this.openPanelIfPossible();
   }
 
   onBlur(): void {
-    this.panelOpen = false;
+    if (this.destroyed) return;
+    this.dismissPanel();
     this.blurred.emit();
   }
 
   onKeydown(event: KeyboardEvent): void {
-    if (this.disabled) {
+    if (this.destroyed || this.disabled) {
       return;
     }
 
@@ -402,7 +414,7 @@ export class ProductAutocompleteComponent implements OnChanges, OnInit, OnDestro
         this.moveActiveIndex(-1);
         break;
       case "Enter":
-        if (this.panelOpen && this.results.length > 0) {
+        if (this.panelVisible && this.results.length > 0) {
           event.preventDefault();
           const index = this.activeIndex >= 0 ? this.activeIndex : 0;
           this.selectProduct(this.results[index], event);
@@ -410,14 +422,14 @@ export class ProductAutocompleteComponent implements OnChanges, OnInit, OnDestro
         break;
       case "Escape":
         event.preventDefault();
-        this.panelOpen = false;
+        this.dismissPanel();
         this.activeIndex = -1;
         break;
     }
   }
 
   setActiveIndex(index: number): void {
-    if (index < 0 || index >= this.results.length) {
+    if (this.destroyed || !this.panelVisible || index < 0 || index >= this.results.length) {
       return;
     }
 
@@ -427,15 +439,12 @@ export class ProductAutocompleteComponent implements OnChanges, OnInit, OnDestro
 
   selectProduct(product: ProductLookupResponse, event?: Event): void {
     event?.preventDefault();
+    if (this.destroyed || this.disabled || (event && !this.panelVisible)) return;
+    this.resetLookup();
     this.internalSelectedProduct = product;
     this.queryControl.setValue(this.getProductLabel(product), { emitEvent: false });
-    this.results = [];
-    this.errorMessage = "";
-    this.loading = false;
-    this.panelOpen = false;
-    this.activeIndex = -1;
     this.productSelected.emit(product);
-    this.queryChange.emit(this.queryControl.value.trim());
+    if (!this.destroyed) this.queryChange.emit(this.queryControl.value.trim());
   }
 
   productSubtitle(product: ProductLookupResponse): string {
@@ -447,50 +456,67 @@ export class ProductAutocompleteComponent implements OnChanges, OnInit, OnDestro
   }
 
   private watchQuery(): void {
-    this.queryControl.valueChanges
+    this.resetLookup$
       .pipe(
+        startWith(undefined),
+        // Reset also discards debounce and distinct state after a silent input change.
+        switchMap(() => this.queryControl.valueChanges.pipe(
+          tap(() => { this.panelDismissed = false; }),
+          debounceTime(250),
+          map((value) => this.normalizeQuery(value)),
+          distinctUntilChanged(),
+          tap((query) => this.queryChange.emit(query)),
+          tap((query) => this.handleSelectionMismatch(query)),
+          switchMap((query) => this.lookup(query)),
+        )),
         takeUntil(this.destroy$),
-        debounceTime(250),
-        map((value) => this.normalizeQuery(value)),
-        distinctUntilChanged(),
-        tap((query) => {
-          this.queryChange.emit(query);
-          this.handleSelectionMismatch(query);
-        }),
-        switchMap((query) => {
-          if (query.length < this.minChars) {
-            this.results = [];
-            this.errorMessage = "";
-            this.loading = false;
-            this.panelOpen = false;
-            this.activeIndex = -1;
-            return of({ query, results: [] as ProductLookupResponse[] });
-          }
-
-          this.loading = true;
-          this.errorMessage = "";
-          this.panelOpen = true;
-
-          return this.productService.lookup(query, this.activeOnly, this.limit).pipe(
-            map((results) => ({ query, results })),
-            catchError(() => {
-              this.errorMessage = "No se pudieron cargar sugerencias de producto.";
-              return of({ query, results: [] as ProductLookupResponse[] });
-            }),
-            finalize(() => {
-              this.loading = false;
-            }),
-          );
-        }),
       )
-      .subscribe(({ query, results }) => {
-        if (query.length >= this.minChars) {
-          this.results = results;
-          this.panelOpen = true;
-          this.activeIndex = results.length > 0 ? 0 : -1;
-          this.scrollActiveOptionIntoView();
-        }
+      .subscribe((results) => {
+        if ((this.lookupQuery?.length ?? 0) < this.minChars) return;
+        this.results = results;
+        this.activeIndex = results.length > 0 ? 0 : -1;
+        this.scrollActiveOptionIntoView();
       });
+  }
+
+  private lookup(query: string) {
+    this.cancelScrollFrame();
+    this.lookupQuery = query;
+    this.results = [];
+    this.errorMessage = "";
+    this.activeIndex = -1;
+    if (query.length < this.minChars) {
+      this.panelOpen = false;
+      return EMPTY;
+    }
+
+    this.loading = true;
+    this.panelOpen = !this.panelDismissed;
+    return this.productService.lookup(query, this.activeOnly, this.limit).pipe(
+      catchError(() => {
+        this.errorMessage = "No se pudieron cargar sugerencias de producto.";
+        return of([] as ProductLookupResponse[]);
+      }),
+      finalize(() => {
+        this.loading = false;
+      }),
+    );
+  }
+
+  private resetLookup(): void {
+    this.resetLookup$.next();
+    this.lookupQuery = null;
+    this.results = [];
+    this.errorMessage = "";
+    this.loading = false;
+    this.activeIndex = -1;
+    this.dismissPanel();
+  }
+
+  private dismissPanel(): void {
+    this.panelOpen = false;
+    this.panelDismissed = true;
+    this.cancelScrollFrame();
   }
 
   private handleSelectionMismatch(query: string): void {
@@ -512,7 +538,7 @@ export class ProductAutocompleteComponent implements OnChanges, OnInit, OnDestro
       this.openPanelIfPossible();
     }
 
-    if (this.results.length === 0) {
+    if (!this.panelVisible || this.results.length === 0) {
       return;
     }
 
@@ -524,19 +550,26 @@ export class ProductAutocompleteComponent implements OnChanges, OnInit, OnDestro
   private openPanelIfPossible(): void {
     const query = this.normalizeQuery(this.queryControl.value);
     if (query.length >= this.minChars && !this.disabled) {
+      this.panelDismissed = false;
       this.panelOpen = true;
     }
   }
 
   private scrollActiveOptionIntoView(): void {
-    if (this.scrollFrame) {
-      cancelAnimationFrame(this.scrollFrame);
-    }
-
+    this.cancelScrollFrame();
+    if (this.destroyed || !this.activeOptionId) return;
     this.scrollFrame = requestAnimationFrame(() => {
+      this.scrollFrame = null;
+      if (this.destroyed) return;
       const element = document.getElementById(this.activeOptionId ?? "");
       element?.scrollIntoView({ block: "nearest" });
     });
+  }
+
+  private cancelScrollFrame(): void {
+    if (this.scrollFrame === null) return;
+    cancelAnimationFrame(this.scrollFrame);
+    this.scrollFrame = null;
   }
 
   private getProductLabel(product: ProductLookupResponse): string {
@@ -550,8 +583,7 @@ export class ProductAutocompleteComponent implements OnChanges, OnInit, OnDestro
   private syncDisabledState(): void {
     if (this.disabled) {
       this.queryControl.disable({ emitEvent: false });
-      this.panelOpen = false;
-      this.activeIndex = -1;
+      this.resetLookup();
       return;
     }
 
