@@ -1,5 +1,8 @@
 import { HttpInterceptorFn, HttpRequest, provideHttpClient, withInterceptors } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
+import { provideZoneChangeDetection } from "@angular/core";
+import { Observable, Observer } from "rxjs";
+import { userEvent } from "vitest/browser";
 import { TestBed } from "@angular/core/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -321,5 +324,417 @@ describe("CashRegisterPageComponent commercial confirmation", () => {
     expect(page.errorMessage).toMatch(stale);
     expect(initiated).toHaveLength(1);
     http.expectNone(isClose);
+  });
+});
+
+describe("CashRegisterPageComponent lookup ownership", () => {
+  let http: HttpTestingController;
+  let dialog: ConfirmDialogService;
+  let originalToken: string | null;
+
+  beforeEach(() => {
+    originalToken = localStorage.getItem(storageKey);
+    localStorage.setItem(storageKey, ownerToken);
+    TestBed.configureTestingModule({
+      imports: [CashRegisterPageComponent],
+      providers: [provideZoneChangeDetection(), provideHttpClient(withInterceptors([jwtInterceptor])), provideHttpClientTesting()],
+    });
+    http = TestBed.inject(HttpTestingController);
+    dialog = TestBed.inject(ConfirmDialogService);
+  });
+
+  afterEach(() => {
+    try {
+      http.verify();
+    } finally {
+      TestBed.resetTestingModule();
+      vi.restoreAllMocks();
+      if (originalToken === null) localStorage.removeItem(storageKey);
+      else localStorage.setItem(storageKey, originalToken);
+    }
+  });
+
+  function mount(holdCurrent = false) {
+    const fixture = TestBed.createComponent(CashRegisterPageComponent);
+    fixture.detectChanges();
+    const current = http.expectOne(r => r.method === "GET" && r.url.endsWith("/cash-registers/current"));
+    if (!holdCurrent) current.flush(openCash);
+    fixture.detectChanges();
+    const root: HTMLElement = fixture.nativeElement;
+    const panel = root.querySelector<HTMLDetailsElement>(".lookup-panel")!;
+    panel.open = true;
+    const field = panel.querySelector<HTMLInputElement>("input")!;
+    const button = panel.querySelector<HTMLButtonElement>("button[type=submit]")!;
+    const page = fixture.componentInstance;
+    const render = () => fixture.detectChanges();
+    const edit = (id: string) => {
+      field.value = id;
+      field.dispatchEvent(new Event("input", { bubbles: true }));
+      render();
+    };
+    const send = (id: string) => {
+      edit(id);
+      button.click();
+      render();
+    };
+    return { fixture, root, panel, field, button, page, render, edit, send, current };
+  }
+
+  function expectGet(id: number, token = ownerToken) {
+    const request = http.expectOne(r => r.url.endsWith("/cash-registers/" + id));
+    expect(request.request.method).toBe("GET");
+    expect(request.request.params.keys()).toEqual([]);
+    expect(request.request.body).toBeNull();
+    expect(request.request.context.get(BOUND_AUTH_CREDENTIALS)).toEqual({ token });
+    expect(request.request.headers.get("Authorization")).toBe("Bearer " + token);
+    return request;
+  }
+
+  function noLookup() {
+    http.expectNone(r => /\/cash-registers\/\d+$/.test(r.url));
+  }
+
+  function expectResult(view: ReturnType<typeof mount>, id: number) {
+    view.render();
+    expect(view.panel.querySelector(".lookup-grid")?.textContent).toContain("Caja #" + id);
+    expect(view.page.lookupSession?.id).toBe(id);
+  }
+
+  const reject = (request: ReturnType<typeof expectGet>) => request.flush(null, {
+    status: 404, statusText: "Not Found",
+  });
+
+  it("replaces a pending lookup through trusted Enter, keeps focus and renders only the latest ID", async () => {
+    const view = mount();
+    const { field, panel, page, render, edit } = view;
+    expect(field.getAttribute("aria-label")).toBe("ID de caja");
+    const submits: boolean[] = [];
+    field.form!.addEventListener("submit", event => submits.push(event.isTrusted));
+    field.focus();
+    edit("201");
+    await userEvent.keyboard("{Enter}");
+    const a = expectGet(201);
+    render();
+    expect(panel.querySelector('[role="status"]')?.textContent).toContain("#201");
+    edit("202");
+    expect(page.activeLookupId).toBe(201);
+    noLookup();
+    await userEvent.keyboard("{Enter}");
+    const b = expectGet(202);
+    render();
+    expect(submits).toEqual([true, true]);
+    expect(a.cancelled).toBe(true);
+    expect(b.cancelled).toBe(false);
+    expect(page.activeLookupId).toBe(202);
+    expect(panel.querySelector(".lookup-grid")).toBeNull();
+    expect(panel.querySelector('[role="status"]')?.textContent).toContain("#202");
+    b.flush({ ...closedCash, id: 202 });
+    expectResult(view, 202);
+    expect(page.activeLookupId).toBeNull();
+    expect(panel.querySelector(".technical-details")?.textContent).toContain("#202");
+    edit("203");
+    expectResult(view, 202);
+    expect(document.activeElement).toBe(field);
+    noLookup();
+  });
+
+  it.each(["next", "error", "complete"] as const)(
+    "ignores a late %s callback even if it bypasses the closed RxJS subscriber",
+    (event) => {
+      // Deliberately deliver through the captured observer, outside the HTTP harness.
+      // HttpTestingController itself cannot deliver to a cancelled request.
+      const late = new Observable<CashRegisterResponse>();
+      const subscribe = vi.spyOn(late, "subscribe");
+      vi.spyOn(TestBed.inject(CashRegisterService), "getById").mockReturnValueOnce(late);
+      const view = mount();
+      view.send("201");
+      const callbacks = subscribe.mock.calls[0][0] as Partial<Observer<CashRegisterResponse>>;
+      const deliver = () => {
+        if (event === "next") callbacks.next!({ ...closedCash, id: 201 });
+        else if (event === "error") callbacks.error!(new Error("synthetic late lookup"));
+        else callbacks.complete!();
+      };
+      view.send("202");
+      const b = expectGet(202);
+      view.field.focus();
+      deliver();
+      expect.soft(view.page.activeLookupId).toBe(202);
+      expect.soft(view.page.lookupSession).toBeNull();
+      expect.soft(view.page.lookupError).toBe("");
+      b.flush({ ...closedCash, id: 202 });
+      deliver();
+      expectResult(view, 202);
+      expect(view.page.lookupError).toBe("");
+      expect(document.activeElement).toBe(view.field);
+    },
+  );
+
+  it("keeps the last valid query and its result when a later submission is invalid", () => {
+    const view = mount();
+    view.send("201");
+    const a = expectGet(201);
+    view.send("0");
+    expect(view.page.activeLookupId).toBe(201);
+    expect(a.cancelled).toBe(false);
+    expect(view.field.getAttribute("aria-invalid")).toBe("true");
+    expect(view.panel.querySelector("#cash-lookup-validation")?.textContent).toContain("Ingresa un ID");
+    noLookup();
+    a.flush({ ...closedCash, id: 201 });
+    expectResult(view, 201);
+    view.send("");
+    expectResult(view, 201);
+    noLookup();
+    view.edit("202");
+    expect(view.field.hasAttribute("aria-invalid")).toBe(false);
+    expectResult(view, 201);
+  });
+
+  it("clears the previous result for a same-ID retry and shows only the current HTTP error", () => {
+    const view = mount();
+    view.send("201");
+    expectGet(201).flush({ ...closedCash, id: 201 });
+    expectResult(view, 201);
+    view.send("201");
+    const a = expectGet(201);
+    expect(view.panel.querySelector(".lookup-grid")).toBeNull();
+    view.send("201");
+    const b = expectGet(201);
+    expect(a.cancelled).toBe(true);
+    reject(b);
+    view.render();
+    expect(view.page.activeLookupId).toBeNull();
+    expect(view.panel.querySelector(".lookup-grid")).toBeNull();
+    expect(view.panel.querySelector('[role="alert"]')?.textContent).toContain("El recurso solicitado no existe.");
+    expect(view.page.errorMessage).toBe("");
+    view.send("201");
+    expectGet(201).flush({ ...closedCash, id: 201 });
+    expectResult(view, 201);
+    expect(view.page.lookupError).toBe("");
+  });
+
+  it("keeps the current cash lookup independent while it and a secondary read are pending", () => {
+    const view = mount(true);
+    view.send("201");
+    expectGet(201).flush({ ...closedCash, id: 201 });
+    expectResult(view, 201);
+    expect(view.page.loadingCurrent).toBe(true);
+    expect(view.page.currentSession).toBeNull();
+    view.current.flush(openCash);
+    expect(view.page.loadingCurrent).toBe(false);
+    expect(view.page.currentSession).toEqual(openCash);
+    expectResult(view, 201);
+  });
+
+  it("isolates a secondary HTTP error from confirmation, close payload and close messages", async () => {
+    const view = mount();
+    const { page } = view;
+    page.closeForm.setValue(expectedPayload);
+    const confirmation = page.closeCashRegister();
+    expect(page.confirmingClose).toBe(true);
+    view.send("201");
+    reject(expectGet(201));
+    expect(page.errorMessage).toBe("");
+    expect(page.closeForm.getRawValue()).toEqual(expectedPayload);
+    expect(page.confirmingClose).toBe(true);
+    expect(dialog.currentState?.open).toBe(true);
+    http.expectNone(isClose);
+    dialog.confirmAction();
+    await confirmation;
+    const close = http.expectOne(isClose);
+    expect(close.request.body).toStrictEqual(expectedPayload);
+    expect(close.request.headers.get("Authorization")).toBe("Bearer " + ownerToken);
+    expect(page.closing).toBe(true);
+    view.send("202");
+    const query = expectGet(202);
+    expect(close.cancelled).toBe(false);
+    expect(page.closing).toBe(true);
+    expect(page.currentSession).toEqual(openCash);
+    close.flush(closedCash);
+    query.flush({ ...closedCash, id: 202 });
+    expectResult(view, 202);
+    expect(page.successMessage).toBe("Caja #101 cerrada correctamente.");
+    expect(page.currentSession).toEqual(closedCash);
+    expect(page.lastClosedSession).toEqual(closedCash);
+    expect(page.closing).toBe(false);
+    view.send("203");
+    const afterClose = expectGet(203);
+    expect(page.successMessage).toBe("Caja #101 cerrada correctamente.");
+    afterClose.flush({ ...closedCash, id: 203 });
+    expectResult(view, 203);
+    expect(page.successMessage).toBe("Caja #101 cerrada correctamente.");
+    http.expectNone(isClose);
+  });
+
+  it.each(["success", "error"] as const)("preserves the opening %s message through lookup", (outcome) => {
+    const view = mount(true);
+    view.current.flush(null, { status: 404, statusText: "Not Found" });
+    view.page.openForm.setValue({ openingAmount: 10, notes: "" });
+    view.page.openCashRegister();
+    const opened = http.expectOne(r => r.method === "POST" && r.url.endsWith("/cash-registers/open"));
+    view.send("201");
+    const query = expectGet(201);
+    expect(view.page.opening).toBe(true);
+    if (outcome === "success") opened.flush(openCash);
+    else opened.flush(null, { status: 409, statusText: "Conflict" });
+    const { errorMessage, successMessage } = view.page;
+    expect(errorMessage || successMessage).toBeTruthy();
+    if (outcome === "success") query.flush({ ...closedCash, id: 201 });
+    else reject(query);
+    expect(view.page.opening).toBe(false);
+    expect(view.page.errorMessage).toBe(errorMessage);
+    expect(view.page.successMessage).toBe(successMessage);
+  });
+
+  it("cancels the read on destroy while an already dispatched close can finish", async () => {
+    const view = mount();
+    view.page.closeForm.setValue(expectedPayload);
+    const confirming = view.page.closeCashRegister();
+    dialog.confirmAction();
+    await confirming;
+    const close = http.expectOne(isClose);
+    view.send("201");
+    const read = expectGet(201);
+    view.fixture.destroy();
+    expect(read.cancelled).toBe(true);
+    expect(close.cancelled).toBe(false);
+    close.flush(closedCash);
+    expect(view.page.currentSession).toEqual(openCash);
+    expect(view.page.lastClosedSession).toBeNull();
+    expect(view.page.successMessage).toBe("");
+    expect(view.page.lookupSession).toBeNull();
+    view.page.lookupById();
+    noLookup();
+    http.expectNone(isClose);
+  });
+
+  it("refuses a pre-dispatch credential change and does not revive the old instance", () => {
+    const view = mount();
+    localStorage.setItem(storageKey, replacedToken);
+    view.page.lookupForm.controls.id.setValue(201);
+    view.page.lookupById();
+    expect(view.page.lookupInvalidated).toBe(true);
+    noLookup();
+    localStorage.setItem(storageKey, ownerToken);
+    view.send("202");
+    noLookup();
+    expect(view.field.readOnly).toBe(true);
+    expect(view.button.getAttribute("aria-disabled")).toBe("true");
+    expect(view.panel.textContent).toContain("Vuelve a abrir esta vista.");
+    expect(view.page.currentSession).toEqual(openCash);
+  });
+
+  it("lets the interceptor reject a change between the view check and HTTP dispatch", () => {
+    const view = mount();
+    const service = TestBed.inject(CashRegisterService);
+    const getById = service.getById.bind(service);
+    let owner: unknown;
+    vi.spyOn(service, "getById").mockImplementationOnce((id, context) => {
+      owner = context?.get(BOUND_AUTH_CREDENTIALS);
+      localStorage.setItem(storageKey, replacedToken);
+      return getById(id, context);
+    });
+    view.send("201");
+    const sent = http.match(r => r.url.endsWith("/cash-registers/201"));
+    expect(sent.map(read => read.request.headers.get("Authorization"))).toEqual([]);
+    expect(owner).toEqual({ token: ownerToken });
+    expect(view.page.lookupInvalidated).toBe(true);
+    expect(view.page.activeLookupId).toBeNull();
+    expect(view.page.errorMessage).toBe("");
+  });
+
+  it.each(["success", "error"] as const)("discards %s received after a silent session change before render", (result) => {
+    const view = mount();
+    view.send("201");
+    const read = expectGet(201);
+    localStorage.setItem(storageKey, replacedToken);
+    expect(read.cancelled).toBe(false);
+    if (result === "success") read.flush({ ...closedCash, id: 201 });
+    else reject(read);
+    expect(view.page.lookupInvalidated).toBe(true);
+    expect(view.page.activeLookupId).toBeNull();
+    expect(view.page.lookupSession).toBeNull();
+    expect(view.page.lookupError).toContain("La sesión cambió");
+    expect(view.page.errorMessage).toBe("");
+  });
+
+  it.each(["render", "focus"] as const)("clears already visible data on the next %s boundary", (boundary) => {
+    const view = mount();
+    view.send("201");
+    expectGet(201).flush({ ...closedCash, id: 201 });
+    expectResult(view, 201);
+    localStorage.setItem(storageKey, replacedToken);
+    expect(view.panel.querySelector(".lookup-grid")).not.toBeNull();
+    if (boundary === "focus") {
+      window.dispatchEvent(new Event("focus"));
+      expect(view.page.lookupSession).toBeNull();
+    }
+    view.render();
+    expect(view.panel.querySelector(".lookup-grid")).toBeNull();
+    expect(view.panel.querySelector(".technical-details")).toBeNull();
+    expect(view.page.lookupInvalidated).toBe(true);
+    expect(view.page.currentSession).toEqual(openCash);
+  });
+
+  it("clears visible lookup data after logout inside Angular without a manual render", async () => {
+    const view = mount();
+    view.send("201");
+    expectGet(201).flush({ ...closedCash, id: 201 });
+    view.fixture.autoDetectChanges();
+    await view.fixture.whenStable();
+    expect(view.panel.querySelector(".lookup-grid")?.textContent).toContain("Caja #201");
+    view.fixture.ngZone!.run(() => TestBed.inject(AuthService).logout());
+    await view.fixture.whenStable();
+    expect(view.panel.querySelector(".lookup-grid")).toBeNull();
+    expect(view.panel.textContent).toContain("Vuelve a abrir esta vista.");
+  });
+
+  it.each([false, true])("processes native cross-document storage with pending=%s", async (pending) => {
+    const view = mount();
+    view.send("201");
+    const read = expectGet(201);
+    if (!pending) {
+      read.flush({ ...closedCash, id: 201 });
+      expectResult(view, 201);
+    }
+    const frame = document.createElement("iframe");
+    const loaded = new Promise<void>(resolve => frame.addEventListener("load", () => resolve(), { once: true }));
+    document.body.append(frame);
+    let listener: ((event: StorageEvent) => void) | undefined;
+    try {
+      await loaded;
+      expect(frame.contentDocument).not.toBe(document);
+      const eventSeen = new Promise<StorageEvent>(resolve => {
+        listener = event => {
+          if (event.key === storageKey && event.newValue === replacedToken) resolve(event);
+        };
+        window.addEventListener("storage", listener);
+      });
+      frame.contentWindow!.localStorage.setItem(storageKey, replacedToken);
+      const event = await eventSeen;
+      expect(event.isTrusted).toBe(true);
+      expect(event.storageArea).toBe(localStorage);
+      expect(event.oldValue).toBe(ownerToken);
+      expect(view.page.lookupSession).toBeNull();
+      expect(view.page.lookupInvalidated).toBe(true);
+      if (pending) expect(read.cancelled).toBe(true);
+      view.render();
+      expect(view.panel.querySelector(".lookup-grid")).toBeNull();
+      expect(view.panel.textContent).toContain("Vuelve a abrir esta vista.");
+    } finally {
+      if (listener) window.removeEventListener("storage", listener);
+      frame.remove();
+    }
+  });
+
+  it("releases the lookup focus and storage observers on destruction", () => {
+    const view = mount();
+    const readToken = vi.spyOn(TestBed.inject(AuthService), "getToken");
+    window.dispatchEvent(new Event("focus"));
+    expect(readToken).toHaveBeenCalled();
+    view.fixture.destroy();
+    readToken.mockClear();
+    window.dispatchEvent(new Event("focus"));
+    window.dispatchEvent(new StorageEvent("storage"));
+    expect(readToken).not.toHaveBeenCalled();
   });
 });

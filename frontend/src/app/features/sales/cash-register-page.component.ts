@@ -1,9 +1,11 @@
 import { CommonModule } from "@angular/common";
-import { Component, DestroyRef, inject, OnInit } from "@angular/core";
+import { Component, DestroyRef, DoCheck, HostListener, inject, OnInit } from "@angular/core";
 import { FormBuilder, ReactiveFormsModule, Validators } from "@angular/forms";
 
+import { Subscription } from "rxjs";
+
 import { AuthService } from "../../core/auth/auth.service";
-import { BOUND_AUTH_CREDENTIALS, createBoundAuthContext } from "../../core/auth/bound-auth-context";
+import { BOUND_AUTH_CREDENTIALS, BoundAuthSessionError, createBoundAuthContext } from "../../core/auth/bound-auth-context";
 import { ConfirmDialogService } from "../../shared/dialogs/confirm-dialog.service";
 import { toHttpErrorMessage } from "./data/http-error-message";
 import { CashRegisterService } from "./data/cash-register.service";
@@ -235,11 +237,30 @@ import { CashRegisterResponse } from "./data/sales.models";
             formControlName="id"
             min="1"
             placeholder="ID de caja"
+            aria-label="ID de caja"
+            [readOnly]="lookupInvalidated"
+            [attr.aria-invalid]="lookupValidationMessage ? 'true' : null"
+            [attr.aria-describedby]="lookupValidationMessage ? 'cash-lookup-validation' : null"
+            (input)="lookupValidationMessage = ''"
           />
-          <button type="submit" class="ui-button ui-button--secondary">
+          <button
+            type="submit"
+            class="ui-button ui-button--secondary"
+            [attr.aria-disabled]="lookupInvalidated ? 'true' : null"
+          >
             Buscar
           </button>
         </form>
+
+        <div role="status" aria-atomic="true">
+          <p *ngIf="activeLookupId !== null">Consultando caja #{{ activeLookupId }}…</p>
+        </div>
+        <div role="alert">
+          <p *ngIf="lookupValidationMessage" id="cash-lookup-validation" class="ui-alert ui-alert--error">
+            {{ lookupValidationMessage }}
+          </p>
+          <p *ngIf="lookupError" class="ui-alert ui-alert--error">{{ lookupError }}</p>
+        </div>
 
         <div *ngIf="lookupSession" class="session-grid lookup-grid">
           <article class="session-kv">
@@ -635,7 +656,7 @@ import { CashRegisterResponse } from "./data/sales.models";
     `,
     ]
 })
-export class CashRegisterPageComponent implements OnInit {
+export class CashRegisterPageComponent implements OnInit, DoCheck {
   private readonly currencyFormatter = new Intl.NumberFormat("es-PE", {
     style: "currency",
     currency: "PEN",
@@ -668,6 +689,15 @@ export class CashRegisterPageComponent implements OnInit {
 
   currentSession: CashRegisterResponse | null = null;
   lookupSession: CashRegisterResponse | null = null;
+  lookupValidationMessage = "";
+  lookupError = "";
+  lookupInvalidated = false;
+
+  private activeLookup: { id: number; transport: Subscription } | null = null;
+
+  get activeLookupId(): number | null {
+    return this.activeLookup?.id ?? null;
+  }
   lastClosedSession: CashRegisterResponse | null = null;
 
   loadingCurrent = false;
@@ -697,7 +727,20 @@ export class CashRegisterPageComponent implements OnInit {
   ) {}
 
   ngOnInit(): void {
+    this.destroyRef.onDestroy(() => this.cancelLookup());
     this.loadCurrentSession();
+  }
+
+  ngDoCheck(): void {
+    this.checkLookupContext();
+  }
+
+  @HostListener("window:storage")
+  @HostListener("window:focus")
+  checkLookupContext(): void {
+    if (!this.lookupInvalidated && !this.hasCurrentViewContext()) {
+      this.invalidateLookup();
+    }
   }
 
   loadCurrentSession(): void {
@@ -882,28 +925,64 @@ export class CashRegisterPageComponent implements OnInit {
   }
 
   lookupById(): void {
+    if (this.destroyRef.destroyed) return;
+    this.checkLookupContext();
+    const context = this.viewContext;
+    if (!context || this.lookupInvalidated) return;
+
     if (this.lookupForm.invalid) {
       this.lookupForm.markAllAsTouched();
-      this.errorMessage = "Ingresa un ID de caja valido.";
+      this.lookupValidationMessage = "Ingresa un ID de caja valido.";
       return;
     }
 
-    this.errorMessage = "";
-    this.successMessage = "";
+    this.cancelLookup();
+    const lookup = { id: Number(this.lookupForm.value.id), transport: new Subscription() };
+    this.activeLookup = lookup;
+    this.lookupSession = null;
+    this.lookupValidationMessage = "";
+    this.lookupError = "";
 
-    const id = Number(this.lookupForm.value.id);
-    this.cashRegisterService.getById(id).subscribe({
+    // Associate every terminal event with the attempt that dispatched the read.
+    lookup.transport.add(this.cashRegisterService.getById(lookup.id, context).subscribe({
       next: (session) => {
-      this.lookupSession = session;
+        if (this.finishLookup(lookup)) this.lookupSession = session;
       },
       error: (error: unknown) => {
-        this.lookupSession = null;
-        this.errorMessage = this.humanizeErrorMessage(toHttpErrorMessage(
+        if (!this.finishLookup(lookup)) return;
+        if (error instanceof BoundAuthSessionError) {
+          this.invalidateLookup();
+          return;
+        }
+        this.lookupError = this.humanizeErrorMessage(toHttpErrorMessage(
           error,
           "No se pudo obtener la caja solicitada.",
         ));
       },
-    });
+      complete: () => { this.finishLookup(lookup); },
+    }));
+  }
+
+  private finishLookup(lookup: NonNullable<CashRegisterPageComponent["activeLookup"]>): boolean {
+    if (this.destroyRef.destroyed || this.activeLookup !== lookup) return false;
+    this.checkLookupContext();
+    if (this.lookupInvalidated) return false;
+    this.activeLookup = null;
+    return true;
+  }
+
+  private cancelLookup(): void {
+    const lookup = this.activeLookup;
+    this.activeLookup = null;
+    lookup?.transport.unsubscribe();
+  }
+
+  private invalidateLookup(): void {
+    this.lookupInvalidated = true;
+    this.cancelLookup();
+    this.lookupSession = null;
+    this.lookupValidationMessage = "";
+    this.lookupError = "La sesión cambió o no pudo verificarse. Vuelve a abrir esta vista.";
   }
 
   formatMoney(value: number | null | undefined): string {
