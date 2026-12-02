@@ -1,5 +1,8 @@
+import { BOUND_AUTH_CREDENTIALS } from '../../core/auth/bound-auth-context';
+import { jwtInterceptor } from '../../core/interceptors/jwt.interceptor';
+import { userEvent } from 'vitest/browser';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { provideHttpClient } from '@angular/common/http';
+import { HttpInterceptorFn, provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting, TestRequest } from '@angular/common/http/testing';
 import { provideZoneChangeDetection } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
@@ -39,7 +42,7 @@ describe('LowStockReportPageComponent', () => {
         provideZoneChangeDetection(),
         provideHttpClient(),
         provideHttpClientTesting(),
-        { provide: AuthService, useValue: { me: () => profile.asObservable() } },
+        { provide: AuthService, useValue: { getToken: () => 'synthetic-existing-reports-owner', me: () => profile.asObservable() } },
       ],
     });
     http = TestBed.inject(HttpTestingController);
@@ -227,5 +230,384 @@ describe('LowStockReportPageComponent', () => {
     expect(page.querySelector('input[formControlName="threshold"]')).toBe(threshold);
     expect(document.activeElement).toBe(threshold);
     expect(apply.disabled).toBe(false);
+  });
+});
+describe('S2 Stock bajo ownership in Chromium', () => {
+  const key = 'erp_pos_token';
+  const owner = 'synthetic-stock-owner';
+  const replacement = 'synthetic-stock-replacement';
+  const profile = { id: 'synthetic', username: 'synthetic', email: 'synthetic@example.invalid', roles: ['ALMACENERO'] };
+  const row = { productId: 21, warehouseId: 1, productName: 'Fila sintetica A', sku: 'SYN-A', barcode: null,
+    warehouseName: 'Warehouse synthetic', currentStock: '1', threshold: '5' };
+  const profileUrl = '/api/v1/auth/me';
+  const stockUrl = '/api/v1/reports/low-stock';
+  let http: HttpTestingController;
+  let auth: AuthService;
+  let previous: string | null;
+  let beforeJwt: (() => void) | undefined;
+
+  beforeEach(() => {
+    previous = localStorage.getItem(key);
+    localStorage.setItem(key, owner);
+    beforeJwt = undefined;
+    const observe: HttpInterceptorFn = (request, next) => {
+      if (request.url === profileUrl || request.url === stockUrl) beforeJwt?.();
+      return next(request);
+    };
+    TestBed.configureTestingModule({
+      imports: [LowStockReportPageComponent],
+      providers: [provideZoneChangeDetection(), provideHttpClient(withInterceptors([observe, jwtInterceptor])),
+        provideHttpClientTesting()],
+    });
+    http = TestBed.inject(HttpTestingController);
+    auth = TestBed.inject(AuthService);
+  });
+
+  afterEach(() => {
+    try { http.verify(); }
+    finally {
+      TestBed.resetTestingModule();
+      vi.restoreAllMocks();
+      if (previous === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, previous);
+    }
+  });
+
+  function start() {
+    const fixture = TestBed.createComponent(LowStockReportPageComponent);
+    fixture.detectChanges();
+    return fixture;
+  }
+
+  function replaceCredential(staySameActor = false) {
+    auth.login({ usernameOrEmail: 'synthetic', password: 'synthetic-only' }).subscribe();
+    const request = http.expectOne('/api/v1/auth/login');
+    request.flush({ accessToken: replacement, tokenType: 'Bearer',
+      expiresAt: '2032-12-31T00:00:00Z', user: { ...profile, username: staySameActor ? profile.username : 'replacement' } });
+  }
+
+  function expectInactive(fixture: ComponentFixture<LowStockReportPageComponent>) {
+    const page: HTMLElement = fixture.nativeElement;
+    const vm = fixture.componentInstance;
+    expect(vm.canView).toBe(false);
+    expect(vm.loading).toBe(false);
+    expect(vm.items).toStrictEqual([]);
+    expect(vm.errorMessage).toBe('');
+    expect(page.textContent).toContain('Vuelve a abrir esta vista.');
+    expect(page.textContent).not.toContain(row.productName);
+    expect(page.querySelector('.ui-kpi-grid')).toBeNull();
+    expect(page.querySelector<HTMLButtonElement>('button[type="submit"]')?.disabled).toBe(true);
+  }
+
+  function invalidatedAfterDestroy(request: TestRequest, ifActive: () => void) {
+    // Let the uncorrected base demonstrate its callback without flushing a cancelled transport.
+    const cancelled = request.cancelled;
+    if (!cancelled) ifActive();
+    expect.soft(cancelled, 'transport unsubscribed').toBe(true);
+  }
+
+  it('S2 A1 cancels the pending profile on destroy and performs no later GET', () => {
+    const fixture = start();
+    const req = http.expectOne(profileUrl);
+    fixture.destroy();
+    invalidatedAfterDestroy(req, () => req.flush(profile));
+    const extra = http.match(stockUrl);
+    for (const load of extra) load.flush([]);
+    expect.soft(extra).toHaveLength(0);
+    expect(fixture.componentInstance.canView).toBe(false);
+  });
+
+  it('S2 B cancels the stock GET on destroy and discards detached rows', () => {
+    const fixture = start();
+    http.expectOne(profileUrl).flush(profile);
+    const req = http.expectOne(stockUrl + '?threshold=5');
+    fixture.destroy();
+    invalidatedAfterDestroy(req, () => req.flush([row]));
+    expect(fixture.componentInstance.items).toEqual([]);
+  });
+
+  it.each([false, true])('S2 C1 drops profile A after real login B, error=%s', failed => {
+    const fixture = start();
+    const req = http.expectOne(profileUrl);
+    expect(req.request.headers.get('Authorization')).toBe('Bearer ' + owner);
+    replaceCredential();
+    expect(auth.getToken()).toBe(replacement);
+    expect(req.cancelled, 'transport still pending before the next local boundary').toBe(false);
+    if (failed) req.flush({}, { status: 401, statusText: 'Synthetic' });
+    else req.flush(profile);
+    const extra = http.match(stockUrl);
+    if (extra.length) expect(extra[0].request.headers.get('Authorization')).toBe('Bearer ' + replacement);
+    for (const load of extra) load.flush([]);
+    expect.soft(extra, 'profile A must not dispatch a GET with B').toHaveLength(0);
+    fixture.detectChanges();
+    expectInactive(fixture);
+    expect(auth.getToken()).toBe(replacement);
+  });
+
+  it.each([false, true])('S2 C2 drops the dispatched GET A after real login B, error=%s', failed => {
+    const fixture = start();
+    http.expectOne(profileUrl).flush(profile);
+    const req = http.expectOne(stockUrl + '?threshold=5');
+    expect(req.request.headers.get('Authorization')).toBe('Bearer ' + owner);
+    replaceCredential();
+    if (failed) req.flush({}, { status: 500, statusText: 'Synthetic' });
+    else req.flush([row]);
+    fixture.detectChanges();
+    expectInactive(fixture);
+  });
+
+  it('S2 binds profile and stock GET to immutable in-memory metadata and owner header', () => {
+    start();
+    const me = http.expectOne(profileUrl);
+    const profileContext = me.request.context.get(BOUND_AUTH_CREDENTIALS);
+    me.flush(profile);
+    const report = http.expectOne(stockUrl + '?threshold=5');
+    const stockContext = report.request.context.get(BOUND_AUTH_CREDENTIALS);
+    report.flush([]);
+    expect.soft(profileContext?.token).toBe(owner);
+    expect.soft(stockContext?.token).toBe(owner);
+    expect(Object.isFrozen(profileContext)).toBe(true);
+    expect(Object.isFrozen(stockContext)).toBe(true);
+    expect(report.request.headers.get('Authorization')).toBe('Bearer ' + owner);
+    expect(report.request.body).toBeNull();
+    expect(report.request.params.keys()).toEqual(['threshold']);
+  });
+
+  it.each([profileUrl, stockUrl])('S2 rejects a bound read if credentials change immediately before JWT: %s', endpoint => {
+    const before = () => { localStorage.setItem(key, replacement); };
+    if (endpoint === profileUrl) beforeJwt = before;
+    const fixture = start();
+    if (endpoint === stockUrl) {
+      beforeJwt = before;
+      http.expectOne(profileUrl).flush(profile);
+    }
+    const leaked = http.match(endpoint);
+    for (const request of leaked) request.flush(endpoint === profileUrl ? { ...profile, roles: [] } : []);
+    expect.soft(leaked).toHaveLength(0);
+    fixture.detectChanges();
+    expectInactive(fixture);
+    expect(auth.getToken()).toBe(replacement);
+  });
+
+  it.each(['login', 'logout', 'renew', 'unreadable'])('S2 clears stock already shown after %s at a local boundary', change => {
+    const fixture = start();
+    http.expectOne(profileUrl).flush(profile);
+    http.expectOne(stockUrl + '?threshold=5').flush([row]);
+    fixture.detectChanges();
+    const page: HTMLElement = fixture.nativeElement;
+    expect(page.textContent).toContain(row.productName);
+    const nativeEvent = vi.fn();
+    window.addEventListener('storage', nativeEvent);
+    try {
+      if (change === 'logout') auth.logout();
+      else if (change === 'unreadable') vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+        throw new DOMException('Synthetic storage denied', 'SecurityError');
+      });
+      else replaceCredential(change === 'renew');
+      // Same document: the write itself does not notify this mounted view.
+      expect(page.textContent).toContain(row.productName);
+      fixture.detectChanges();
+      expectInactive(fixture);
+      expect(nativeEvent).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener('storage', nativeEvent);
+    }
+  });
+
+  it.each([null, ' ', 'synthetic\ninvalid'])('S2 rejects absent or malformed credentials at entry (%s)', token => {
+    if (token === null) auth.logout();
+    else localStorage.setItem(key, token);
+    const fixture = start();
+    const unauthenticated = http.match(profileUrl);
+    for (const req of unauthenticated) req.flush({ ...profile, roles: [] });
+    expect.soft(unauthenticated, 'no identity request without a valid owner').toHaveLength(0);
+    expectInactive(fixture);
+  });
+
+  it.each([false, true])('S2 C8 native storage clears visible stock and cancels a pending reload=%s', pending => {
+    return checkNativeStock(pending);
+  });
+
+  async function checkNativeStock(pending: boolean) {
+    const fixture = start();
+    http.expectOne(profileUrl).flush(profile);
+    http.expectOne(stockUrl + '?threshold=5').flush([row]);
+    fixture.detectChanges();
+    const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
+    expect(fixture.nativeElement.textContent).toContain(row.productName);
+    let req: TestRequest | undefined;
+    if (pending) {
+      form.requestSubmit();
+      req = http.expectOne(stockUrl + '?threshold=5');
+    }
+    const frame = document.createElement('iframe');
+    const loaded = new Promise<void>(resolve => frame.addEventListener('load', () => resolve(), { once: true }));
+    document.body.append(frame);
+    await loaded;
+    let receive: ((e: StorageEvent) => void) | undefined;
+    try {
+      const native = new Promise<{ event: StorageEvent; cleared: boolean; cancelled: boolean }>(resolve => {
+        receive = event => {
+          if (event.key === key && event.newValue === replacement) {
+            resolve({ event, cleared: fixture.componentInstance.items.length === 0, cancelled: req?.cancelled ?? true });
+          }
+        };
+        window.addEventListener('storage', receive);
+      });
+      expect(frame.contentDocument).not.toBe(document);
+      expect(frame.contentWindow!.localStorage.getItem(key)).toBe(owner);
+      frame.contentWindow!.localStorage.setItem(key, replacement);
+      const { event, cleared, cancelled } = await native;
+      expect(event.isTrusted).toBe(true);
+      expect(event.storageArea).toBe(localStorage);
+      expect(event.oldValue).toBe(owner);
+      expect(auth.getToken()).toBe(replacement);
+      if (req && !req.cancelled) req.flush([row]);
+      expect.soft(cleared, 'state cleared inside native event before manual fixture check').toBe(true);
+      expect.soft(cancelled, 'pending transport closed by native event').toBe(true);
+      fixture.detectChanges();
+      expectInactive(fixture);
+      form.requestSubmit();
+      http.expectNone(stockUrl);
+    } finally {
+      if (receive) window.removeEventListener('storage', receive);
+      frame.remove();
+    }
+  }
+
+  it('S2 removes the stock component storage and focus callbacks on destroy', () => {
+    const fixture = start();
+    http.expectOne(profileUrl).flush(profile);
+    http.expectOne(stockUrl + '?threshold=5').flush([row]);
+    const read = vi.spyOn(auth, 'getToken');
+    const instance = fixture.componentInstance as LowStockReportPageComponent & { checkSession(): void };
+    expect(typeof instance.checkSession).toBe('function');
+    const check = vi.spyOn(instance, 'checkSession');
+    window.dispatchEvent(new Event('focus'));
+    expect(check).toHaveBeenCalledTimes(1);
+    fixture.destroy();
+    check.mockClear();
+    read.mockClear();
+    window.dispatchEvent(new Event('focus'));
+    window.dispatchEvent(new StorageEvent('storage'));
+    expect(check).not.toHaveBeenCalled();
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it('S2 invalidates on focus or action without adopting B and a new instance starts clean', () => {
+    const fixture = start();
+    http.expectOne(profileUrl).flush(profile);
+    http.expectOne(stockUrl + '?threshold=5').flush([row]);
+    fixture.detectChanges();
+    const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
+    replaceCredential();
+    form.requestSubmit();
+    http.expectNone(stockUrl);
+    fixture.detectChanges();
+    expectInactive(fixture);
+    localStorage.setItem(key, owner);
+    window.dispatchEvent(new Event('focus'));
+    fixture.detectChanges();
+    expectInactive(fixture);
+    localStorage.setItem(key, replacement);
+    fixture.destroy();
+    const current = start();
+    const me = http.expectOne(profileUrl);
+    expect(me.request.headers.get('Authorization')).toBe('Bearer ' + replacement);
+    me.flush(profile);
+    const get = http.expectOne(stockUrl + '?threshold=5');
+    expect(get.request.headers.get('Authorization')).toBe('Bearer ' + replacement);
+    get.flush([]);
+    current.detectChanges();
+    expect(current.componentInstance.canView).toBe(true);
+  });
+
+  it('H01 uses Chromium keyboard submit with button disabled and rapid filter edits', async () => {
+    const fixture = start();
+    http.expectOne(profileUrl).flush(profile);
+    const initial = http.expectOne(stockUrl + '?threshold=5');
+    fixture.detectChanges();
+    const page: HTMLElement = fixture.nativeElement;
+    const field = page.querySelector<HTMLInputElement>('input[formControlName="threshold"]')!;
+    const button = page.querySelector<HTMLButtonElement>('button[type="submit"]')!;
+    const form = page.querySelector('form')!;
+    const submits: boolean[] = [];
+    form.addEventListener('submit', event => submits.push(event.isTrusted));
+    function edit(value: string) {
+      field.value = value;
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+      fixture.detectChanges();
+    }
+    edit('7');
+    field.focus();
+    expect(button.disabled).toBe(true);
+    await userEvent.keyboard('{Enter}');
+    button.click();
+    expect(submits).toEqual([]);
+    http.expectNone(stockUrl);
+    initial.flush([row]);
+    fixture.detectChanges();
+    expect(button.disabled).toBe(false);
+    expect(document.activeElement).toBe(field);
+    await userEvent.keyboard('{Enter}');
+    expect(submits).toEqual([true]);
+    const get = http.expectOne(stockUrl + '?threshold=7');
+    fixture.detectChanges();
+    edit('9');
+    expect(button.disabled).toBe(true);
+    await userEvent.keyboard('{Enter}');
+    expect(submits).toEqual([true]);
+    http.expectNone(stockUrl);
+    get.flush([{ ...row, threshold: '7' }]);
+    fixture.detectChanges();
+    expect(button.disabled).toBe(false);
+    expect(field.value).toBe('9');
+    expect(page.textContent).toContain('7.00');
+  });
+
+  it('S2 keeps the KPI tied to the displayed result through edits and failed reloads', () => {
+    const fixture = start();
+    http.expectOne(profileUrl).flush(profile);
+    http.expectOne(stockUrl + '?threshold=5').flush([row]);
+    fixture.detectChanges();
+    const page: HTMLElement = fixture.nativeElement;
+    const field = page.querySelector<HTMLInputElement>('input[formControlName="threshold"]')!;
+    const form = page.querySelector('form')!;
+    const applied = () => page.querySelectorAll('.ui-kpi-value')[1].textContent?.trim();
+    const edit = (value: string) => {
+      field.value = value;
+      field.dispatchEvent(new Event('input', { bubbles: true }));
+      fixture.detectChanges();
+    };
+    edit('8');
+    expect(applied()).toBe('5.00');
+    form.requestSubmit();
+    const pending = http.expectOne(stockUrl + '?threshold=8');
+    edit('9');
+    expect(applied()).toBe('5.00');
+    pending.flush({}, { status: 500, statusText: 'Synthetic' });
+    fixture.detectChanges();
+    expect(applied()).toBe('5.00');
+    expect(page.textContent).toContain(row.productName);
+    form.requestSubmit();
+    http.expectOne(stockUrl + '?threshold=9').flush([]);
+    fixture.detectChanges();
+    expect(applied()).toBe('9.00');
+    expect(page.textContent).not.toContain(row.productName);
+  });
+
+  it('S2 keeps one GET active if submit is invoked before the disabled state renders', () => {
+    const fixture = start();
+    http.expectOne(profileUrl).flush(profile);
+    http.expectOne(stockUrl + '?threshold=5').flush([row]);
+    fixture.detectChanges();
+    const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    const first = http.expectOne(stockUrl + '?threshold=5');
+    form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    const overlaps = http.match(stockUrl);
+    for (const overlapping of overlaps) overlapping.flush([]);
+    first.flush([row]);
+    expect(overlaps).toHaveLength(0);
   });
 });

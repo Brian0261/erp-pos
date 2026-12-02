@@ -1,8 +1,10 @@
 import { CommonModule } from "@angular/common";
-import { Component, OnInit } from "@angular/core";
+import { Component, DoCheck, HostListener, OnDestroy, OnInit } from "@angular/core";
 import { RouterLink } from "@angular/router";
+import { Subscription } from "rxjs";
 
 import { AuthService } from "../../core/auth/auth.service";
+import { BoundAuthSessionError, createBoundAuthContext } from "../../core/auth/bound-auth-context";
 
 interface ReportShortcut {
   title: string;
@@ -170,7 +172,10 @@ interface ReportShortcut {
     `,
     ]
 })
-export class ReportsDashboardPageComponent implements OnInit {
+export class ReportsDashboardPageComponent implements OnInit, DoCheck, OnDestroy {
+  private credential: string | null = null;
+  private readonly reads = new Subscription();
+
   private readonly allShortcuts: ReportShortcut[] = [
     {
       title: "Ventas",
@@ -228,8 +233,22 @@ export class ReportsDashboardPageComponent implements OnInit {
   constructor(private readonly authService: AuthService) {}
 
   ngOnInit(): void {
-    this.authService.me().subscribe({
+    if (this.reads.closed) return;
+
+    const credential = this.readCredential();
+    let context;
+    try {
+      context = createBoundAuthContext(credential);
+    } catch {
+      this.invalidateSession();
+      return;
+    }
+    this.credential = credential;
+
+    this.reads.add(this.authService.me(context).subscribe({
       next: (user) => {
+        if (!this.ownsSession()) return;
+
         this.cards = this.allShortcuts.filter((shortcut) =>
           user.roles.some((role) => shortcut.roles.includes(role)),
         );
@@ -239,9 +258,55 @@ export class ReportsDashboardPageComponent implements OnInit {
             "No tienes permisos para consultar reportes operativos.";
         }
       },
-      error: () => {
+      error: (error: unknown) => this.handleReadError(error, () => {
         this.permissionMessage = "No se pudo validar permisos del usuario.";
-      },
-    });
+      }),
+    }));
+  }
+
+  ngDoCheck(): void {
+    this.ownsSession();
+  }
+
+  @HostListener("window:storage")
+  @HostListener("window:focus")
+  checkSession(): void {
+    this.ownsSession();
+  }
+
+  ngOnDestroy(): void {
+    this.credential = null;
+    this.reads.unsubscribe();
+  }
+
+  private readCredential(): string | null {
+    try {
+      return this.authService.getToken();
+    } catch {
+      return null;
+    }
+  }
+
+  private ownsSession(): boolean {
+    if (!this.credential) return false;
+    if (this.readCredential() === this.credential) return true;
+    this.invalidateSession();
+    return false;
+  }
+
+  private invalidateSession(): void {
+    this.credential = null;
+    this.reads.unsubscribe();
+    this.cards = [];
+    this.permissionMessage = "La sesión cambió o no pudo verificarse. Vuelve a abrir esta vista.";
+  }
+
+  private handleReadError(error: unknown, handleCurrentError: () => void): void {
+    if (!this.ownsSession()) return;
+    if (error instanceof BoundAuthSessionError) {
+      this.invalidateSession();
+      return;
+    }
+    handleCurrentError();
   }
 }
