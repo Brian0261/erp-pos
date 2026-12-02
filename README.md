@@ -155,6 +155,10 @@ Push-Location .\backend
 Pop-Location
 ```
 
+En Linux y WSL usa los mismos objetivos con `./mvnw`. Maven Wrapper fija Maven 3.9.14 y comprueba el SHA-256 de ZIP o TAR.GZ antes de extraer. Windows usa ZIP. Linux usa ZIP con `unzip` o TAR.GZ con `tar`. La descarga Linux requiere `sha256sum` o `shasum`.
+
+Usa un cache de Wrapper privado de tu usuario. Si se dañó o desconoces su procedencia, define un `MAVEN_USER_HOME` privado y nuevo para descargar una copia verificada. El cache de dependencias `~/.m2/repository` es independiente.
+
 Credenciales seed inicial:
 
 - username: `admin`

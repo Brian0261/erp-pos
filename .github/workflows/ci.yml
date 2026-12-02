@@ -139,9 +139,20 @@ jobs:
           java-version: '17'
           cache: maven
 
-      - name: Grant Maven wrapper permission
+      - name: Bootstrap verified Maven
+        timeout-minutes: 2
         if: needs.changes.outputs.mode == 'full'
-        run: chmod +x ./mvnw
+        working-directory: backend
+        shell: bash
+        run: |
+          maven_home="$(mktemp -d "$RUNNER_TEMP/inktoy-maven.XXXXXXXX")"
+          export MAVEN_USER_HOME="$maven_home" INKTOY_MAVEN_CI=1
+          chmod +x ./mvnw
+          ./mvnw -Dstyle.color=never --version | awk '
+            /^Apache Maven [0-9.]+ / { print $1, $2, $3; maven=1 }
+            /^Java version: 17[.,]/ { sub(/,.*/, ""); print; java=1 }
+            END { exit !(maven && java) }'
+          printf 'MAVEN_USER_HOME=%s\nINKTOY_MAVEN_CI=1\n' "$maven_home" >> "$GITHUB_ENV"
 
       - name: Build and test backend
         if: needs.changes.outputs.mode == 'full'
@@ -318,9 +329,20 @@ jobs:
         if: needs.changes.outputs.mode == 'full'
         working-directory: frontend
         run: '"$PNPM_BIN" install --frozen-lockfile --store-dir "$RUNNER_TEMP/inktoy-pnpm-store"'
-      - name: Grant Maven wrapper permission
+      - name: Bootstrap verified Maven
+        timeout-minutes: 2
         if: needs.changes.outputs.mode == 'full'
-        run: chmod +x backend/mvnw
+        working-directory: backend
+        shell: bash
+        run: |
+          maven_home="$(mktemp -d "$RUNNER_TEMP/inktoy-maven.XXXXXXXX")"
+          export MAVEN_USER_HOME="$maven_home" INKTOY_MAVEN_CI=1
+          chmod +x ./mvnw
+          ./mvnw -Dstyle.color=never --version | awk '
+            /^Apache Maven [0-9.]+ / { print $1, $2, $3; maven=1 }
+            /^Java version: 17[.,]/ { sub(/,.*/, ""); print; java=1 }
+            END { exit !(maven && java) }'
+          printf 'MAVEN_USER_HOME=%s\nINKTOY_MAVEN_CI=1\n' "$maven_home" >> "$GITHUB_ENV"
       - name: Ephemeral authenticated no-write gate
         if: needs.changes.outputs.mode == 'full'
         working-directory: frontend
@@ -370,9 +392,20 @@ jobs:
         if: needs.changes.outputs.mode == 'full'
         working-directory: frontend
         run: '"$PNPM_BIN" install --frozen-lockfile --store-dir "$RUNNER_TEMP/inktoy-pnpm-store"'
-      - name: Grant Maven wrapper permission
+      - name: Bootstrap verified Maven
+        timeout-minutes: 2
         if: needs.changes.outputs.mode == 'full'
-        run: chmod +x backend/mvnw
+        working-directory: backend
+        shell: bash
+        run: |
+          maven_home="$(mktemp -d "$RUNNER_TEMP/inktoy-maven.XXXXXXXX")"
+          export MAVEN_USER_HOME="$maven_home" INKTOY_MAVEN_CI=1
+          chmod +x ./mvnw
+          ./mvnw -Dstyle.color=never --version | awk '
+            /^Apache Maven [0-9.]+ / { print $1, $2, $3; maven=1 }
+            /^Java version: 17[.,]/ { sub(/,.*/, ""); print; java=1 }
+            END { exit !(maven && java) }'
+          printf 'MAVEN_USER_HOME=%s\nINKTOY_MAVEN_CI=1\n' "$maven_home" >> "$GITHUB_ENV"
       - name: Complete isolated commercial and UX gate
         id: commercial
         if: needs.changes.outputs.mode == 'full'

@@ -6,13 +6,14 @@ Usar validacion proporcional al alcance. Para tareas solo documentales, evitar b
 
 ## Validacion backend
 
+Desde `backend`, usa el Maven del Wrapper con Java 17.
+
 ```powershell
-cd backend
-mvn clean test
-mvn clean verify
+.\mvnw.cmd clean test
+.\mvnw.cmd clean verify
 ```
 
-Nota: segun entorno local, tambien se puede usar `./mvnw.cmd` en Windows.
+En Linux y WSL usa `./mvnw clean test` o `./mvnw clean verify`. Consulta [el README](../../README.md) para formatos y recuperación de cache.
 
 ## Validacion frontend
 

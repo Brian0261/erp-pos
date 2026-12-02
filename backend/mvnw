@@ -30,7 +30,6 @@
 # ----------------------------------------------------------------------------
 
 set -euf
-[ "${MVNW_VERBOSE-}" != debug ] || set -x
 
 # OS specific support.
 native_path() { printf %s\\n "$1"; }
@@ -113,6 +112,7 @@ while IFS="=" read -r key value; do
   case "${key-}" in
   distributionUrl) distributionUrl=$(trim "${value-}") ;;
   distributionSha256Sum) distributionSha256Sum=$(trim "${value-}") ;;
+  distributionTarGzSha256Sum) distributionTarGzSha256Sum=$(trim "${value-}") ;;
   esac
 done <"$scriptDir/.mvn/wrapper/maven-wrapper.properties"
 [ -n "${distributionUrl-}" ] || die "cannot read distributionUrl property in $scriptDir/.mvn/wrapper/maven-wrapper.properties"
@@ -139,47 +139,80 @@ esac
 # apply MVNW_REPOURL and calculate MAVEN_HOME
 # maven home pattern: ~/.m2/wrapper/dists/{apache-maven-<version>,maven-mvnd-<version>-<platform>}/<hash>
 [ -z "${MVNW_REPOURL-}" ] || distributionUrl="$MVNW_REPOURL$_MVNW_REPO_PATTERN${distributionUrl#*"$_MVNW_REPO_PATTERN"}"
+case "$distributionUrl" in
+  https://*-bin.zip) ;;
+  *) die "Maven Wrapper requires an HTTPS ZIP URL" ;;
+esac
+distributionUrlNameMain="${distributionUrl##*/}"
+distributionUrlNameMain="${distributionUrlNameMain%-bin.zip}"
+expected_version="${distributionUrlNameMain#apache-maven-}"
+case "$expected_version" in ''|*[!0-9.]*) die "Maven Wrapper requires a fixed Maven release version" ;; esac
+format=zip
+if ! command -v unzip >/dev/null; then
+  command -v tar >/dev/null || die "Install unzip for ZIP or tar for TAR.GZ"
+  format=tar.gz
+  distributionUrl="${distributionUrl%.zip}.tar.gz"
+  distributionSha256Sum="${distributionTarGzSha256Sum-}"
+fi
+case "${distributionSha256Sum-}" in
+  ''|*[!0-9a-f]*) die "Maven Wrapper requires a SHA-256 for $format" ;;
+esac
+[ "${#distributionSha256Sum}" -eq 64 ] || die "Maven Wrapper requires a 64-hex SHA-256"
+event() {
+  if [ "${INKTOY_MAVEN_CI-}" = 1 ]; then
+    printf 'MAVEN_BOOTSTRAP {"scope":"ci","expectedVersion":"%s","format":"%s","phase":"%s","result":"%s"}\n' "$expected_version" "$format" "$1" "$2" >&2
+  fi
+}
+if [ "${INKTOY_MAVEN_CI-}" = 1 ]; then
+  [ -n "${MAVEN_USER_HOME-}" ] || die "Maven CI requires a private distribution directory"
+  [ -z "${MVNW_REPOURL-}${MVNW_USERNAME-}${MVNW_PASSWORD-}" ] || die "Maven CI rejects repository overrides and credentials"
+  case "$distributionUrl" in
+    https://repo.maven.apache.org/maven2/org/apache/maven/apache-maven/*) ;;
+    *) die "Maven CI requires the Maven Central origin" ;;
+  esac
+  unset MVNW_VERBOSE || :
+fi
+event bootstrap start
 distributionUrlName="${distributionUrl##*/}"
-distributionUrlNameMain="${distributionUrlName%.*}"
-distributionUrlNameMain="${distributionUrlNameMain%-bin}"
 MAVEN_USER_HOME="${MAVEN_USER_HOME:-${HOME}/.m2}"
-MAVEN_HOME="${MAVEN_USER_HOME}/wrapper/dists/${distributionUrlNameMain-}/$(hash_string "$distributionUrl")"
+MAVEN_HOME="$MAVEN_USER_HOME/wrapper/dists/$distributionUrlNameMain/v1-$format-$distributionSha256Sum-$(hash_string "$distributionUrl")"
+valid_install() {
+  [ ! -L "$MAVEN_HOME" ] && [ -x "$MAVEN_HOME/bin/$MVN_CMD" ] &&
+    [ -f "$MAVEN_HOME/.inktoy-verified" ] &&
+    [ "$(cat "$MAVEN_HOME/.inktoy-verified")" = "$distributionSha256Sum" ]
+}
 
 exec_maven() {
   unset MVNW_VERBOSE MVNW_USERNAME MVNW_PASSWORD MVNW_REPOURL || :
   exec "$MAVEN_HOME/bin/$MVN_CMD" "$@" || die "cannot exec $MAVEN_HOME/bin/$MVN_CMD"
 }
 
-if [ -d "$MAVEN_HOME" ]; then
-  verbose "found existing MAVEN_HOME at $MAVEN_HOME"
+if [ -e "$MAVEN_HOME" ] || [ -L "$MAVEN_HOME" ]; then
+  valid_install || die "Incomplete Maven Wrapper cache; use a fresh private MAVEN_USER_HOME"
+  event cache hit
+  event availability ready
   exec_maven "$@"
 fi
-
-case "${distributionUrl-}" in
-*?-bin.zip | *?maven-mvnd-?*-?*.zip) ;;
-*) die "distributionUrl is not valid, must match *-bin.zip or maven-mvnd-*.zip, but found '${distributionUrl-}'" ;;
-esac
-
-# prepare tmp dir
-if TMP_DOWNLOAD_DIR="$(mktemp -d)" && [ -d "$TMP_DOWNLOAD_DIR" ]; then
-  clean() { rm -rf -- "$TMP_DOWNLOAD_DIR"; }
-  trap clean HUP INT TERM EXIT
-else
-  die "cannot create temp dir"
+event cache miss
+if ! command -v sha256sum >/dev/null && ! command -v shasum >/dev/null; then
+  die "Install sha256sum or shasum for Maven Wrapper"
 fi
-
 mkdir -p -- "${MAVEN_HOME%/*}"
-
-# Download and Install Apache Maven
-verbose "Couldn't find MAVEN_HOME, downloading and installing it ..."
-verbose "Downloading from: $distributionUrl"
-verbose "Downloading to: $TMP_DOWNLOAD_DIR/$distributionUrlName"
-
-# select .zip or .tar.gz
-if ! command -v unzip >/dev/null; then
-  distributionUrl="${distributionUrl%.zip}.tar.gz"
-  distributionUrlName="${distributionUrl##*/}"
-fi
+TMP_DOWNLOAD_DIR="$(mktemp -d "${MAVEN_HOME%/*}/.download.XXXXXXXX")" || die "Cannot stage Maven Wrapper"
+clean() { rm -rf -- "$TMP_DOWNLOAD_DIR"; }
+download_pid=
+stop_download() {
+  if [ -n "$download_pid" ]; then
+    kill -TERM "$download_pid" 2>/dev/null || :
+    wait "$download_pid" 2>/dev/null || :
+    download_pid=
+  fi
+  exit "$1"
+}
+trap clean EXIT
+trap 'stop_download 129' HUP
+trap 'stop_download 130' INT
+trap 'stop_download 143' TERM
 
 # verbose opt
 __MVNW_QUIET_WGET=--quiet __MVNW_QUIET_CURL=--silent __MVNW_QUIET_UNZIP=-q __MVNW_QUIET_TAR=''
@@ -191,12 +224,22 @@ case "${MVNW_PASSWORD:+has-password}" in
 has-password) [ -n "${MVNW_USERNAME-}" ] || MVNW_USERNAME='' MVNW_PASSWORD='' ;;
 esac
 
-if [ -z "${MVNW_USERNAME-}" ] && command -v wget >/dev/null; then
+if [ "${INKTOY_MAVEN_CI-}" = 1 ]; then
+  timeout -k 2s 55s sh "$scriptDir/.mvn/wrapper/download-ci.sh" "$distributionUrl" "$TMP_DOWNLOAD_DIR/$distributionUrlName" &
+  download_pid=$!
+  status=0
+  wait "$download_pid" || status=$?
+  download_pid=
+  if [ "$status" -ne 0 ]; then
+    if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then event download deadline; fi
+    die "Maven Wrapper download failed"
+  fi
+elif [ -z "${MVNW_USERNAME-}" ] && command -v wget >/dev/null; then
   verbose "Found wget ... using wget"
-  wget ${__MVNW_QUIET_WGET:+"$__MVNW_QUIET_WGET"} "$distributionUrl" -O "$TMP_DOWNLOAD_DIR/$distributionUrlName" || die "wget: Failed to fetch $distributionUrl"
+  wget ${__MVNW_QUIET_WGET:+"$__MVNW_QUIET_WGET"} "$distributionUrl" -O "$TMP_DOWNLOAD_DIR/$distributionUrlName" || die "wget: Failed to fetch Maven distribution"
 elif [ -z "${MVNW_USERNAME-}" ] && command -v curl >/dev/null; then
   verbose "Found curl ... using curl"
-  curl ${__MVNW_QUIET_CURL:+"$__MVNW_QUIET_CURL"} -f -L -o "$TMP_DOWNLOAD_DIR/$distributionUrlName" "$distributionUrl" || die "curl: Failed to fetch $distributionUrl"
+  curl ${__MVNW_QUIET_CURL:+"$__MVNW_QUIET_CURL"} -f -L -o "$TMP_DOWNLOAD_DIR/$distributionUrlName" "$distributionUrl" || die "curl: Failed to fetch Maven distribution"
 elif set_java_home; then
   verbose "Falling back to use Java to download"
   javaSource="$TMP_DOWNLOAD_DIR/Downloader.java"
@@ -222,74 +265,43 @@ elif set_java_home; then
   "$(native_path "$JAVACMD")" -cp "$(native_path "$TMP_DOWNLOAD_DIR")" Downloader "$distributionUrl" "$(native_path "$targetZip")"
 fi
 
-# If specified, validate the SHA-256 sum of the Maven distribution zip file
-if [ -n "${distributionSha256Sum-}" ]; then
-  distributionSha256Result=false
-  if [ "$MVN_CMD" = mvnd.sh ]; then
-    echo "Checksum validation is not supported for maven-mvnd." >&2
-    echo "Please disable validation by removing 'distributionSha256Sum' from your maven-wrapper.properties." >&2
-    exit 1
-  elif command -v sha256sum >/dev/null; then
-    if echo "$distributionSha256Sum  $TMP_DOWNLOAD_DIR/$distributionUrlName" | sha256sum -c - >/dev/null 2>&1; then
-      distributionSha256Result=true
-    fi
-  elif command -v shasum >/dev/null; then
-    if echo "$distributionSha256Sum  $TMP_DOWNLOAD_DIR/$distributionUrlName" | shasum -a 256 -c >/dev/null 2>&1; then
-      distributionSha256Result=true
-    fi
-  else
-    echo "Checksum validation was requested but neither 'sha256sum' or 'shasum' are available." >&2
-    echo "Please install either command, or disable validation by removing 'distributionSha256Sum' from your maven-wrapper.properties." >&2
-    exit 1
-  fi
-  if [ $distributionSha256Result = false ]; then
-    echo "Error: Failed to validate Maven distribution SHA-256, your Maven distribution might be compromised." >&2
-    echo "If you updated your Maven version, you need to update the specified distributionSha256Sum property." >&2
-    exit 1
-  fi
+archive="$TMP_DOWNLOAD_DIR/$distributionUrlName"
+if command -v sha256sum >/dev/null; then
+  actual=$(sha256sum < "$archive")
+else
+  actual=$(shasum -a 256 < "$archive")
 fi
+if [ "${actual%% *}" != "$distributionSha256Sum" ]; then
+  event integrity mismatch
+  die "Maven Wrapper SHA-256 mismatch"
+fi
+event integrity verified
 
 # unzip and move
-if command -v unzip >/dev/null; then
-  unzip ${__MVNW_QUIET_UNZIP:+"$__MVNW_QUIET_UNZIP"} "$TMP_DOWNLOAD_DIR/$distributionUrlName" -d "$TMP_DOWNLOAD_DIR" || die "failed to unzip"
+if [ "$format" = zip ]; then
+  unzip ${__MVNW_QUIET_UNZIP:+"$__MVNW_QUIET_UNZIP"} "$TMP_DOWNLOAD_DIR/$distributionUrlName" -d "$TMP_DOWNLOAD_DIR" || { event extraction failed; die "failed to unzip"; }
 else
-  tar xzf${__MVNW_QUIET_TAR:+"$__MVNW_QUIET_TAR"} "$TMP_DOWNLOAD_DIR/$distributionUrlName" -C "$TMP_DOWNLOAD_DIR" || die "failed to untar"
+  tar xzf${__MVNW_QUIET_TAR:+"$__MVNW_QUIET_TAR"} "$TMP_DOWNLOAD_DIR/$distributionUrlName" -C "$TMP_DOWNLOAD_DIR" || { event extraction failed; die "failed to untar"; }
 fi
 
-# Find the actual extracted directory name (handles snapshots where filename != directory name)
-actualDistributionDir=""
-
-# First try the expected directory name (for regular distributions)
-if [ -d "$TMP_DOWNLOAD_DIR/$distributionUrlNameMain" ]; then
-  if [ -f "$TMP_DOWNLOAD_DIR/$distributionUrlNameMain/bin/$MVN_CMD" ]; then
-    actualDistributionDir="$distributionUrlNameMain"
+source_dir="$TMP_DOWNLOAD_DIR/$distributionUrlNameMain"
+[ -x "$source_dir/bin/$MVN_CMD" ] || die "Extracted Maven launcher missing"
+printf '%s\n' "$distributionSha256Sum" >"$source_dir/.inktoy-verified"
+# GNU mv -T avoids nesting when concurrent installers publish.
+if [ "$(uname -s)" = Linux ]; then
+  mv -T -- "$source_dir" "$MAVEN_HOME" 2>/dev/null || valid_install || die "Could not publish Maven distribution"
+else
+  lock="$MAVEN_HOME.lock"
+  mkdir "$lock" || die "Maven Wrapper cache is busy"
+  if ! valid_install && ! mv -- "$source_dir" "$MAVEN_HOME"; then
+    rmdir "$lock"
+    die "Could not publish Maven distribution"
   fi
+  rmdir "$lock"
 fi
-
-# If not found, search for any directory with the Maven executable (for snapshots)
-if [ -z "$actualDistributionDir" ]; then
-  # enable globbing to iterate over items
-  set +f
-  for dir in "$TMP_DOWNLOAD_DIR"/*; do
-    if [ -d "$dir" ]; then
-      if [ -f "$dir/bin/$MVN_CMD" ]; then
-        actualDistributionDir="$(basename "$dir")"
-        break
-      fi
-    fi
-  done
-  set -f
-fi
-
-if [ -z "$actualDistributionDir" ]; then
-  verbose "Contents of $TMP_DOWNLOAD_DIR:"
-  verbose "$(ls -la "$TMP_DOWNLOAD_DIR")"
-  die "Could not find Maven distribution directory in extracted archive"
-fi
-
-verbose "Found extracted Maven distribution directory: $actualDistributionDir"
-printf %s\\n "$distributionUrl" >"$TMP_DOWNLOAD_DIR/$actualDistributionDir/mvnw.url"
-mv -- "$TMP_DOWNLOAD_DIR/$actualDistributionDir" "$MAVEN_HOME" || [ -d "$MAVEN_HOME" ] || die "fail to move MAVEN_HOME"
+valid_install || die "Maven Wrapper published an invalid cache"
+event extraction complete
+event availability ready
 
 clean || :
 exec_maven "$@"
