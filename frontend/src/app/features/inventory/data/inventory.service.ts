@@ -62,10 +62,11 @@ export class InventoryService {
     );
   }
 
-  transfer(payload: TransferRequest): Observable<StockTransferResponse> {
+  transfer(payload: TransferRequest, context?: HttpContext): Observable<StockTransferResponse> {
     return this.http.post<StockTransferResponse>(
       `${this.endpoint}/transfers`,
       payload,
+      { context },
     );
   }
 

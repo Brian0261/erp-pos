@@ -1,5 +1,6 @@
 import { CommonModule } from "@angular/common";
-import { Component, OnDestroy, OnInit, ViewChild } from "@angular/core";
+import { HttpContext, HttpErrorResponse } from "@angular/common/http";
+import { Component, HostListener, OnDestroy, OnInit, ViewChild } from "@angular/core";
 import {
   FormArray,
   FormBuilder,
@@ -9,9 +10,10 @@ import {
   ValidatorFn,
   Validators,
 } from "@angular/forms";
-import { Subject } from "rxjs";
-import { takeUntil } from "rxjs/operators";
+import { EMPTY, Subject, filter, finalize, from, mergeMap, takeUntil } from "rxjs";
 
+import { AuthService } from "../../core/auth/auth.service";
+import { BOUND_AUTH_CREDENTIALS, BoundAuthSessionError, createBoundAuthContext } from "../../core/auth/bound-auth-context";
 import { ProductLookupResponse } from "../catalog/data/catalog.models";
 import { ConfirmDialogService } from "../../shared/dialogs/confirm-dialog.service";
 import { ProductAutocompleteComponent } from "../../shared/components/product-autocomplete/product-autocomplete.component";
@@ -21,6 +23,18 @@ import { TransferRequest, WarehouseResponse } from "./data/inventory.models";
 import { WarehouseService } from "./data/warehouse.service";
 
 const QUANTITY_PATTERN = /^(?:0\.[1-9]|[1-9]\d*(?:\.[0-9])?)$/;
+
+interface TransferIntent {
+  readonly payload: Readonly<TransferRequest>;
+  readonly snapshot: string;
+  invalidated: boolean;
+  dispatched: boolean;
+  draftAtDispatch: string | null;
+  draftEditedAfterDispatch: boolean;
+}
+
+const STALE_TRANSFER = "La confirmación ya no está vigente. Revisa los datos y confirma de nuevo.";
+const UNCERTAIN_TRANSFER = "No se pudo confirmar el resultado. Verifica si la transferencia se registró antes de intentar otra vez.";
 
 @Component({
     selector: "app-transfers-page",
@@ -229,6 +243,7 @@ const QUANTITY_PATTERN = /^(?:0\.[1-9]|[1-9]\d*(?:\.[0-9])?)$/;
             type="submit"
             class="ui-button ui-button--primary"
             [disabled]="saving"
+            [attr.aria-disabled]="transferPending || null"
           >
             {{ saving ? 'Registrando...' : 'Registrar transferencia' }}
           </button>
@@ -514,24 +529,49 @@ export class TransfersPageComponent implements OnInit, OnDestroy {
   warehouses: WarehouseResponse[] = [];
   selectedProduct: ProductLookupResponse | null = null;
   selectedProductQuery = "";
-  saving = false;
   errorMessage = "";
   successMessage = "";
   helperMessage = "";
   submitAttempted = false;
+
+  private destroyed = false;
+  private viewContext: HttpContext | null = null;
+  private transferIntent: TransferIntent | null = null;
+  private readonly uncertainMovements = new Set<string>();
+
+  get transferPending(): boolean {
+    return this.transferIntent !== null;
+  }
+
+  get saving(): boolean {
+    return this.transferIntent?.dispatched === true;
+  }
 
   constructor(
     private readonly formBuilder: FormBuilder,
     private readonly warehouseService: WarehouseService,
     private readonly inventoryService: InventoryService,
     private readonly confirmDialog: ConfirmDialogService,
+    private readonly auth: AuthService,
   ) {}
 
   ngOnInit(): void {
+    try {
+      this.viewContext = createBoundAuthContext(this.auth.getToken());
+    } catch {
+      this.viewContext = null;
+    }
+    this.form.valueChanges.pipe(takeUntil(this.destroy$)).subscribe(() => this.observeDraftChange());
     this.loadWarehouses();
   }
 
+  @HostListener("window:storage")
+  onStorageChange(): void {
+    this.hasCurrentViewContext();
+  }
+
   ngOnDestroy(): void {
+    this.destroyed = true;
     this.destroy$.next();
     this.destroy$.complete();
   }
@@ -545,6 +585,15 @@ export class TransfersPageComponent implements OnInit, OnDestroy {
   }
 
   submit(): void {
+    if (this.destroyed || this.transferPending) return;
+
+    const context = this.viewContext;
+    if (!context || !this.hasCurrentViewContext()) {
+      this.successMessage = "";
+      this.errorMessage = "La sesión de esta vista cambió o no se pudo verificar. Vuelve a abrir Transferencias.";
+      return;
+    }
+
     this.submitAttempted = true;
     this.errorMessage = "";
 
@@ -554,51 +603,164 @@ export class TransfersPageComponent implements OnInit, OnDestroy {
     }
 
     const payload = this.buildTransferPayload();
+    if (!this.hasAvailableWarehouses(payload)) {
+      this.errorMessage = STALE_TRANSFER;
+      return;
+    }
+    payload.items.forEach(item => Object.freeze(item));
+    Object.freeze(payload.items);
+    const intent: TransferIntent = {
+      payload: Object.freeze(payload),
+      snapshot: JSON.stringify(payload),
+      invalidated: false,
+      dispatched: false,
+      draftAtDispatch: null,
+      draftEditedAfterDispatch: false,
+    };
+    this.transferIntent = intent;
+    this.successMessage = "";
 
-    void this.confirmDialog
-      .confirm({
-        title: "Confirmar transferencia",
-        description: this.buildConfirmationDescription(payload),
-        highlightText: "Movimiento real de stock",
-        confirmText: "Registrar transferencia",
-        cancelText: "Cancelar",
-        variant: "warning",
-      })
-      .then((confirmed) => {
-        if (!confirmed) {
+    const description = this.buildConfirmationDescription(payload);
+    const requiresReview = payload.items.some(({ productId }) =>
+      this.uncertainMovements.has(this.stockMovementKey(payload, productId)),
+    );
+    if (requiresReview) this.errorMessage = UNCERTAIN_TRANSFER;
+    const confirmation = this.confirmDialog.confirm({
+      title: "Confirmar transferencia",
+      description: requiresReview
+        ? UNCERTAIN_TRANSFER
+          + "\nEste envío podría repetir movimientos de stock de una transferencia anterior."
+          + "\nConfirma un nuevo intento solo después de revisar el movimiento anterior.\n\n" + description
+        : description,
+      highlightText: "Movimiento real de stock",
+      confirmText: requiresReview ? "Confirmar nuevo intento" : "Registrar transferencia",
+      cancelText: "Cancelar",
+      variant: "warning",
+    });
+
+    from(confirmation).pipe(
+      filter(confirmed => confirmed),
+      mergeMap(() => this.canDispatch(intent) ? this.auth.me(context) : EMPTY),
+      mergeMap(profile => {
+        if (intent.dispatched || !this.canDispatch(intent)) return EMPTY;
+        if (!profile?.roles?.some(role => role === "ADMIN" || role === "ALMACENERO")) {
+          this.errorMessage = "La sesión actual no tiene permiso para registrar transferencias.";
+          return EMPTY;
+        }
+        intent.draftAtDispatch = this.captureDraft();
+        intent.dispatched = true;
+        return this.inventoryService.transfer(intent.payload, context);
+      }),
+      takeUntil(this.destroy$),
+      finalize(() => {
+        if (this.transferIntent === intent) this.transferIntent = null;
+      }),
+    ).subscribe({
+      next: response => {
+        if (!this.ownsCurrentIntent(intent)) return;
+        if (!Number.isSafeInteger(response?.id) || response.id <= 0) {
+          this.markTransferUncertain(intent);
           return;
         }
+        const preserveDraft = intent.draftEditedAfterDispatch || this.captureDraft() !== intent.draftAtDispatch;
+        // Stop observing the submitted draft before the component's own success cleanup.
+        intent.draftAtDispatch = null;
+        if (!preserveDraft) this.resetAfterSuccess();
+        this.errorMessage = "";
+        this.successMessage = "Transferencia registrada correctamente. Referencia: " + response.id + "."
+          + (preserveDraft ? " Los cambios del formulario quedaron sin enviar." : "");
+      },
+      error: (error: unknown) => {
+        if (!this.ownsCurrentIntent(intent)) return;
+        if (!intent.dispatched || error instanceof BoundAuthSessionError) {
+          this.errorMessage = "No se pudo verificar la confirmación. Revisa los datos y confirma de nuevo.";
+        } else if (error instanceof HttpErrorResponse && [400, 401, 403, 404, 409, 422].includes(error.status)) {
+          this.errorMessage = this.toSubmitErrorMessage(error);
+        } else {
+          this.markTransferUncertain(intent);
+        }
+      },
+    });
+  }
 
-        this.saving = true;
+  private hasCurrentViewContext(): boolean {
+    const owner = this.viewContext?.get(BOUND_AUTH_CREDENTIALS)?.token;
+    if (!owner) return false;
+    try {
+      if (this.auth.getToken() === owner) return true;
+    } catch {
+      // An unreadable session also retires this view's credentials.
+    }
+    this.viewContext = null;
+    return false;
+  }
 
-        this.inventoryService.transfer(payload).pipe(takeUntil(this.destroy$)).subscribe({
-          next: () => {
-            this.saving = false;
-            this.resetAfterSuccess();
-            this.successMessage = "Transferencia registrada correctamente.";
-          },
-          error: (error: unknown) => {
-            this.saving = false;
-            this.errorMessage = this.toSubmitErrorMessage(error);
-          },
-        });
-      });
+  private ownsCurrentIntent(intent: TransferIntent): boolean {
+    return !this.destroyed && this.transferIntent === intent && this.hasCurrentViewContext();
+  }
+
+  private canDispatch(intent: TransferIntent): boolean {
+    if (!this.ownsCurrentIntent(intent)) return false;
+    if (intent.invalidated || !this.matchesCurrentPayload(intent)) {
+      this.errorMessage = STALE_TRANSFER;
+      return false;
+    }
+    return true;
+  }
+
+  private observeDraftChange(): void {
+    const intent = this.transferIntent;
+    if (!intent) return;
+
+    if (!intent.dispatched) {
+      if (!this.matchesCurrentPayload(intent)) intent.invalidated = true;
+    } else if (intent.draftAtDispatch !== null && !intent.draftEditedAfterDispatch) {
+      intent.draftEditedAfterDispatch = this.captureDraft() !== intent.draftAtDispatch;
+    }
+  }
+
+  private captureDraft(): string {
+    return JSON.stringify([this.form.getRawValue(), this.selectedProduct?.id ?? null, this.selectedProductQuery]);
+  }
+
+  private matchesCurrentPayload(intent: TransferIntent): boolean {
+    return this.form.valid && this.hasAvailableWarehouses(intent.payload)
+      && JSON.stringify(this.buildTransferPayload()) === intent.snapshot;
+  }
+
+  private hasAvailableWarehouses(payload: TransferRequest): boolean {
+    return this.warehouses.some(warehouse => warehouse.id === payload.sourceWarehouseId)
+      && this.warehouses.some(warehouse => warehouse.id === payload.targetWarehouseId);
+  }
+
+  private stockMovementKey(payload: TransferRequest, productId: number): string {
+    return [payload.sourceWarehouseId, payload.targetWarehouseId, productId].join(":");
+  }
+
+  private markTransferUncertain(intent: TransferIntent): void {
+    for (const { productId } of intent.payload.items) {
+      this.uncertainMovements.add(this.stockMovementKey(intent.payload, productId));
+    }
+    this.errorMessage = UNCERTAIN_TRANSFER;
   }
 
   onProductSelected(product: ProductLookupResponse): void {
     this.selectedProduct = product;
     this.selectedProductQuery = this.getProductLookupLabel(product);
     this.helperMessage = "";
+    this.observeDraftChange();
   }
 
   onProductCleared(): void {
     this.selectedProduct = null;
     this.helperMessage = "";
+    this.observeDraftChange();
   }
 
   onProductQueryChange(query: string): void {
     this.selectedProductQuery = query;
     this.helperMessage = "";
+    this.observeDraftChange();
   }
 
   onProductFocused(): void {}
@@ -629,6 +791,7 @@ export class TransfersPageComponent implements OnInit, OnDestroy {
     this.selectedProductQuery = "";
     this.helperMessage = "";
     this.productAutocomplete?.clear();
+    this.observeDraftChange();
   }
 
   removeItem(index: number): void {
@@ -663,6 +826,7 @@ export class TransfersPageComponent implements OnInit, OnDestroy {
 
     control.setValue(sanitized, { emitEvent: false });
     control.markAsDirty();
+    this.observeDraftChange();
   }
 
   normalizeQuantityOnBlur(index: number): void {
@@ -675,6 +839,7 @@ export class TransfersPageComponent implements OnInit, OnDestroy {
     if (!normalized) {
       control.setValue("", { emitEvent: false });
       control.markAsTouched();
+      this.observeDraftChange();
       return;
     }
 
@@ -682,11 +847,13 @@ export class TransfersPageComponent implements OnInit, OnDestroy {
     if (!Number.isFinite(numericValue) || numericValue <= 0) {
       control.setValue("", { emitEvent: false });
       control.markAsTouched();
+      this.observeDraftChange();
       return;
     }
 
     control.setValue(String(numericValue), { emitEvent: false });
     control.markAsTouched();
+    this.observeDraftChange();
   }
 
   isInvalid(controlName: string): boolean {
@@ -835,7 +1002,6 @@ export class TransfersPageComponent implements OnInit, OnDestroy {
     this.form.updateValueAndValidity({ emitEvent: false });
 
     this.clearSelectedProduct();
-    this.errorMessage = "";
     this.helperMessage = "";
     this.submitAttempted = false;
   }
