@@ -1,5 +1,7 @@
 import { CommonModule } from "@angular/common";
-import { Component } from "@angular/core";
+import { Component, DestroyRef, inject } from "@angular/core";
+import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
+import { finalize } from "rxjs";
 import { FormBuilder, ReactiveFormsModule, Validators } from "@angular/forms";
 import { Router } from "@angular/router";
 
@@ -249,6 +251,7 @@ import { AuthService } from "../../core/auth/auth.service";
     ]
 })
 export class LoginComponent {
+  private readonly destroyRef = inject(DestroyRef);
   loading = false;
   errorMessage = "";
 
@@ -264,6 +267,7 @@ export class LoginComponent {
   ) {}
 
   submit(): void {
+    if (this.loading) return;
     if (this.form.invalid) {
       this.form.markAllAsTouched();
       return;
@@ -272,15 +276,12 @@ export class LoginComponent {
     this.loading = true;
     this.errorMessage = "";
 
-    this.authService.login(this.form.getRawValue()).subscribe({
-      next: () => {
-        this.loading = false;
-        this.router.navigate(["/dashboard"]);
-      },
-      error: () => {
-        this.loading = false;
-        this.errorMessage = "Credenciales invalidas";
-      },
+    this.authService.login(this.form.getRawValue()).pipe(
+      takeUntilDestroyed(this.destroyRef),
+      finalize(() => { if (!this.destroyRef.destroyed) this.loading = false; }),
+    ).subscribe({
+      next: () => { void this.router.navigate(["/dashboard"]); },
+      error: () => { this.errorMessage = "Credenciales invalidas"; },
     });
   }
 }
