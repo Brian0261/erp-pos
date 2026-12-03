@@ -1,7 +1,9 @@
+import { provideHttpClient } from "@angular/common/http";
+import { HttpTestingController, provideHttpClientTesting, TestRequest } from "@angular/common/http/testing";
 import { TestBed } from "@angular/core/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mock, MockInstance, Mocked } from "vitest";
-import { NgZone, provideZoneChangeDetection } from "@angular/core";
+import { createEnvironmentInjector, EnvironmentInjector, NgZone, provideZoneChangeDetection } from "@angular/core";
 import { provideRouter } from "@angular/router";
 import { RouterTestingHarness } from "@angular/router/testing";
 import { Subject, of, throwError } from "rxjs";
@@ -15,6 +17,8 @@ import { noteDefinition } from "./note-pdf";
 import type { generateNote } from "./note-pdf";
 import { noteSale } from "./note-test-data";
 import { InternalNotePageComponent } from "./internal-note-page.component";
+import { PosSaleNoteComponent } from "./pos-sale-note.component";
+import type { ElectronicDocumentService } from "../../billing/data/electronic-document.service";
 
 type SalesDouble = Mocked<Pick<SalesService, "getById">>;
 type GeneratorDouble = Mock<typeof generateNote>;
@@ -371,5 +375,300 @@ describe("Internal note route invalidation", () => {
     result.resolve(pdf()); await drainMicrotasks(); await vi.advanceTimersByTimeAsync(2001);
     expect(page.session.note()).toBeNull(); expect(page.session.url()).toBeNull(); expect(page.ready).toBe(false);
     expect(popupClosed).toHaveBeenCalled(); expect(popup.location.replace).not.toHaveBeenCalled(); expect(activeUrls.size).toBe(0);
+  });
+});
+
+describe("Internal note HTTP cancellation", () => {
+  type Action = "download" | "open" | "print";
+  type Cause = "destroy" | "invalidate" | "session" | "same sale" | "different sale";
+  let token: string, http: HttpTestingController, child: EnvironmentInjector, session: NoteSession;
+  let generate: GeneratorDouble;
+  const sessionMessage = "La sesión cambió. Vuelve a abrir la venta con la sesión actual.";
+  const recoveryMessage = "No se pudo preparar la nota. Reintenta; la venta permanece registrada.";
+
+  function httpTest(name: string, run: () => Promise<void>): void {
+    it(name, () => withNoteClock(async () => {
+      token = "synthetic-note-a";
+      generate = vi.fn<typeof generateNote>().mockResolvedValue(new Blob(["%PDF-synthetic"]));
+      TestBed.configureTestingModule({ providers: [
+        provideZoneChangeDetection(), provideHttpClient(), provideHttpClientTesting(),
+        { provide: AuthService, useValue: { getToken: () => token } }, { provide: NOTE_GENERATOR, useValue: generate },
+      ] });
+      http = TestBed.inject(HttpTestingController);
+      child = createEnvironmentInjector([NoteSession], TestBed.inject(EnvironmentInjector));
+      session = child.get(NoteSession);
+      await run();
+    }, () => {
+      if (!child.destroyed) child.destroy();
+      http.verify();
+    }));
+  }
+
+  function read(id = 81, credential = token): TestRequest {
+    const req = http.expectOne(request => request.url.endsWith("/sales/" + id));
+    expect(req.request.method).toBe("GET");
+    expect(req.request.context.get(BOUND_AUTH_CREDENTIALS)?.token).toBe(credential);
+    return req;
+  }
+
+  function popup() {
+    const replace = vi.fn<Location["replace"]>();
+    const win = { closed: false, opener: {}, location: { replace }, close() { this.closed = true; } };
+    return { win, replace, asWindow: win as unknown as Window };
+  }
+
+  async function afterCancellation(result: Promise<void>, request: TestRequest): Promise<void> {
+    const cancelled = request.cancelled;
+    if (!cancelled) request.flush(null, { status: 404, statusText: "Not Found" });
+    const settled = vi.fn();
+    void result.then(settled);
+    await drainMicrotasks();
+    expect(cancelled, "transport must be cancelled before any response").toBe(true);
+    expect(settled).toHaveBeenCalledTimes(1);
+  }
+
+  function invalidate(cause: Cause): Promise<void> | undefined {
+    switch (cause) {
+      case "destroy": child.destroy(); return;
+      case "invalidate": session.invalidate(); return;
+      case "session": token = "synthetic-note-b"; window.dispatchEvent(new Event("focus")); return;
+      case "same sale": return session.load(81, false);
+      case "different sale": return session.load(82, false);
+    }
+  }
+
+  const causes: Cause[] = ["destroy", "invalidate", "session", "same sale", "different sale"];
+  for (const cause of causes) {
+    httpTest("cancels an obsolete load after " + cause, async () => {
+      const old = session.load(81);
+      const request = read();
+      const next = invalidate(cause);
+      await afterCancellation(old, request);
+      expect(session.note()).toBeNull();
+      expect(session.url()).toBeNull();
+      expect(generate).not.toHaveBeenCalled();
+      if (next) {
+        const id = cause === "same sale" ? 81 : 82;
+        expect(session.phase()).toBe("reading");
+        expect(session.error()).toBe("");
+        read(id).flush({ ...noteSale(), id });
+        await next;
+        expect(session.isReadyFor(id, false)).toBe(true);
+      } else {
+        expect(session.error()).toBe(cause === "session" ? sessionMessage : "");
+        if (cause !== "destroy") expect(session.phase()).toBe(cause === "session" ? "error" : "idle");
+      }
+    });
+  }
+
+  for (const [cause, action] of [
+    ["destroy", "print"], ["invalidate", "open"], ["session", "download"], ["different sale", "print"],
+  ] as const) {
+    httpTest("cancels " + action + " revalidation after " + cause, async () => {
+      const pendingPopup = popup();
+      vi.spyOn(window, "open").mockReturnValue(pendingPopup.asWindow);
+      const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockReturnValue(undefined);
+      const makeUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:obsolete-preview");
+      const revoke = vi.spyOn(URL, "revokeObjectURL").mockReturnValue(undefined);
+      const initial = session.load(81);
+      read().flush(noteSale());
+      await initial;
+      const output = session.output(action);
+      const request = read();
+      const next = invalidate(cause);
+      await afterCancellation(output, request);
+      expect(session.error()).toBe(cause === "session" ? sessionMessage : "");
+      expect(session.url()).toBeNull();
+      expect(revoke).toHaveBeenCalledWith("blob:obsolete-preview");
+      if (action !== "download") expect(pendingPopup.win.closed).toBe(true);
+      expect(pendingPopup.replace).not.toHaveBeenCalled();
+      expect(click).not.toHaveBeenCalled();
+      expect(makeUrl).toHaveBeenCalledTimes(1);
+      if (next) {
+        expect(session.phase()).toBe("reading");
+        read(82).flush({ ...noteSale(), id: 82 });
+        await next;
+        expect(session.isReadyFor(82, false)).toBe(true);
+      }
+    });
+  }
+
+  httpTest("cancels a print revalidation when a valid format change reloads the sale", async () => {
+    const initial = session.load(81, false);
+    read().flush(noteSale());
+    await initial;
+    const win = popup();
+    vi.spyOn(window, "open").mockReturnValue(win.asWindow);
+    const output = session.output("print");
+    const request = read();
+    const format = session.changeFormat("ticket80");
+    const current = read();
+    await afterCancellation(output, request);
+    expect(win.win.closed).toBe(true);
+    expect(current.cancelled).toBe(false);
+    current.flush(noteSale());
+    await format;
+    expect(generate).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 81 }), "ticket80");
+    expect(session.isReadyFor(81)).toBe(true);
+  });
+
+  httpTest("keeps the initial GET when a format is chosen before any sale arrives", async () => {
+    const load = session.load(81);
+    const request = read();
+    await session.changeFormat("ticket58");
+    expect(request.cancelled).toBe(false);
+    http.expectNone(req => req.url.endsWith("/sales/81"));
+    request.flush(noteSale());
+    await load;
+    expect(generate).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 81 }), "ticket58");
+    expect(session.isReadyFor(81)).toBe(true);
+  });
+
+  httpTest("keeps a missing credential fail-closed without a GET", async () => {
+    token = "";
+    await session.load(81);
+    expect(session.error()).toBe("Sesión vencida. Inicia sesión para consultar esta venta.");
+    await session.output("download");
+    http.expectNone(() => true);
+    expect(session.phase()).toBe("error");
+    expect(generate).not.toHaveBeenCalled();
+  });
+
+  for (const mode of ["load", "output"] as const) {
+    httpTest("preserves the real 15-second timeout and retry for " + mode, async () => {
+      if (mode === "output") {
+        const initial = session.load(81, false);
+        read().flush(noteSale());
+        await initial;
+      }
+      const pending = mode === "load" ? session.load(81) : session.output("download");
+      const request = read();
+      await vi.advanceTimersByTimeAsync(14999);
+      expect(request.cancelled).toBe(false);
+      expect(session.phase()).toBe("reading");
+      await vi.advanceTimersByTimeAsync(1);
+      await pending;
+      expect(request.cancelled).toBe(true);
+      expect(session.phase()).toBe("error");
+      expect(session.error()).toBe(recoveryMessage);
+      const retry = session.load(81, false);
+      read().flush(noteSale());
+      await retry;
+      expect(session.isReadyFor(81, false)).toBe(true);
+    });
+  }
+
+  httpTest("preserves a genuine load error and fails closed on the wrong revalidation ID", async () => {
+    const initial = session.load(81);
+    read().flush(null, { status: 403, statusText: "Forbidden" });
+    await initial;
+    expect(session.error()).toBe("No tienes permiso para consultar esta venta.");
+    const retry = session.load(81, false);
+    read().flush(noteSale());
+    await retry;
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockReturnValue(undefined);
+    const output = session.output("download");
+    read().flush({ ...noteSale(), id: 82 });
+    await output;
+    expect(session.phase()).toBe("error");
+    expect(session.note()).toBeNull();
+    expect(click).not.toHaveBeenCalled();
+    expect(generate).not.toHaveBeenCalled();
+  });
+
+  for (const action of ["download", "open", "print"] as const) {
+    httpTest("requires a GET before a successful " + action, async () => {
+      const win = popup();
+      vi.spyOn(window, "open").mockReturnValue(win.asWindow);
+      const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockReturnValue(undefined);
+      const makeUrl = vi.spyOn(URL, "createObjectURL").mockReturnValueOnce("blob:preview").mockReturnValueOnce("blob:viewer");
+      const revoke = vi.spyOn(URL, "revokeObjectURL").mockReturnValue(undefined);
+      const blob = new Blob(["%PDF-synthetic-viewer"]);
+      const fetchBlob = vi.spyOn(window, "fetch").mockResolvedValue(new Response(blob));
+      const initial = session.load(81);
+      read().flush(noteSale());
+      await initial;
+      const output = session.output(action);
+      await drainMicrotasks();
+      expect(click).not.toHaveBeenCalled();
+      expect(win.replace).not.toHaveBeenCalled();
+      read().flush(noteSale());
+      await output;
+      if (action === "download") {
+        expect(click).toHaveBeenCalledTimes(1);
+        expect(makeUrl).toHaveBeenCalledTimes(1);
+      } else {
+        expect(win.replace).toHaveBeenCalledExactlyOnceWith("blob:viewer");
+        expect(session.url()).toBe("blob:preview");
+        if (action === "open") expect(fetchBlob).toHaveBeenCalledExactlyOnceWith("blob:preview");
+        else expect(generate).toHaveBeenLastCalledWith(expect.objectContaining({ id: 81 }), "a4", true);
+      }
+      expect(session.isReadyFor(81)).toBe(true);
+      child.destroy();
+      expect(revoke).toHaveBeenCalledWith("blob:preview");
+      if (action !== "download") {
+        expect(win.win.closed).toBe(true);
+        expect(revoke).toHaveBeenCalledWith("blob:viewer");
+      }
+    });
+  }
+
+  httpTest("keeps the other instance's request and popup alive when an old output is cancelled", async () => {
+    const other = createEnvironmentInjector([NoteSession], TestBed.inject(EnvironmentInjector));
+    try {
+      const b = other.get(NoteSession);
+      const secondId = 82;
+      const initialA = session.load(81, false);
+      read().flush(noteSale());
+      await initialA;
+      const initialB = b.load(secondId, false);
+      read(secondId).flush({ ...noteSale(), id: secondId });
+      await initialB;
+      const aWindow = popup(), bWindow = popup();
+      vi.spyOn(window, "open").mockReturnValueOnce(aWindow.asWindow).mockReturnValueOnce(bWindow.asWindow);
+      const aOut = session.output("print"), aRead = read();
+      const bOut = b.output("print"), bRead = read(secondId);
+      child.destroy();
+      await afterCancellation(aOut, aRead);
+      expect(aWindow.win.closed).toBe(true);
+      expect(bRead.cancelled).toBe(false);
+      expect(bWindow.win.closed).toBe(false);
+      bRead.flush({ ...noteSale(), id: secondId });
+      await bOut;
+      expect(bWindow.replace).toHaveBeenCalledTimes(1);
+      expect(b.isReadyFor(secondId)).toBe(true);
+    } finally {
+      other.destroy();
+    }
+  });
+
+  httpTest("keeps the mounted POS print alive when its presentation is hidden", async () => {
+    const view = new PosSaleNoteComponent(session, TestBed.inject(AuthService), {} as ElectronicDocumentService);
+    try {
+      view.delivery = { operationId: "synthetic-operation", saleId: 81, totalAmount: 1, credential: token, receiptType: "TICKET" };
+      read().flush(noteSale());
+      await drainMicrotasks();
+      expect(view.ready).toBe(true);
+      expect(generate).not.toHaveBeenCalled();
+      const win = popup();
+      vi.spyOn(window, "open").mockReturnValue(win.asWindow);
+      const revoke = vi.spyOn(URL, "revokeObjectURL").mockReturnValue(undefined);
+      view.output("print");
+      const request = read();
+      view.close();
+      expect(view.visible).toBe(false);
+      expect(request.cancelled).toBe(false);
+      request.flush(noteSale());
+      await drainMicrotasks();
+      expect(win.replace).toHaveBeenCalledTimes(1);
+      expect(win.win.closed).toBe(false);
+      expect(revoke).not.toHaveBeenCalled();
+      expect(view.visible).toBe(false);
+      child.destroy();
+      expect(win.win.closed).toBe(true);
+      expect(revoke).toHaveBeenCalledWith(win.replace.mock.calls[0][0]);
+    } finally {
+      view.ngOnDestroy();
+    }
   });
 });
