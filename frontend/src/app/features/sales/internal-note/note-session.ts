@@ -1,5 +1,5 @@
 import { Injectable, InjectionToken, NgZone, OnDestroy, inject, signal } from "@angular/core";
-import { firstValueFrom, timeout } from "rxjs";
+import { firstValueFrom, Subject, takeUntil, timeout } from "rxjs";
 import { AuthService } from "../../../core/auth/auth.service";
 import { createBoundAuthContext } from "../../../core/auth/bound-auth-context";
 import { SalesService } from "../data/sales.service";
@@ -17,6 +17,7 @@ export class NoteSession implements OnDestroy {
   format: NoteFormat = "a4";
   private credential = this.auth.getToken();
   private version = 0; private destroyed = false;
+  private readonly readInvalidated = new Subject<void>();
   private requestedSaleId: number | null = null;
   private documentSaleId: number | null = null;
   private readonly generate = inject(NOTE_GENERATOR);
@@ -32,15 +33,21 @@ export class NoteSession implements OnDestroy {
     if (this.destroyed) return;
     if (this.credential !== this.auth.getToken()) {
       this.zone.run(() => {
-        this.version++; this.clear(); this.credential = this.auth.getToken();
+        this.advanceVersion(); this.clear(); this.credential = this.auth.getToken();
         this.error.set("La sesión cambió. Vuelve a abrir la venta con la sesión actual."); this.phase.set("error");
       });
     }
     for (const [win, url] of this.windows) if (win.closed) { if (url) URL.revokeObjectURL(url); this.windows.delete(win); }
   }
+  private advanceVersion(): number {
+    const version = ++this.version;
+    // Mark the previous operation stale before completing its pending read.
+    this.readInvalidated.next();
+    return version;
+  }
   private valid(version: number, token: string): boolean { return !this.destroyed && version === this.version && token === this.auth.getToken(); }
   invalidate(): void {
-    this.version++; this.requestedSaleId = null; this.clear();
+    this.advanceVersion(); this.requestedSaleId = null; this.clear();
     this.error.set(""); this.message.set(""); this.phase.set("idle");
   }
   isReadyFor(id: number, requirePdf = true): boolean {
@@ -62,7 +69,7 @@ export class NoteSession implements OnDestroy {
     this.phase.set("reading");
     if (!token) { this.failed({ status: 401 }); return; }
     try {
-      const sale = await firstValueFrom(this.sales.getById(id, createBoundAuthContext(token)).pipe(timeout(15000)));
+      const sale = await firstValueFrom(this.sales.getById(id, createBoundAuthContext(token)).pipe(timeout(15000), takeUntil(this.readInvalidated)));
       if (!this.valid(version, token)) return;
       if (sale.id !== id) throw new Error("La respuesta no corresponde a la venta solicitada.");
       const note = toInternalNote(sale); this.note.set(note);
@@ -84,11 +91,11 @@ export class NoteSession implements OnDestroy {
     const win = action === "download" ? null : window.open("", "_blank");
     if (action !== "download" && !win) { this.message.set("Ventana bloqueada. Permite ventanas de este sitio o descarga el PDF."); return; }
     if (win) { win.opener = null; this.windows.set(win, null); }
-    const version = ++this.version, token = this.auth.getToken();
+    const version = this.advanceVersion(), token = this.auth.getToken();
     if (!token) { this.failed({ status: 401 }); return; }
     this.phase.set("reading"); this.error.set(""); this.message.set("");
     try {
-      const sale = await firstValueFrom(this.sales.getById(previous.id, createBoundAuthContext(token)).pipe(timeout(15000)));
+      const sale = await firstValueFrom(this.sales.getById(previous.id, createBoundAuthContext(token)).pipe(timeout(15000), takeUntil(this.readInvalidated)));
       if (!this.valid(version, token)) { win?.close(); return; }
       if (sale.id !== previous.id) throw new Error("La respuesta no corresponde a la venta solicitada.");
       const fresh = toInternalNote(sale);
@@ -115,12 +122,12 @@ export class NoteSession implements OnDestroy {
         this.message.set(action === "print" ? "Impresión solicitada al visor. Si cancelaste el diálogo o no salió papel, vuelve a intentar o descarga. El navegador no confirma el estado de la impresora; usa Imprimir en el visor si el diálogo no aparece." : "PDF abierto. Si el visor no está disponible, utiliza Descargar PDF.");
       }
       this.phase.set("ready");
-    } catch (e) { win?.close(); if (this.valid(version,token)) this.failed(e); }
+    } catch (e) { if (win && !win.closed) win.close(); if (this.valid(version,token)) this.failed(e); }
   }
   private failed(error: unknown): void {
     const status = (error as { status?: number })?.status;
     const text = status === 401 ? "Sesión vencida. Inicia sesión para consultar esta venta." : status === 403 || status === 422 ? "No tienes permiso para consultar esta venta." : status === 404 ? "La venta no existe o ya no está disponible." : status === 0 ? "Error de red. Comprueba la conexión y vuelve a intentar." : "No se pudo preparar la nota. Reintenta; la venta permanece registrada.";
     this.clear(); this.error.set(text); this.phase.set("error");
   }
-  ngOnDestroy(): void { this.destroyed = true; this.version++; clearInterval(this.watch); window.removeEventListener("storage",this.storageListener); window.removeEventListener("focus",this.storageListener); this.clear(); }
+  ngOnDestroy(): void { this.destroyed = true; this.advanceVersion(); clearInterval(this.watch); window.removeEventListener("storage",this.storageListener); window.removeEventListener("focus",this.storageListener); this.clear(); }
 }

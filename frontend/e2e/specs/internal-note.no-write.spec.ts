@@ -237,13 +237,15 @@ test("loading, network failure and a successful retry reveal no stale document",
   await navigateWithinNote(page,'0');await expect(page.getByRole('alert')).toContainText('Identificador de venta no válido');await noDocument(page);
   expect(await page.evaluate(()=>(window as unknown as {noteRouteProbe:string}).noteRouteProbe)).toBe('same-document');
   const lateStarted=latch(),releaseLate=latch();
-  await page.route('**/api/v1/sales/81',async route=>{lateStarted.release();await releaseLate.promise;await route.fulfill({json:noteSale()});});
+  await page.route('**/api/v1/sales/81',async route=>{lateStarted.release();await releaseLate.promise;await route.abort('aborted');});
   try {
+    const pending=page.waitForRequest(r=>r.method()==='GET'&&r.url().endsWith('/api/v1/sales/81'));
     await navigateWithinNote(page,'81');await lateStarted.promise;
     await expect(page.getByText('Cargando venta autorizada…',{exact:true})).toBeVisible();
+    const request=await pending;
+    const cancelled=page.waitForEvent('requestfailed',{predicate:failed=>failed===request,timeout:5_000});
     await navigateWithinNote(page,'invalid');await noDocument(page);
-    const response=page.waitForResponse(r=>r.url().endsWith('/api/v1/sales/81'));
-    releaseLate.release();await (await response).finished();
+    expect((await cancelled).failure()?.errorText).toBe('net::ERR_ABORTED');
     await expect(page.getByRole('alert')).toContainText('Identificador de venta no válido');await noDocument(page);
   } finally {releaseLate.release();}
   expect(methods.every(m=>m.startsWith('GET '))).toBe(true);
@@ -260,16 +262,19 @@ test("generation resource failure, blocked popup and regeneration after browser 
   expect(methods.every(m=>m.startsWith('GET '))).toBe(true);
 });
 
-test("late HTTP result is discarded after a same-tab user change",ciCase('session'),async({page})=>{
-  const {methods}=await setup(page); const sale=noteSale();
+test("pending HTTP read is cancelled after a same-tab user change",ciCase('session'),async({page})=>{
+  const {methods}=await setup(page);
   const started=latch(),release=latch();
-  await page.route('**/api/v1/sales/81',async route=>{started.release();await release.promise;await route.fulfill({json:sale});});
+  await page.route('**/api/v1/sales/81',async route=>{started.release();await release.promise;await route.abort('aborted');});
   try {
+    const pending=page.waitForRequest(r=>r.method()==='GET'&&r.url().endsWith('/api/v1/sales/81'));
     await page.goto('/ventas/81/nota');await started.promise;await expect(page.getByText('Cargando venta autorizada…',{exact:true})).toBeVisible();
+    const request=await pending;
+    const cancelled=page.waitForEvent('requestfailed',{predicate:failed=>failed===request,timeout:5_000});
     await page.evaluate(()=>localStorage.setItem('erp_pos_token','synthetic-other-user'));
     await expect(page.getByText(/La sesión cambió/)).toBeVisible();
-    const response=page.waitForResponse(r=>r.url().endsWith('/api/v1/sales/81'));
-    release.release();await (await response).finished();await noDocument(page);
+    expect((await cancelled).failure()?.errorText).toBe('net::ERR_ABORTED');
+    await noDocument(page);
   } finally {release.release();}
   expect(methods.every(m=>m.startsWith('GET '))).toBe(true);
 });
