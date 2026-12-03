@@ -67,3 +67,113 @@ describe('AuthService credential-bound verification', () => {
     expect(request.request.method).toBe('GET'); request.flush(user);
   });
 });
+
+
+describe('AuthService login ownership', () => {
+  const storageKey = 'erp_pos_token';
+  const loginForm = { usernameOrEmail: 'synthetic-user', password: 'synthetic-input' };
+  const firstToken = 'synthetic-first-token';
+  const secondToken = 'synthetic-second-token';
+  let previous: string | null;
+  let auth: AuthService;
+  let http: HttpTestingController;
+
+  beforeEach(() => {
+    previous = localStorage.getItem(storageKey);
+    localStorage.removeItem(storageKey);
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(withInterceptors([jwtInterceptor])), provideHttpClientTesting()],
+    });
+    auth = TestBed.inject(AuthService);
+    http = TestBed.inject(HttpTestingController);
+  });
+
+  afterEach(() => {
+    try {
+      http.verify();
+    } finally {
+      TestBed.resetTestingModule();
+      vi.restoreAllMocks();
+      if (previous === null) localStorage.removeItem(storageKey);
+      else localStorage.setItem(storageKey, previous);
+    }
+  });
+
+  function loginRequest() {
+    return http.expectOne(request => request.method === 'POST' && request.url.endsWith('/auth/login'));
+  }
+
+  it('cancels the previous subscribed login and persists only its replacement', () => {
+    const next = vi.fn();
+    const complete = vi.fn();
+    auth.login(loginForm).subscribe({ next, complete });
+    const first = loginRequest();
+
+    auth.login(loginForm).subscribe();
+    const second = loginRequest();
+    expect(first.cancelled).toBe(true);
+    expect(next).not.toHaveBeenCalled();
+    expect(complete).toHaveBeenCalledTimes(1);
+    expect(second.request.body).toEqual(loginForm);
+    second.flush({ accessToken: secondToken });
+
+    expect(auth.getToken()).toBe(secondToken);
+  });
+
+  it('does not dispatch a replacement invalidated synchronously during previous cancellation', () => {
+    auth.login(loginForm).subscribe({ complete: () => auth.logout() });
+    const first = loginRequest();
+    const complete = vi.fn();
+
+    const second = auth.login(loginForm).subscribe({ complete });
+    const requests = http.match(request => request.url.endsWith('/auth/login'));
+    try {
+      expect(first.cancelled).toBe(true);
+      expect(complete).toHaveBeenCalledTimes(1);
+      expect(requests).toHaveLength(0);
+    } finally {
+      second.unsubscribe();
+    }
+    expect(auth.getToken()).toBeNull();
+  });
+
+  for (const result of ['success', 'denial'] as const) {
+    it('suppresses stale ' + result + ' before any storage notification arrives', () => {
+      const next = vi.fn();
+      const error = vi.fn();
+      const complete = vi.fn();
+      auth.login(loginForm).subscribe({ next, error, complete });
+      const request = loginRequest();
+
+      localStorage.setItem(storageKey, secondToken);
+      if (result === 'success') request.flush({ accessToken: firstToken });
+      else request.flush(null, { status: 401, statusText: 'Synthetic denial' });
+
+      expect(next).not.toHaveBeenCalled();
+      expect(error).not.toHaveBeenCalled();
+      expect(complete).toHaveBeenCalledTimes(1);
+      expect(auth.getToken()).toBe(secondToken);
+    });
+  }
+
+  it('removes the storage listener on unsubscribe and allows a fresh login against the already observed session', () => {
+    const registration = vi.spyOn(window, 'addEventListener');
+    const removal = vi.spyOn(window, 'removeEventListener');
+    const attempt = auth.login(loginForm).subscribe();
+    const request = loginRequest();
+    const listener = registration.mock.calls.filter(([type]) => type === 'storage').at(-1)?.[1];
+    attempt.unsubscribe();
+    expect(listener).toBeTruthy();
+    expect(request.cancelled).toBe(true);
+    expect(removal.mock.calls.some(([type, callback]) => type === 'storage' && callback === listener)).toBe(true);
+
+    localStorage.setItem(storageKey, firstToken);
+    auth.login(loginForm).subscribe();
+    const fresh = loginRequest();
+    window.dispatchEvent(new StorageEvent('storage', { key: storageKey, newValue: firstToken, storageArea: localStorage }));
+    expect(fresh.cancelled).toBe(false);
+    fresh.flush({ accessToken: secondToken });
+
+    expect(auth.getToken()).toBe(secondToken);
+  });
+});
