@@ -1,5 +1,5 @@
 import { CommonModule } from "@angular/common";
-import { Component, HostListener, OnDestroy, OnInit } from "@angular/core";
+import { Component, DoCheck, HostListener, OnDestroy, OnInit } from "@angular/core";
 import {
   NavigationEnd,
   Router,
@@ -10,6 +10,7 @@ import {
 import { filter, Subscription } from "rxjs";
 
 import { AuthService } from "../../core/auth/auth.service";
+import { BoundAuthSessionError, createBoundAuthContext } from "../../core/auth/bound-auth-context";
 import { UserProfile } from "../../core/auth/auth.models";
 import { PosStateService } from "../../features/sales/data/pos-state.service";
 import { ConfirmDialogComponent } from "../dialogs/confirm-dialog.component";
@@ -1346,7 +1347,7 @@ const ROLES_ECOMMERCE_ADMIN: AppRole[] = ["ADMIN", "SUPERVISOR"];
     `,
     ]
 })
-export class LayoutComponent implements OnInit, OnDestroy {
+export class LayoutComponent implements OnInit, OnDestroy, DoCheck {
   currentUser: UserProfile | null = null;
   primaryRole = "N/A";
   isSidebarCompact = false;
@@ -1378,6 +1379,9 @@ export class LayoutComponent implements OnInit, OnDestroy {
   ]);
 
   private readonly subscriptions = new Subscription();
+  private profileRead = new Subscription();
+  private profileOwner: string | null | undefined;
+  private destroyed = false;
   private groupExpandedState: Record<string, boolean> = {};
   private pinnedRailNodeId: string | null = null;
   private railCloseTimeoutId: ReturnType<typeof setTimeout> | null = null;
@@ -1739,21 +1743,71 @@ export class LayoutComponent implements OnInit, OnDestroy {
           (event): event is NavigationEnd => event instanceof NavigationEnd,
         ),
       )
-      .subscribe(() => this.ensureActiveGroupExpanded());
+      .subscribe(() => {
+        this.refreshProfileContext();
+        this.ensureActiveGroupExpanded();
+      });
     this.subscriptions.add(navigationSub);
 
-    const userSub = this.authService.me().subscribe({
-      next: (user) => {
+    this.refreshProfileContext();
+  }
+
+  ngDoCheck(): void {
+    // Same-document credential changes do not emit a storage event here.
+    this.refreshProfileContext();
+  }
+
+  @HostListener("window:focus")
+  @HostListener("window:storage")
+  refreshProfileContext(): void {
+    if (this.destroyed) return;
+    let owner: string | null;
+    try {
+      owner = this.authService.getToken();
+    } catch {
+      owner = null;
+    }
+    if (owner === this.profileOwner) return;
+    this.profileOwner = owner;
+    this.profileRead.unsubscribe();
+    this.profileRead = new Subscription();
+    this.currentUser = null;
+    this.primaryRole = "N/A";
+    this.closeUserMenu();
+    this.refreshSidebarNodesForView();
+    this.closeRailFlyout();
+    if (!owner) return;
+    let context;
+    try {
+      context = createBoundAuthContext(owner);
+    } catch (error) {
+      if (error instanceof BoundAuthSessionError) return;
+      throw error;
+    }
+    const read = this.profileRead;
+    const isCurrent = () => {
+      try {
+        return !this.destroyed && this.profileRead === read && this.authService.getToken() === owner;
+      } catch {
+        return false;
+      }
+    };
+    read.add(this.authService.me(context).subscribe({
+      next: user => {
+        if (!isCurrent()) return;
         this.currentUser = user;
         this.primaryRole = user.roles?.[0] || "N/A";
         this.refreshSidebarNodesForView();
       },
-      error: () => this.logout(),
-    });
-    this.subscriptions.add(userSub);
+      error: error => {
+        if (isCurrent() && !(error instanceof BoundAuthSessionError)) this.logout();
+      },
+    }));
   }
 
   ngOnDestroy(): void {
+    this.destroyed = true;
+    this.profileRead.unsubscribe();
     this.subscriptions.unsubscribe();
     this.clearRailCloseTimeout();
   }
