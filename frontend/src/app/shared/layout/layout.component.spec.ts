@@ -1,0 +1,309 @@
+import { provideHttpClient, withInterceptors } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { Component, NgZone, provideZoneChangeDetection } from '@angular/core';
+import { TestBed } from '@angular/core/testing';
+import { NavigationEnd, provideRouter, Router } from '@angular/router';
+import { RouterTestingHarness } from '@angular/router/testing';
+import { filter, firstValueFrom } from 'rxjs';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import { routes } from '../../app.routes';
+import { AuthService } from '../../core/auth/auth.service';
+import { BOUND_AUTH_CREDENTIALS } from '../../core/auth/bound-auth-context';
+import { jwtInterceptor } from '../../core/interceptors/jwt.interceptor';
+import { PosStateService } from '../../features/sales/data/pos-state.service';
+import { LayoutComponent } from './layout.component';
+
+@Component({ template: '<p>Hijo sintético</p>' })
+class Child {}
+
+const shell = routes.find(route => route.component === LayoutComponent)!;
+const login = routes.find(route => route.path === 'login')!;
+const lowStock = shell.children!.find(route => route.path === 'reportes/stock-bajo')!;
+const storageKey = 'erp_pos_token';
+const preferenceKeys = ['erp_pos_sidebar_mode', 'erp_pos_sidebar_groups', 'erp_pos_theme'];
+const a = 'synthetic-layout-a';
+const b = 'synthetic-layout-b';
+const profile = (username: string, role: string) => ({
+  id: username, username, email: username + '@example.invalid', roles: [role],
+});
+const me = (request: { url: string }) => request.url.endsWith('/auth/me');
+
+describe('Layout profile session ownership', () => {
+  let savedStorage: Map<string, string | null>;
+  let savedTheme: string | null;
+  let router: Router;
+  let harness: RouterTestingHarness;
+  let http: HttpTestingController;
+  let auth: AuthService;
+  let zone: NgZone;
+  const cleanup = vi.fn<() => void>();
+  let onProfileRequest: (() => void) | undefined;
+
+  beforeEach(() => {
+    savedStorage = new Map([storageKey, ...preferenceKeys].map(key => [key, localStorage.getItem(key)]));
+    savedTheme = document.body.getAttribute('data-theme');
+    localStorage.setItem(storageKey, a);
+    localStorage.setItem('erp_pos_sidebar_mode', 'expanded');
+    localStorage.removeItem('erp_pos_sidebar_groups');
+    localStorage.setItem('erp_pos_theme', 'dark');
+    onProfileRequest = undefined;
+
+    TestBed.configureTestingModule({ providers: [
+      provideZoneChangeDetection(),
+      provideRouter([login, { ...shell, children: [
+        { path: 'dashboard', component: Child }, { path: 'child', component: Child }, lowStock,
+      ] }]),
+      provideHttpClient(withInterceptors([
+        jwtInterceptor,
+        (request, next) => {
+          if (me(request)) onProfileRequest?.();
+          return next(request);
+        },
+      ])),
+      provideHttpClientTesting(),
+    ] });
+    router = TestBed.inject(Router);
+    http = TestBed.inject(HttpTestingController);
+    auth = TestBed.inject(AuthService);
+    zone = TestBed.inject(NgZone);
+    cleanup.mockClear();
+    vi.spyOn(TestBed.inject(PosStateService), 'clearAll').mockImplementation(cleanup);
+  });
+
+  afterEach(() => {
+    try {
+      http.verify();
+    } finally {
+      TestBed.resetTestingModule();
+      vi.restoreAllMocks();
+      for (const [key, value] of savedStorage) {
+        if (value === null) localStorage.removeItem(key);
+        else localStorage.setItem(key, value);
+      }
+      if (savedTheme === null) document.body.removeAttribute('data-theme');
+      else document.body.setAttribute('data-theme', savedTheme);
+    }
+  });
+
+  async function enter(path = '/dashboard') {
+    harness = await RouterTestingHarness.create(path);
+    harness.detectChanges();
+  }
+
+  function layout(): LayoutComponent {
+    return harness.routeDebugElement!.componentInstance;
+  }
+
+  function request(owner: string) {
+    const found = http.expectOne(me);
+    expect(found.request.method).toBe('GET');
+    expect(found.request.headers.get('Authorization')).toBe('Bearer ' + owner);
+    return found;
+  }
+
+  function visible() {
+    return harness.routeNativeElement?.querySelector('.topbar-user-name')?.textContent?.trim();
+  }
+
+  function link(path: string) {
+    return harness.routeNativeElement?.querySelector('a[href="' + path + '"]');
+  }
+
+  function storageChange(previous: string, next: string) {
+    localStorage.setItem(storageKey, next);
+    window.dispatchEvent(new StorageEvent('storage', {
+      key: storageKey, oldValue: previous, newValue: next, storageArea: localStorage,
+    }));
+    harness.detectChanges();
+  }
+
+  it('retires rendered identity and links while B loads in the same shell, preserving preferences', async () => {
+    await enter();
+    const initial = request(a);
+    expect(initial.request.context.get(BOUND_AUTH_CREDENTIALS)?.token).toBe(a);
+    initial.flush(profile(a, 'ADMIN'));
+    harness.detectChanges();
+    const same = layout();
+    expect(visible()).toBe(a);
+    expect(same.primaryRole).toBe('ADMIN');
+    expect(same.isDarkTheme).toBe(true);
+    expect(link('/pos')).not.toBeNull();
+    same.toggleUserMenu();
+    harness.detectChanges();
+    expect(harness.routeNativeElement?.querySelector('.topbar-user-panel')?.textContent).toContain(a + '@example.invalid');
+
+    storageChange(a, b);
+    expect(visible()).toBe('Usuario');
+    expect(same.primaryRole).toBe('N/A');
+    expect(same.isUserMenuOpen).toBe(false);
+    expect(same.sidebarNodesForView).toEqual([]);
+    expect(link('/pos')).toBeNull();
+    const current = request(b);
+    expect(current.request.context.get(BOUND_AUTH_CREDENTIALS)?.token).toBe(b);
+    await harness.navigateByUrl('/child');
+    window.dispatchEvent(new Event('focus'));
+    harness.detectChanges();
+    expect(layout()).toBe(same);
+    http.expectNone(me);
+    current.flush(profile(b, 'ALMACENERO'));
+    harness.detectChanges();
+    expect(visible()).toBe(b);
+    expect(same.primaryRole).toBe('ALMACENERO');
+    expect(same.isDarkTheme).toBe(true);
+    expect(link('/pos')).toBeNull();
+    expect(link('/reportes')).not.toBeNull();
+    expect(cleanup).not.toHaveBeenCalled();
+    expect(router.url).toBe('/child');
+  });
+
+  for (const status of [200, 401, 500]) {
+    it('discards a stale ' + status + ' arriving before the document observes the replacement', async () => {
+      await enter();
+      const old = request(a);
+      // Deliver a legal transport result before focus, storage or the next view check.
+      zone.runOutsideAngular(() => {
+        localStorage.setItem(storageKey, b);
+        expect(old.cancelled).toBe(false);
+        if (status === 200) old.flush(profile(a, 'ADMIN'));
+        else old.flush(null, { status, statusText: 'Synthetic stale profile' });
+        expect(layout().currentUser).toBeNull();
+        expect(layout().primaryRole).toBe('N/A');
+        expect(cleanup).not.toHaveBeenCalled();
+        expect(auth.getToken()).toBe(b);
+        expect(router.url).toBe('/dashboard');
+      });
+      harness.detectChanges();
+      request(b).flush(profile(b, 'ALMACENERO'));
+      harness.detectChanges();
+      expect(visible()).toBe(b);
+      expect(cleanup).not.toHaveBeenCalled();
+      expect(router.url).toBe('/dashboard');
+    });
+  }
+
+  it('cancels replaced GETs, keeps only the latest owner and tears down the pending GET on destroy', async () => {
+    await enter();
+    const first = request(a);
+    localStorage.setItem(storageKey, b);
+    window.dispatchEvent(new Event('focus'));
+    harness.detectChanges();
+    expect(first.cancelled).toBe(true);
+    const second = request(b);
+    expect(second.cancelled).toBe(false);
+    storageChange(b, a);
+    expect(second.cancelled).toBe(true);
+    const latest = request(a);
+    expect(latest.cancelled).toBe(false);
+    harness.fixture.destroy();
+    expect(latest.cancelled).toBe(true);
+    localStorage.setItem(storageKey, b);
+    window.dispatchEvent(new StorageEvent('storage', {
+      key: storageKey, oldValue: a, newValue: b, storageArea: localStorage,
+    }));
+    window.dispatchEvent(new Event('focus'));
+    http.expectNone(me);
+    expect(cleanup).not.toHaveBeenCalled();
+  });
+
+  it('keeps legitimate logout on a current 401 after the first GET was replaced', async () => {
+    await enter();
+    const old = request(a);
+    storageChange(a, b);
+    expect(old.cancelled).toBe(true);
+    const current = request(b);
+    const routed = firstValueFrom(router.events.pipe(filter(
+      event => event instanceof NavigationEnd && event.urlAfterRedirects === '/login',
+    )));
+    current.flush(null, { status: 401, statusText: 'Synthetic current denial' });
+    expect(auth.getToken()).toBeNull();
+    expect(cleanup).toHaveBeenCalledTimes(1);
+    await routed;
+    expect(router.url).toBe('/login');
+  });
+
+  it('logs out with a pending profile and loads a fresh Layout after a legitimate S6A login', async () => {
+    await enter();
+    const retired = layout();
+    const pending = request(a);
+    const routed = firstValueFrom(router.events.pipe(filter(
+      event => event instanceof NavigationEnd && event.urlAfterRedirects === '/login',
+    )));
+    retired.logoutFromMenu();
+    await routed;
+    expect(pending.cancelled).toBe(true);
+    expect(auth.getToken()).toBeNull();
+    expect(cleanup).toHaveBeenCalledTimes(1);
+
+    const signedIn = firstValueFrom(auth.login({ usernameOrEmail: b, password: 'synthetic-password' }));
+    const post = http.expectOne(r => r.method === 'POST' && r.url.endsWith('/auth/login'));
+    post.flush({ accessToken: b });
+    await signedIn;
+    await harness.navigateByUrl('/dashboard');
+    expect(layout()).not.toBe(retired);
+    request(b).flush(profile(b, 'ALMACENERO'));
+    harness.detectChanges();
+    expect(visible()).toBe(b);
+    expect(auth.getToken()).toBe(b);
+    expect(cleanup).toHaveBeenCalledTimes(1);
+  });
+
+  it('honors a local credential removal and detects a later login while Layout stays mounted', async () => {
+    await enter();
+    const pending = request(a);
+    auth.logout();
+    harness.detectChanges();
+    expect(pending.cancelled).toBe(true);
+    expect(layout().sidebarNodesForView).toEqual([]);
+    expect(visible()).toBe('Usuario');
+    http.expectNone(me);
+    const signedIn = firstValueFrom(auth.login({ usernameOrEmail: b, password: 'synthetic-password' }));
+    http.expectOne(r => r.method === 'POST' && r.url.endsWith('/auth/login')).flush({ accessToken: b });
+    await signedIn;
+    harness.detectChanges();
+    request(b).flush(profile(b, 'ALMACENERO'));
+    harness.detectChanges();
+    expect(visible()).toBe(b);
+    expect(router.url).toBe('/dashboard');
+    expect(cleanup).not.toHaveBeenCalled();
+  });
+
+  it('keeps Role Guard and the report bound to their owners during navigation and replacement', async () => {
+    await enter();
+    const old = request(a);
+    const same = layout();
+    const navigateToReport = async (owner: string) => {
+      const reached = new Promise<void>(resolve => { onProfileRequest = resolve; });
+      const navigation = router.navigateByUrl('/reportes/stock-bajo');
+      expect(await Promise.race([reached.then(() => true), navigation.then(() => false)])).toBe(true);
+      onProfileRequest = undefined;
+      const guard = request(owner);
+      expect(guard.request.context.get(BOUND_AUTH_CREDENTIALS)?.token).toBe(owner);
+      return { guard, navigation };
+    };
+    const stale = await navigateToReport(a);
+    storageChange(a, b);
+    expect(old.cancelled).toBe(true);
+    const ownProfile = request(b);
+    stale.guard.flush(profile(a, 'ADMIN'));
+    expect(await stale.navigation).toBe(false);
+    expect(router.url).toBe('/dashboard');
+    expect(ownProfile.cancelled).toBe(false);
+
+    const valid = await navigateToReport(b);
+    valid.guard.flush(profile(b, 'ALMACENERO'));
+    expect(await valid.navigation).toBe(true);
+    harness.detectChanges();
+    request(b).flush(profile(b, 'ALMACENERO'));
+    const report = http.expectOne(r => r.url.endsWith('/reports/low-stock'));
+    expect(report.request.headers.get('Authorization')).toBe('Bearer ' + b);
+    report.flush([]);
+    ownProfile.flush(profile(b, 'ALMACENERO'));
+    harness.detectChanges();
+    expect(layout()).toBe(same);
+    expect(visible()).toBe(b);
+    expect(harness.routeNativeElement?.querySelector('app-low-stock-report-page')).not.toBeNull();
+    http.expectNone(me);
+    expect(cleanup).not.toHaveBeenCalled();
+  });
+});
