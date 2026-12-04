@@ -1,4 +1,4 @@
-import { HttpClient, HttpParams } from "@angular/common/http";
+import { HttpClient, HttpContext, HttpParams } from "@angular/common/http";
 import { Injectable } from "@angular/core";
 import { Observable } from "rxjs";
 
@@ -11,7 +11,7 @@ export class OutboxService {
 
   constructor(private readonly http: HttpClient) {}
 
-  list(filters?: OutboxFilters): Observable<OutboxEventResponse[]> {
+  list(filters?: OutboxFilters, context?: HttpContext): Observable<OutboxEventResponse[]> {
     let params = new HttpParams();
 
     if (filters?.status) {
@@ -22,24 +22,26 @@ export class OutboxService {
       params = params.set("eventType", filters.eventType);
     }
 
-    return this.http.get<OutboxEventResponse[]>(this.endpoint, { params });
+    return this.http.get<OutboxEventResponse[]>(this.endpoint, { params, context });
   }
 
-  getById(id: number): Observable<OutboxEventResponse> {
-    return this.http.get<OutboxEventResponse>(`${this.endpoint}/${id}`);
+  getById(id: number, context?: HttpContext): Observable<OutboxEventResponse> {
+    return this.http.get<OutboxEventResponse>(`${this.endpoint}/${id}`, { context });
   }
 
-  markPublished(id: number): Observable<OutboxEventResponse> {
+  markPublished(id: number, context?: HttpContext): Observable<OutboxEventResponse> {
     return this.http.post<OutboxEventResponse>(
       `${this.endpoint}/${id}/mark-published`,
       {},
+      { context },
     );
   }
 
-  retry(id: number): Observable<OutboxEventResponse> {
+  retry(id: number, context?: HttpContext): Observable<OutboxEventResponse> {
     return this.http.post<OutboxEventResponse>(
       `${this.endpoint}/${id}/retry`,
       {},
+      { context },
     );
   }
 }
