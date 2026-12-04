@@ -22,8 +22,8 @@ export class CashRegisterService {
     );
   }
 
-  current(): Observable<CashRegisterResponse> {
-    return this.http.get<CashRegisterResponse>(`${this.endpoint}/current`);
+  current(context?: HttpContext): Observable<CashRegisterResponse> {
+    return this.http.get<CashRegisterResponse>(`${this.endpoint}/current`, { context });
   }
 
   getById(id: number, context?: HttpContext): Observable<CashRegisterResponse> {

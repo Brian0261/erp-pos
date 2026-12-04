@@ -32,9 +32,10 @@ export class ReportsService {
     });
   }
 
-  cashRegister(cashRegisterId: number): Observable<CashRegisterReportResponse> {
+  cashRegister(cashRegisterId: number, context?: HttpContext): Observable<CashRegisterReportResponse> {
     return this.http.get<CashRegisterReportResponse>(
       `${this.endpoint}/cash-registers/${cashRegisterId}`,
+      { context },
     );
   }
 

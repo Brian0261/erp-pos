@@ -3,7 +3,7 @@ import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { AuthService } from '../../../core/auth/auth.service';
-import { createBoundAuthContext } from '../../../core/auth/bound-auth-context';
+import { BOUND_AUTH_CREDENTIALS, createBoundAuthContext } from '../../../core/auth/bound-auth-context';
 import { jwtInterceptor } from '../../../core/interceptors/jwt.interceptor';
 import { ReportsService } from './reports.service';
 
@@ -67,6 +67,39 @@ describe('Stock bajo transport compatibility', () => {
       if (context) expect(req.request.context).toBe(context);
       req.flush([row]);
       expect(received).toEqual([row]);
+      http.verify();
+    } finally {
+      TestBed.resetTestingModule();
+    }
+  });
+});
+
+describe('Cash report transport compatibility', () => {
+  it.each([false, true])('preserves the GET, DTO and optional bound context = %s', bound => {
+    TestBed.configureTestingModule({
+      providers: [
+        provideHttpClient(withInterceptors([jwtInterceptor])),
+        provideHttpClientTesting(),
+        { provide: AuthService, useValue: { getToken: () => 'synthetic-cash-report-owner' } },
+      ],
+    });
+    const service = TestBed.inject(ReportsService);
+    const http = TestBed.inject(HttpTestingController);
+    const context = bound ? createBoundAuthContext('synthetic-cash-report-owner') : undefined;
+    const dto = { status: 'CLOSED', openingAmount: 7.40, countedAmount: 8.45, expectedCashAmount: 8.00,
+      totalSales: 0.60, differenceAmount: 0.45, salesByPaymentMethod: [{ paymentMethod: 'CASH', amount: 0.60 }],
+      openedAt: '2032-12-31T23:00:00Z', closedAt: '2033-01-01T03:00:00Z' };
+    try {
+      let result: unknown;
+      service.cashRegister(71, context).subscribe(response => result = response);
+      const req = http.expectOne({ method: 'GET', url: '/api/v1/reports/cash-registers/71' });
+      expect(req.request.body).toBeNull();
+      expect(req.request.params.keys()).toEqual([]);
+      expect(req.request.headers.get('Authorization') === 'Bearer synthetic-cash-report-owner').toBe(true);
+      expect(req.request.context.get(BOUND_AUTH_CREDENTIALS)?.token ?? null)
+        .toBe(bound ? 'synthetic-cash-report-owner' : null);
+      req.flush(dto);
+      expect(result).toEqual(dto);
       http.verify();
     } finally {
       TestBed.resetTestingModule();

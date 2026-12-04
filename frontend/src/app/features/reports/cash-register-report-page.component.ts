@@ -1,8 +1,15 @@
 import { CommonModule } from "@angular/common";
-import { Component, OnInit } from "@angular/core";
+import { HttpContext, HttpErrorResponse } from "@angular/common/http";
+import { Component, DoCheck, HostListener, OnDestroy, OnInit } from "@angular/core";
 import { FormBuilder, ReactiveFormsModule } from "@angular/forms";
+import { Subscription, take } from "rxjs";
 
 import { AuthService } from "../../core/auth/auth.service";
+import {
+  BOUND_AUTH_CREDENTIALS,
+  BoundAuthSessionError,
+  createBoundAuthContext,
+} from "../../core/auth/bound-auth-context";
 import { toHttpErrorMessage } from "./data/http-error-message";
 import { CashRegisterReportResponse } from "./data/reports.models";
 import { ReportsService } from "./data/reports.service";
@@ -22,10 +29,10 @@ import { ReportsService } from "./data/reports.service";
         </div>
       </header>
 
-      <p class="ui-alert ui-alert--error" *ngIf="permissionMessage">
+      <p class="ui-alert ui-alert--error" role="alert" *ngIf="permissionMessage">
         {{ permissionMessage }}
       </p>
-      <p class="ui-alert ui-alert--error" *ngIf="errorMessage">
+      <p class="ui-alert ui-alert--error" role="alert" *ngIf="errorMessage">
         {{ errorMessage }}
       </p>
 
@@ -46,6 +53,7 @@ import { ReportsService } from "./data/reports.service";
               min="1"
               step="1"
               formControlName="cashRegisterId"
+              [attr.readonly]="!canView ? '' : null"
             />
           </label>
 
@@ -61,6 +69,8 @@ import { ReportsService } from "./data/reports.service";
         </form>
       </section>
 
+      <p role="status" *ngIf="statusMessage">{{ statusMessage }}</p>
+      <p class="ui-kpi-label" *ngIf="report">Resultado de caja #{{ queriedId }}</p>
       <section class="ui-kpi-grid" *ngIf="report">
         <article class="ui-kpi-card">
           <p class="ui-kpi-label">Apertura</p>
@@ -175,7 +185,7 @@ import { ReportsService } from "./data/reports.service";
     `,
     ]
 })
-export class CashRegisterReportPageComponent implements OnInit {
+export class CashRegisterReportPageComponent implements OnInit, OnDestroy, DoCheck {
   readonly filtersForm = this.formBuilder.group({
     cashRegisterId: [""],
   });
@@ -186,6 +196,12 @@ export class CashRegisterReportPageComponent implements OnInit {
 
   permissionMessage = "";
   errorMessage = "";
+  statusMessage = "";
+  queriedId: number | null = null;
+
+  private context: HttpContext | null = null;
+  private readonly scope = new Subscription();
+  private pending: Subscription | null = null;
 
   constructor(
     private readonly formBuilder: FormBuilder,
@@ -194,42 +210,111 @@ export class CashRegisterReportPageComponent implements OnInit {
   ) {}
 
   ngOnInit(): void {
-    this.authService.me().subscribe({
-      next: (user) => {
-        this.canView = user.roles.some((role) =>
-          ["ADMIN", "SUPERVISOR"].includes(role),
-        );
-
-        if (!this.canView) {
-          this.permissionMessage = "No tienes permisos para ver este reporte.";
+    let context: HttpContext;
+    try {
+      context = createBoundAuthContext(this.authService.getToken());
+    } catch {
+      this.retire("No se pudo validar la sesión. Vuelve a abrir el reporte.");
+      return;
+    }
+    this.context = context;
+    this.statusMessage = "Validando permisos…";
+    this.scope.add(this.filtersForm.controls.cashRegisterId.valueChanges.subscribe(() => {
+      if (!this.ownsView() || !this.canView) return;
+      const hadQuery = this.queriedId !== null;
+      this.clearQuery();
+      this.statusMessage = hadQuery ? "Consulta descartada. Pulsa Consultar con el nuevo ID." : "";
+    }));
+    this.scope.add(this.authService.me(context).pipe(take(1)).subscribe({
+      next: user => {
+        if (!this.ownsView()) return;
+        if (!user?.roles?.some(role => role === "ADMIN" || role === "SUPERVISOR")) {
+          this.retire("No tienes permisos para ver este reporte.");
           return;
         }
+        this.canView = true;
+        this.statusMessage = "Introduce un ID y pulsa Consultar.";
       },
       error: () => {
-        this.permissionMessage = "No se pudo validar permisos del usuario.";
+        if (this.ownsView()) this.retire("No se pudo validar permisos del usuario.");
       },
-    });
+    }));
+  }
+
+  ngDoCheck(): void { this.ownsView(); }
+
+  @HostListener("window:storage", ["$event"])
+  @HostListener("window:focus")
+  checkSession(event?: StorageEvent): void {
+    if (!this.ownsView()) return;
+    const owner = this.context?.get(BOUND_AUTH_CREDENTIALS)?.token;
+    if (event?.storageArea === localStorage
+      && (event.key === null || (event.key === "erp_pos_token" && event.newValue !== owner))) {
+      this.retire("La sesión cambió. Vuelve a abrir el reporte.");
+    }
+  }
+
+  ngOnDestroy(): void { this.retire(""); }
+
+  private ownsView(): boolean {
+    const context = this.context;
+    if (!context) return false;
+    try {
+      if (this.authService.getToken() === context.get(BOUND_AUTH_CREDENTIALS)?.token) return true;
+    } catch {
+      // The current session cannot be proven.
+    }
+    this.retire("La sesión cambió o no se pudo verificar. Vuelve a abrir el reporte.");
+    return false;
+  }
+
+  private retire(message: string): void {
+    this.context = null;
+    this.scope.unsubscribe();
+    this.canView = false;
+    this.clearQuery();
+    this.statusMessage = "";
+    this.permissionMessage = message;
+    this.filtersForm.reset({ cashRegisterId: "" }, { emitEvent: false });
+  }
+
+  private clearQuery(): void {
+    const active = this.pending;
+    this.pending = null;
+    active?.unsubscribe();
+    this.loading = false;
+    this.queriedId = null;
+    this.report = null;
+    this.errorMessage = "";
   }
 
   loadById(): void {
-    if (!this.canView) {
+    const context = this.context;
+    if (!context || !this.ownsView() || !this.canView || this.loading) return;
+    this.clearQuery();
+    this.statusMessage = "";
+    const id = Number(this.filtersForm.controls.cashRegisterId.value);
+    if (!Number.isSafeInteger(id) || id <= 0) {
+      this.errorMessage = "Ingresa un ID de caja válido.";
       return;
     }
 
-    const cashRegisterId = Number(
-      this.filtersForm.controls.cashRegisterId.value,
-    );
-    if (!Number.isFinite(cashRegisterId) || cashRegisterId <= 0) {
-      this.errorMessage = "Ingresa un cashRegisterId valido.";
-      return;
-    }
-
+    const active = new Subscription();
+    this.pending = active;
+    this.queriedId = id;
     this.loading = true;
-    this.errorMessage = "";
-
-    this.reportsService.cashRegister(cashRegisterId).subscribe({
-      next: (response) => {
+    this.statusMessage = "Consultando caja #" + id + "…";
+    const ownsRead = () => this.ownsView() && this.pending === active && this.queriedId === id;
+    active.add(this.reportsService.cashRegister(id, context).pipe(take(1)).subscribe({
+      next: response => {
+        if (!ownsRead()) return;
         this.loading = false;
+        this.pending = null;
+        this.statusMessage = "";
+        if (!response || !Array.isArray(response.salesByPaymentMethod)) {
+          this.errorMessage = "La respuesta del reporte no es válida.";
+          return;
+        }
         this.report = {
           ...response,
           openingAmount: this.numberOf(response.openingAmount),
@@ -237,20 +322,27 @@ export class CashRegisterReportPageComponent implements OnInit {
           expectedCashAmount: this.numberOf(response.expectedCashAmount),
           differenceAmount: this.numberOf(response.differenceAmount),
           totalSales: this.numberOf(response.totalSales),
-          salesByPaymentMethod: response.salesByPaymentMethod.map((row) => ({
+          salesByPaymentMethod: response.salesByPaymentMethod.map(row => ({
             ...row,
             amount: this.numberOf(row.amount),
           })),
         };
       },
       error: (error: unknown) => {
+        if (!ownsRead()) return;
+        if (error instanceof BoundAuthSessionError
+          || (error instanceof HttpErrorResponse && [401, 403].includes(error.status))) {
+          this.retire("La sesión o el permiso ya no están vigentes. Vuelve a abrir el reporte.");
+          return;
+        }
         this.loading = false;
-        this.errorMessage = toHttpErrorMessage(
-          error,
-          "No se pudo cargar el reporte de caja.",
-        );
+        this.pending = null;
+        this.statusMessage = "";
+        this.errorMessage = error instanceof HttpErrorResponse && error.status === 404
+          ? "No se encontró un reporte para la caja #" + id + "."
+          : toHttpErrorMessage(error, "No se pudo cargar el reporte de caja.");
       },
-    });
+    }));
   }
 
   numberOf(value: unknown): number {
