@@ -240,18 +240,59 @@ jobs:
               test -x node_modules/.bin/playwright
               playwright_version="$(run_verified_pnpm exec playwright --version)"
               test "$playwright_version" = 'Version 1.61.1'
-              run_verified_pnpm exec playwright install --with-deps chromium
+              if [[ ${INKTOY_APT_OBSERVE:-} != true ]]; then
+                run_verified_pnpm exec playwright install --with-deps chromium
+              elif observation_dir="$(mktemp -d "$RUNNER_TEMP/inktoy-apt.XXXXXXXX")"; then
+                observation="$observation_dir/apt-observation.ndjson"
+                observer="$GITHUB_WORKSPACE/.github/scripts/observe-apt.mjs"
+                if run_verified_pnpm exec playwright install --with-deps chromium 2>&1 | (
+                  observer_status=0
+                  node "$observer" capture "$observation" || observer_status=$?
+                  # Keep draining if the observer exits before the installer.
+                  cat >/dev/null || :
+                  exit "$observer_status"
+                ); then
+                  statuses=("${PIPESTATUS[@]}")
+                else
+                  statuses=("${PIPESTATUS[@]}")
+                fi
+                if ! node "$observer" finish "$observation" "${statuses[0]}" "${statuses[1]}"; then
+                  echo '::warning::APT observation could not be finalized'
+                elif [[ ${statuses[1]} != 0 ]]; then
+                  echo '::warning::APT observation is incomplete'
+                fi
+                if [[ -f $observation && ! -L $observation && -s $observation ]]; then
+                  printf 'path=%s\n' "$observation" >> "$GITHUB_OUTPUT" ||
+                    echo '::warning::APT observation path could not be published'
+                fi
+                exit "${statuses[0]}"
+              else
+                echo '::warning::APT observation directory unavailable'
+                run_verified_pnpm exec playwright install --with-deps chromium
+              fi
               ;;
             *) echo 'Unknown frontend pnpm task' >&2; exit 1 ;;
           esac
 
       - name: Install Playwright Chromium
+        id: chromium_install
         if: needs.changes.outputs.mode == 'full'
         shell: bash
         env:
           INKTOY_BOOTSTRAP_PNPM: *frontend_pnpm_bin
           INKTOY_FRONTEND_TASK: chromium
+          INKTOY_APT_OBSERVE: ${{ (github.event_name == 'pull_request' && github.event.pull_request.head.repo.id == github.event.pull_request.base.repo.id) || (github.event_name == 'push' && github.ref_protected) }}
         run: *run_verified_frontend_pnpm
+
+      - name: Archive APT observation
+        if: ${{ !cancelled() && needs.changes.outputs.mode == 'full' && steps.chromium_install.outputs.path != '' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: apt-observation-frontend-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ steps.chromium_install.outputs.path }}
+          retention-days: 7
+          if-no-files-found: warn
 
       - name: Run frontend unit tests
         if: needs.changes.outputs.mode == 'full'
