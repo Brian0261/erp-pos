@@ -1,7 +1,7 @@
-import { Subscription, timeout } from "rxjs";
+import { Observable, Observer, Subscription, take, timeout } from "rxjs";
 import { commercialDateAt, COMMERCIAL_ZONE, formatCommercialDay, formatCommercialInstant, isCommercialDate } from "../../shared/utils/commercial-date";
 import { createBoundAuthContext } from "../../core/auth/bound-auth-context";
-import { HttpErrorResponse } from "@angular/common/http";
+import { HttpContext, HttpErrorResponse } from "@angular/common/http";
 import { CommonModule } from "@angular/common";
 import { Component, DoCheck, HostListener, OnDestroy, OnInit } from "@angular/core";
 import { RouterLink } from "@angular/router";
@@ -228,7 +228,7 @@ interface DashboardActivity {
       <ng-template #profileErrorBlock>
         <section class="ui-card dashboard-error">
           <h1>Dashboard</h1>
-          <p>{{ profileErrorMessage }}</p>
+          <p role="status">{{ profileErrorMessage }}</p>
         </section>
       </ng-template>
     </section>
@@ -730,15 +730,15 @@ export class DashboardComponent implements OnInit, OnDestroy, DoCheck {
   ];
 
   private salesActivity: DashboardActivity[] = [];
-  private salesReads = new Subscription();
+  private viewReads = new Subscription();
   private profileRead = new Subscription();
-  private salesGeneration = 0;
+  private viewGeneration = 0;
   todayStatus: "idle" | "loading" | "ready" | "error" | "blocked" = "idle";
   private todayRequest = new Subscription();
   private todayGeneration = 0;
   private todayTimer: ReturnType<typeof setTimeout> | null = null;
-  private salesCredential: string | null = null;
-  private salesExpired = false;
+  private viewCredential: string | null = null;
+  private viewExpired = false;
   private destroyed = false;
   readonly formatSaleTime = formatCommercialInstant;
   private quotesActivity: DashboardActivity[] = [];
@@ -756,24 +756,30 @@ export class DashboardComponent implements OnInit, OnDestroy, DoCheck {
   ) {}
 
   ngOnInit(): void {
-    this.salesCredential = this.authService.getToken();
-    if (!this.salesCredential) { this.loadingProfile = false; return; }
-    this.profileRead = this.authService.me(createBoundAuthContext(this.salesCredential)).subscribe({
+    let context: HttpContext;
+    this.viewCredential = this.readCredential();
+    try {
+      context = createBoundAuthContext(this.viewCredential);
+    } catch {
+      this.retireView("No se pudo validar la sesión. Vuelve a abrir Inicio.");
+      return;
+    }
+    this.profileRead.add(this.authService.me(context).pipe(take(1)).subscribe({
       next: (response) => {
-        if (!this.salesCurrent()) return;
+        if (!this.viewCurrent()) return;
         this.user = response;
         this.loadingProfile = false;
         this.setupDashboard();
       },
       error: (error: unknown) => {
-        if (!this.salesCurrent()) return;
+        if (!this.viewCurrent()) return;
         this.loadingProfile = false;
         this.profileErrorMessage = toHttpErrorMessage(
           error,
           "No se pudo cargar el dashboard.",
         );
       },
-    });
+    }));
   }
 
   get primaryRole(): string {
@@ -820,7 +826,7 @@ export class DashboardComponent implements OnInit, OnDestroy, DoCheck {
   }
 
   private setupDashboard(): void {
-    this.salesReads.unsubscribe(); this.salesReads = new Subscription(); this.salesGeneration++;
+    this.viewReads.unsubscribe(); this.viewReads = new Subscription(); this.viewGeneration++;
     this.now = new Date();
 
     for (const kpi of this.kpis) {
@@ -844,37 +850,97 @@ export class DashboardComponent implements OnInit, OnDestroy, DoCheck {
     this.loadTopProducts();
   }
 
-  private salesCurrent(generation = this.salesGeneration): boolean {
-    return !this.destroyed && !this.salesExpired && generation === this.salesGeneration
-      && !!this.salesCredential && this.salesCredential === this.authService.getToken();
+  private readCredential(): string | null {
+    try {
+      return this.authService.getToken();
+    } catch {
+      return null;
+    }
   }
-  ngDoCheck(): void { this.checkSalesSession(); }
-  @HostListener("window:storage")
-  checkSalesSession(): void {
-    if (this.salesCredential === this.authService.getToken() || this.salesExpired) return;
-    this.salesExpired = true; this.salesGeneration++; this.salesReads.unsubscribe(); this.profileRead.unsubscribe();
-    this.cancelToday(); this.todayStatus = "blocked";
-    this.salesActivity = []; this.rebuildActivity(); this.topProducts = []; this.topProductsLoading = false;
-    this.topProductsMessage = "La sesión cambió. Vuelve a abrir Inicio.";
-    const kpi = this.findKpi("salesToday"); kpi.loading = false; kpi.value = "No disponible";
-    kpi.subtitle = "La sesión cambió"; kpi.message = "Vuelve a abrir Inicio con la sesión actual.";
+
+  private viewCurrent(generation = this.viewGeneration): boolean {
+    if (this.destroyed || this.viewExpired || generation !== this.viewGeneration || !this.viewCredential) return false;
+    this.checkViewSession();
+    return !this.viewExpired;
   }
+
+  ngDoCheck(): void { this.checkViewSession(); }
+
+  @HostListener("window:storage", ["$event"])
+  checkViewSession(event?: StorageEvent): void {
+    if (this.destroyed || this.viewExpired || !this.viewCredential) return;
+    const current = this.readCredential();
+    if (current !== this.viewCredential || (event?.storageArea === localStorage
+      && (event.key === null || (event.key === "erp_pos_token" && event.newValue !== this.viewCredential)))) {
+      this.retireView("La sesión cambió. Vuelve a abrir Inicio.");
+    }
+  }
+
+  private retireView(message: string): void {
+    this.viewExpired = true;
+    this.viewCredential = null;
+    this.viewGeneration++;
+    this.viewReads.unsubscribe();
+    this.profileRead.unsubscribe();
+    this.cancelToday();
+    this.todayStatus = "blocked";
+    this.loadingProfile = false;
+    this.profileErrorMessage = message;
+    this.user = null;
+    this.quickActions = [];
+    this.lowStockAlerts = [];
+    this.lowStockMessage = "";
+    this.topProducts = [];
+    this.topProductsLoading = false;
+    this.topProductsMessage = "";
+    this.salesActivity = [];
+    this.quotesActivity = [];
+    this.documentsActivity = [];
+    this.recentActivity = [];
+    this.activityMessage = "";
+    for (const kpi of this.kpis) {
+      kpi.visible = false;
+      kpi.loading = false;
+      kpi.empty = false;
+      kpi.value = "No disponible";
+      kpi.subtitle = "";
+      kpi.message = "";
+    }
+  }
+
   ngOnDestroy(): void {
-    this.destroyed = true; this.salesGeneration++; this.salesReads.unsubscribe(); this.profileRead.unsubscribe(); this.cancelToday();
+    this.destroyed = true;
+    this.retireView("");
   }
+
+  private readKpi<T>(request: (context: HttpContext) => Observable<T>, observer: Partial<Observer<T>>): void {
+    if (!this.viewCurrent()) return;
+    const generation = this.viewGeneration;
+    const context = createBoundAuthContext(this.viewCredential);
+    const read = request(context).pipe(take(1)).subscribe({
+      next: value => {
+        if (this.viewCurrent(generation)) observer.next?.(value);
+      },
+      error: error => {
+        if (this.viewCurrent(generation)) observer.error?.(error);
+      },
+    });
+    this.viewReads.add(read);
+  }
+
   private loadSalesKpi(): void {
     const kpi = this.findKpi("salesToday");
-    if (!kpi.visible || !this.salesCurrent()) return;
-    const generation = this.salesGeneration, context = createBoundAuthContext(this.salesCredential!);
+    if (!kpi.visible || !this.viewCurrent()) return;
+    const generation = this.viewGeneration, context = createBoundAuthContext(this.viewCredential!);
     // Recent activity retains its existing unbounded history; the KPI has a server-filtered interval.
-    this.salesReads.add(this.salesService.list(undefined, context).subscribe({
+    this.viewReads.add(this.salesService.list(undefined, context).subscribe({
       next: sales => {
-        if (!this.salesCurrent(generation)) return;
+        if (!this.viewCurrent(generation)) return;
         this.salesActivity = sales.slice().sort((a,b) => this.byNewest(b.soldAt,a.soldAt)).slice(0,4).map(sale => ({
           title: `Venta ${sale.saleNumber}`, detail: `${this.formatCurrency(sale.totalAmount)} · ${this.saleStatusLabel(sale.status)}`,
           at: sale.soldAt, badge: "VENTA", route: `/ventas/${sale.id}` }));
         this.rebuildActivity();
-      }, error: () => { if (this.salesCurrent(generation)) { this.salesActivity = []; this.rebuildActivity(); } }
+      }, error: () => { if (this.viewCurrent(generation)) { this.salesActivity = []; this.rebuildActivity(); } }
     }));
     this.refreshTodaySales();
   }
@@ -889,8 +955,7 @@ export class DashboardComponent implements OnInit, OnDestroy, DoCheck {
   @HostListener("window:focus")
   @HostListener("document:visibilitychange")
   revalidateTodayOnResume(): void {
-    this.checkSalesSession();
-    if (!this.salesCurrent()) return;
+    if (!this.viewCurrent()) return;
     if (document.visibilityState !== "visible") {
       this.cancelToday();
       if (this.todayStatus === "blocked") return;
@@ -910,10 +975,10 @@ export class DashboardComponent implements OnInit, OnDestroy, DoCheck {
 
   refreshTodaySales(retryExpired = true): void {
     const kpi = this.findKpi("salesToday");
-    if (!kpi.visible || !this.salesCurrent() || this.todayStatus === "loading" || document.visibilityState !== "visible") return;
+    if (!kpi.visible || !this.viewCurrent() || this.todayStatus === "loading" || document.visibilityState !== "visible") return;
     this.cancelToday();
-    const generation = this.todayGeneration, salesGeneration = this.salesGeneration;
-    const valid = () => this.salesCurrent(salesGeneration) && generation === this.todayGeneration;
+    const generation = this.todayGeneration, viewGeneration = this.viewGeneration;
+    const valid = () => this.viewCurrent(viewGeneration) && generation === this.todayGeneration;
     const started = performance.now();
     this.todayStatus = "loading"; kpi.loading = true; kpi.empty = false; kpi.value = "--";
     kpi.subtitle = "Verificando día comercial · Lima"; kpi.message = "";
@@ -922,7 +987,7 @@ export class DashboardComponent implements OnInit, OnDestroy, DoCheck {
       kpi.loading = false; kpi.empty = false; kpi.value = "--";
       kpi.subtitle = "Ventas de hoy no verificadas"; kpi.message = message;
     };
-    this.todayRequest.add(this.salesService.today(createBoundAuthContext(this.salesCredential!)).pipe(timeout(15000)).subscribe({
+    this.todayRequest.add(this.salesService.today(createBoundAuthContext(this.viewCredential!)).pipe(timeout(15000)).subscribe({
       next: response => {
         if (!valid()) return;
         if (!this.validTodayResponse(response)) { fail("No se pudo verificar la referencia comercial recibida. Reintenta la consulta."); return; }
@@ -970,7 +1035,7 @@ export class DashboardComponent implements OnInit, OnDestroy, DoCheck {
       return;
     }
 
-    this.cashRegisterService.current().subscribe({
+    this.readKpi(context => this.cashRegisterService.current(context), {
       next: (session) => {
         kpi.loading = false;
         kpi.empty = false;
@@ -1017,7 +1082,7 @@ export class DashboardComponent implements OnInit, OnDestroy, DoCheck {
       return;
     }
 
-    this.reportsService.lowStock(10).subscribe({
+    this.readKpi(context => this.reportsService.lowStock(10, context), {
       next: (rows) => {
         const sorted = rows
           .slice()
@@ -1063,7 +1128,7 @@ export class DashboardComponent implements OnInit, OnDestroy, DoCheck {
       return;
     }
 
-    this.quoteService.list().subscribe({
+    this.readKpi(context => this.quoteService.list(undefined, context), {
       next: (quotes) => {
         const startRange = this.daysAgo(13).getTime();
         const quotesInWindow = quotes.filter(
@@ -1115,12 +1180,10 @@ export class DashboardComponent implements OnInit, OnDestroy, DoCheck {
       return;
     }
 
-    this.electronicDocumentService
-      .list({
-        from: this.toIsoDate(this.daysAgo(13)),
-        to: this.toIsoDate(new Date()),
-      })
-      .subscribe({
+    this.readKpi(context => this.electronicDocumentService.list({
+      from: this.toIsoDate(this.daysAgo(13)),
+      to: this.toIsoDate(new Date()),
+    }, context), {
         next: (documents) => {
           const acceptedCount = documents.filter(
             (item) => item.status === "ACCEPTED",
@@ -1170,7 +1233,7 @@ export class DashboardComponent implements OnInit, OnDestroy, DoCheck {
       return;
     }
 
-    this.inventoryService.listStocks({ page: 0, size: 1 }).subscribe({
+    this.readKpi(context => this.inventoryService.listStocks({ page: 0, size: 1 }, context), {
       next: (response) => {
         kpi.loading = false;
         kpi.value = String(response.totalElements);
@@ -1194,7 +1257,7 @@ export class DashboardComponent implements OnInit, OnDestroy, DoCheck {
       return;
     }
 
-    this.productService.list(0, 1).subscribe({
+    this.readKpi(context => this.productService.list(0, 1, undefined, context), {
       next: (response) => {
         kpi.loading = false;
         kpi.value = String(response.totalElements);
@@ -1223,12 +1286,12 @@ export class DashboardComponent implements OnInit, OnDestroy, DoCheck {
     this.topProductsLoading = true;
     this.topProductsMessage = "";
 
-    const generation = this.salesGeneration;
-    this.salesReads.add(this.reportsService
-      .topProducts({limit: 5}, createBoundAuthContext(this.salesCredential!))
+    const generation = this.viewGeneration;
+    this.viewReads.add(this.reportsService
+      .topProducts({limit: 5}, createBoundAuthContext(this.viewCredential!))
       .subscribe({
         next: (rows) => {
-          if (!this.salesCurrent(generation)) return;
+          if (!this.viewCurrent(generation)) return;
           this.topProductsLoading = false;
           this.topProducts = rows;
           if (rows.length === 0) {
@@ -1237,7 +1300,7 @@ export class DashboardComponent implements OnInit, OnDestroy, DoCheck {
           }
         },
         error: (error: unknown) => {
-          if (!this.salesCurrent(generation)) return;
+          if (!this.viewCurrent(generation)) return;
           this.topProductsLoading = false;
           this.topProducts = [];
           this.topProductsMessage = toHttpErrorMessage(

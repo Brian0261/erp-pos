@@ -24,7 +24,7 @@ export class QuoteService {
     return this.http.post<QuoteResponse>(this.endpoint, payload);
   }
 
-  list(filters?: QuoteListFilters): Observable<QuoteResponse[]> {
+  list(filters?: QuoteListFilters, context?: HttpContext): Observable<QuoteResponse[]> {
     let params = new HttpParams();
 
     if (filters?.status) {
@@ -43,7 +43,7 @@ export class QuoteService {
       params = params.set("to", filters.to);
     }
 
-    return this.http.get<QuoteResponse[]>(this.endpoint, { params });
+    return this.http.get<QuoteResponse[]>(this.endpoint, { params, context });
   }
 
   getById(id: number): Observable<QuoteResponse> {

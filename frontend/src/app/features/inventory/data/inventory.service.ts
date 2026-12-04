@@ -21,7 +21,7 @@ export class InventoryService {
 
   constructor(private readonly http: HttpClient) {}
 
-  listStocks(filters: StockFilters): Observable<PageResponse<StockResponse>> {
+  listStocks(filters: StockFilters, context?: HttpContext): Observable<PageResponse<StockResponse>> {
     let params = new HttpParams()
       .set("page", String(filters.page ?? 0))
       .set("size", String(filters.size ?? 20));
@@ -37,7 +37,7 @@ export class InventoryService {
     return this.http.get<PageResponse<StockResponse>>(
       `${this.endpoint}/stocks`,
       {
-        params,
+        params, context,
       },
     );
   }

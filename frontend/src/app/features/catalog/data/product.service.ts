@@ -1,4 +1,4 @@
-import { HttpClient, HttpParams } from "@angular/common/http";
+import { HttpClient, HttpContext, HttpParams } from "@angular/common/http";
 import { Injectable } from "@angular/core";
 import { Observable } from "rxjs";
 
@@ -28,6 +28,7 @@ export class ProductService {
     page: number,
     size: number,
     filters?: ProductListFilters,
+    context?: HttpContext,
   ): Observable<PageResponse<Product>> {
     let params = new HttpParams()
       .set("page", page)
@@ -48,7 +49,7 @@ export class ProductService {
       params = params.set("barcodeStatus", filters.barcodeStatus);
     }
 
-    return this.http.get<PageResponse<Product>>(this.endpoint, { params });
+    return this.http.get<PageResponse<Product>>(this.endpoint, { params, context });
   }
 
   search(query: string): Observable<Product[]> {
