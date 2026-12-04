@@ -1,4 +1,4 @@
-import { HttpClient, HttpHeaders, HttpResponse } from "@angular/common/http";
+import { HttpClient, HttpContext, HttpHeaders, HttpResponse } from "@angular/common/http";
 import { Injectable } from "@angular/core";
 import { map, Observable } from "rxjs";
 
@@ -20,12 +20,12 @@ export class BillingSeriesService {
 
   constructor(private readonly http: HttpClient) {}
 
-  create(payload: BillingSeriesRequest): Observable<BillingSeriesResponse> {
-    return this.http.post<BillingSeriesResponse>(this.endpoint, payload);
+  create(payload: BillingSeriesRequest, context?: HttpContext): Observable<BillingSeriesResponse> {
+    return this.http.post<BillingSeriesResponse>(this.endpoint, payload, { context });
   }
 
-  list(): Observable<BillingSeriesResponse[]> {
-    return this.http.get<BillingSeriesResponse[]>(this.endpoint);
+  list(context?: HttpContext): Observable<BillingSeriesResponse[]> {
+    return this.http.get<BillingSeriesResponse[]>(this.endpoint, { context });
   }
 
   getById(id: number): Observable<BillingSeriesHttpResponse<BillingSeriesResponse>> {
@@ -42,20 +42,23 @@ export class BillingSeriesService {
     id: number,
     payload: BillingSeriesRequest,
     ifMatch: string,
+    context?: HttpContext,
   ): Observable<BillingSeriesHttpResponse<BillingSeriesResponse>> {
     return this.http
       .put<BillingSeriesResponse>(`${this.endpoint}/${id}`, payload, {
         headers: this.ifMatchHeaders(ifMatch),
         observe: "response",
+        context,
       })
       .pipe(map((response) => this.withEtag(response)));
   }
 
-  deactivate(id: number, ifMatch: string): Observable<BillingSeriesHttpResponse<void>> {
+  deactivate(id: number, ifMatch: string, context?: HttpContext): Observable<BillingSeriesHttpResponse<void>> {
     return this.http
       .delete<void>(`${this.endpoint}/${id}`, {
         headers: this.ifMatchHeaders(ifMatch),
         observe: "response",
+        context,
       })
       .pipe(map((response) => this.withEtag(response)));
   }

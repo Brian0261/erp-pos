@@ -1,11 +1,16 @@
 import { CommonModule } from "@angular/common";
-import { HttpErrorResponse } from "@angular/common/http";
-import { Component, OnInit } from "@angular/core";
+import { HttpContext, HttpErrorResponse } from "@angular/common/http";
+import { Component, HostListener, OnDestroy, OnInit } from "@angular/core";
 import { FormBuilder, ReactiveFormsModule, Validators } from "@angular/forms";
-import { Observable } from "rxjs";
+import { EMPTY, Subject, finalize, from, lastValueFrom, map, switchMap, take, takeUntil } from "rxjs";
 
 import { AuthService } from "../../core/auth/auth.service";
-import { ConfirmDialogService } from "../../shared/dialogs/confirm-dialog.service";
+import {
+  BOUND_AUTH_CREDENTIALS,
+  BoundAuthSessionError,
+  createBoundAuthContext,
+} from "../../core/auth/bound-auth-context";
+import { ConfirmDialogOptions, ConfirmDialogService } from "../../shared/dialogs/confirm-dialog.service";
 import {
   BILLING_ENVIRONMENTS,
   BillingSeriesRequest,
@@ -15,6 +20,23 @@ import {
 } from "./data/billing.models";
 import { BillingSeriesService } from "./data/billing-series.service";
 import { toHttpErrorMessage } from "./data/http-error-message";
+
+type SeriesOperation =
+  | { kind: "create"; row: null; ifMatch: null; payload: Readonly<BillingSeriesRequest> }
+  | { kind: "update" | "activate"; row: Readonly<BillingSeriesResponse>; ifMatch: string; payload: Readonly<BillingSeriesRequest> }
+  | { kind: "deactivate"; row: Readonly<BillingSeriesResponse>; ifMatch: string; payload: null };
+
+interface SeriesIntent {
+  readonly operation: SeriesOperation;
+  readonly draft: string;
+  readonly revision: number;
+  dispatched: boolean;
+}
+
+const STALE_SERIES_INTENT =
+  "La confirmación ya no es válida. Revisa la información actual y confirma de nuevo.";
+const UNCERTAIN_SERIES =
+  "No se pudo comprobar el resultado para esta serie. Revisa su estado actual en el listado antes de continuar.";
 
 @Component({
     selector: "app-billing-series-page",
@@ -617,7 +639,7 @@ import { toHttpErrorMessage } from "./data/http-error-message";
     `,
     ]
 })
-export class BillingSeriesPageComponent implements OnInit {
+export class BillingSeriesPageComponent implements OnInit, OnDestroy {
   readonly environments = BILLING_ENVIRONMENTS;
   readonly documentTypes = ELECTRONIC_DOCUMENT_TYPES;
 
@@ -638,10 +660,18 @@ export class BillingSeriesPageComponent implements OnInit {
 
   editingId: number | null = null;
   private editingConcurrencyToken: string | null = null;
+  private editingRow: Readonly<BillingSeriesResponse> | null = null;
   showForm = false;
   showHistorical = false;
   editingContext: { series: string; environment: string } | null = null;
-  loading = false;
+  private readonly retired$ = new Subject<void>();
+  private viewContext: HttpContext | null = null;
+  private destroyed = false;
+  private loadingSeries = false;
+  private seriesLoaded = false;
+  private intent: SeriesIntent | null = null;
+  private draftRevision = 0;
+  private readonly uncertainSeries = new Set<string>();
 
   permissionMessage = "";
   errorMessage = "";
@@ -653,6 +683,10 @@ export class BillingSeriesPageComponent implements OnInit {
     private readonly billingSeriesService: BillingSeriesService,
     private readonly confirmDialogService: ConfirmDialogService,
   ) {}
+
+  get loading(): boolean {
+    return this.loadingSeries || this.intent?.dispatched === true;
+  }
 
   get activeRows(): BillingSeriesResponse[] {
     return this.filteredRows.filter((row) => row.active);
@@ -684,23 +718,46 @@ export class BillingSeriesPageComponent implements OnInit {
   }
 
   ngOnInit(): void {
-    this.authService.me().subscribe({
+    try {
+      this.viewContext = createBoundAuthContext(this.authService.getToken());
+    } catch {
+      this.retireView("No se pudo validar la sesión. Vuelve a abrir Series.");
+      return;
+    }
+    this.form.valueChanges.pipe(takeUntil(this.retired$)).subscribe(() => {
+      if (this.intent && this.captureDraft() !== this.intent.draft) this.draftRevision++;
+    });
+    this.authService.me(this.viewContext).pipe(take(1), takeUntil(this.retired$)).subscribe({
       next: (user) => {
-        this.canManage = user.roles.includes("ADMIN");
-        if (!this.canManage) {
-          this.permissionMessage =
-            "Solo ADMIN puede gestionar series de facturacion.";
-          this.form.disable();
+        if (!this.ownsView()) return;
+        if (!Array.isArray(user?.roles) || !user.roles.includes("ADMIN")) {
+          this.retireView("Solo ADMIN puede gestionar series de facturacion.");
           return;
         }
+        this.canManage = true;
         this.form.enable();
         this.loadSeries();
       },
       error: () => {
-        this.permissionMessage = "No se pudo validar permisos del usuario.";
-        this.form.disable();
+        if (this.ownsView()) this.retireView("No se pudo validar permisos del usuario.");
       },
     });
+  }
+
+  @HostListener("window:storage", ["$event"])
+  onStorageChange(event: StorageEvent): void {
+    const owner = this.viewContext?.get(BOUND_AUTH_CREDENTIALS)?.token;
+    if (owner && event.storageArea === localStorage
+      && (event.key === null || (event.key === "erp_pos_token" && event.newValue !== owner))) {
+      this.retireView("La sesión de Series cambió. Vuelve a abrir la pantalla.");
+    }
+  }
+
+  ngOnDestroy(): void {
+    this.destroyed = true;
+    this.viewContext = null;
+    this.retired$.next();
+    this.retired$.complete();
   }
 
   get submitLabel(): string {
@@ -708,9 +765,12 @@ export class BillingSeriesPageComponent implements OnInit {
   }
 
   openCreateForm(): void {
+    if (!this.ownsView() || !this.canManage) return;
+    this.draftRevision++;
     this.showForm = true;
     this.editingId = null;
     this.editingConcurrencyToken = null;
+    this.editingRow = null;
     this.editingContext = null;
     this.form.reset({
       documentType: "RECEIPT",
@@ -746,19 +806,19 @@ export class BillingSeriesPageComponent implements OnInit {
   }
 
   async submit(): Promise<void> {
-    if (!this.canManage || !this.showForm) {
+    if (!this.canPrepare() || !this.showForm) {
       return;
     }
 
     this.errorMessage = "";
     this.successMessage = "";
 
-    if (this.form.invalid || this.seriesPatternInvalid()) {
+    const raw = this.form.getRawValue();
+    if (this.form.invalid || !this.isSeriesValid(raw.documentType, raw.series)) {
       this.form.markAllAsTouched();
       return;
     }
 
-    const raw = this.form.getRawValue();
     const payload: BillingSeriesRequest = {
       documentType: raw.documentType as ElectronicDocumentType,
       series: String(raw.series || "")
@@ -769,67 +829,34 @@ export class BillingSeriesPageComponent implements OnInit {
       active: !!raw.active,
     };
 
-    if (payload.active) {
-      const activeConfirmation = await this.confirmDialogService.confirm({
-        title: this.editingId
-          ? "Confirmar activacion de serie"
-          : "Confirmar creacion de serie activa",
-        description:
-          "La serie quedara vigente para su tipo y ambiente. Si ya existe otra activa en la misma combinacion, la operacion sera bloqueada.",
-        confirmText: this.editingId ? "Activar" : "Crear activa",
-        cancelText: "Cancelar",
-        variant: "warning",
-      });
-      if (!activeConfirmation) {
-        return;
-      }
-    }
-
-    this.loading = true;
-
-    const editingId = this.editingId;
-    const editingConcurrencyToken = this.editingConcurrencyToken;
-    if (editingId !== null && !editingConcurrencyToken) {
-      this.loading = false;
+    const row = this.editingRow;
+    const ifMatch = this.editingConcurrencyToken;
+    if ((row?.id ?? null) !== this.editingId
+      || (row && ifMatch !== this.billingSeriesService.concurrencyToken(row))) {
       this.errorMessage =
         "La serie está desactualizada. Vuelve a cargarla antes de editarla.";
       return;
     }
 
-    const request$: Observable<unknown> = editingId !== null
-      ? this.billingSeriesService.update(editingId, payload, editingConcurrencyToken as string)
-      : this.billingSeriesService.create(payload);
-
-    request$.subscribe({
-      next: (response) => {
-        this.loading = false;
-        // The service captures the response ETag; the list reload provides the
-        // next stable row token without optimistic local mutation.
-        void response;
-        this.successMessage = editingId !== null
-          ? "Serie actualizada correctamente."
-          : "Serie creada correctamente.";
-        this.closeForm();
-        this.loadSeries();
-      },
-      error: (error: unknown) => {
-        if (this.isConcurrencyPreconditionError(error)) {
-          this.handleConcurrencyPreconditionError(error);
-          return;
-        }
-        this.loading = false;
-        this.errorMessage = this.toOperationalSeriesError(
-          error,
-          "No se pudo guardar la serie.",
-        );
-      },
-    });
+    const operation: SeriesOperation = row && ifMatch
+      ? { kind: "update", row, ifMatch, payload: Object.freeze(payload) }
+      : { kind: "create", row: null, ifMatch: null, payload: Object.freeze(payload) };
+    await this.runIntent(operation, payload.active ? {
+      title: row ? "Confirmar activacion de serie" : "Confirmar creacion de serie activa",
+      description: `${this.seriesDescription(payload)}. La serie quedara vigente para su tipo y ambiente. Si ya existe otra activa en la misma combinacion, la operacion sera bloqueada.`,
+      confirmText: row ? "Activar" : "Crear activa",
+      cancelText: "Cancelar",
+      variant: "warning",
+    } : undefined);
   }
 
   edit(series: BillingSeriesResponse): void {
+    if (!this.ownsView() || !this.canManage) return;
+    this.draftRevision++;
     this.showForm = true;
     this.editingId = series.id;
     this.editingConcurrencyToken = this.billingSeriesService.concurrencyToken(series);
+    this.editingRow = Object.freeze({ ...series });
     this.editingContext = {
       series: series.series,
       environment: series.environment,
@@ -844,9 +871,11 @@ export class BillingSeriesPageComponent implements OnInit {
   }
 
   closeForm(): void {
+    this.draftRevision++;
     this.showForm = false;
     this.editingId = null;
     this.editingConcurrencyToken = null;
+    this.editingRow = null;
     this.editingContext = null;
     this.form.reset({
       documentType: "RECEIPT",
@@ -862,97 +891,41 @@ export class BillingSeriesPageComponent implements OnInit {
   }
 
   async deactivate(series: BillingSeriesResponse): Promise<void> {
-    if (!this.canManage || !series.active) {
-      return;
-    }
-
-    const confirmed = await this.confirmDialogService.confirm({
-      title: "Desactivar serie",
-      description: `Se desactivara la serie ${series.series} (${this.typeLabel(series.documentType)} - ${series.environment}). La trazabilidad historica se conserva.`,
-      confirmText: "Desactivar",
-      cancelText: "Cancelar",
-      variant: "danger",
-    });
-
-    if (!confirmed) {
-      return;
-    }
-
-    this.loading = true;
-    this.errorMessage = "";
-    this.successMessage = "";
-
-    const ifMatch = this.billingSeriesService.concurrencyToken(series);
-    this.billingSeriesService.deactivate(series.id, ifMatch).subscribe({
-      next: (response) => {
-        this.loading = false;
-        void response;
-        this.successMessage = `Serie ${series.series} desactivada.`;
-        this.loadSeries();
+    if (!this.canPrepare() || !series.active) return;
+    const row = Object.freeze({ ...series });
+    await this.runIntent(
+      { kind: "deactivate", row, ifMatch: this.billingSeriesService.concurrencyToken(row), payload: null },
+      {
+        title: "Desactivar serie",
+        description: "Se desactivara la serie " + this.seriesIdentity(row) + ". La trazabilidad historica se conserva.",
+        confirmText: "Desactivar",
+        cancelText: "Cancelar",
+        variant: "danger",
       },
-      error: (error: unknown) => {
-        if (this.isConcurrencyPreconditionError(error)) {
-          this.handleConcurrencyPreconditionError(error);
-          return;
-        }
-        this.loading = false;
-        this.errorMessage = this.toOperationalSeriesError(
-          error,
-          "No se pudo desactivar la serie.",
-        );
-      },
-    });
+    );
   }
 
   async activate(series: BillingSeriesResponse): Promise<void> {
-    if (!this.canManage || series.active) {
-      return;
-    }
-
-    const confirmed = await this.confirmDialogService.confirm({
-      title: "Activar serie historica",
-      description: `Se activara la serie ${series.series} (${this.typeLabel(series.documentType)} - ${series.environment}). Antes de usarla valida que el proximo correlativo sea mayor al ultimo emitido.`,
-      confirmText: "Activar",
-      cancelText: "Cancelar",
-      variant: "warning",
-    });
-
-    if (!confirmed) {
-      return;
-    }
-
-    this.loading = true;
-    this.errorMessage = "";
-    this.successMessage = "";
-
-    const payload: BillingSeriesRequest = {
-      documentType: series.documentType,
-      series: series.series,
-      currentNumber: series.currentNumber,
-      environment: series.environment,
+    if (!this.canPrepare() || series.active) return;
+    const row = Object.freeze({ ...series });
+    const payload = Object.freeze({
+      documentType: row.documentType,
+      series: row.series,
+      currentNumber: row.currentNumber,
+      environment: row.environment,
       active: true,
-    };
-
-    const ifMatch = this.billingSeriesService.concurrencyToken(series);
-    this.billingSeriesService.update(series.id, payload, ifMatch).subscribe({
-      next: (response) => {
-        this.loading = false;
-        void response;
-        this.successMessage = `Serie ${series.series} activada.`;
-        this.loadSeries();
-      },
-      error: (error: unknown) => {
-        if (this.isConcurrencyPreconditionError(error)) {
-          this.handleConcurrencyPreconditionError(error);
-          return;
-        }
-        this.loading = false;
-        this.errorMessage = this.toOperationalSeriesError(
-          error,
-          "No se pudo activar la serie.",
-        );
-      },
     });
+    await this.runIntent(
+      { kind: "activate", row, ifMatch: this.billingSeriesService.concurrencyToken(row), payload },
+      {
+        title: "Activar serie historica",
+        description: "Se activara la serie " + this.seriesDescription(payload)
+          + ". Antes de usarla valida que el proximo correlativo sea mayor al ultimo emitido.",
+        confirmText: "Activar",
+        cancelText: "Cancelar",
+        variant: "warning",
+      },
+    );
   }
 
   onTypeFilterChange(value: string): void {
@@ -975,27 +948,241 @@ export class BillingSeriesPageComponent implements OnInit {
     return type === "INVOICE" ? "FACTURA" : "BOLETA";
   }
 
-  private loadSeries(preserveError = false): void {
-    if (!this.canManage) {
+  private ownsView(): boolean {
+    const owner = this.viewContext?.get(BOUND_AUTH_CREDENTIALS)?.token;
+    if (this.destroyed || !owner) return false;
+    try {
+      if (this.authService.getToken() === owner) return true;
+    } catch {
+      // Treat an unreadable credential like a replaced credential.
+    }
+    this.retireView("La sesión de Series cambió o no se pudo verificar. Vuelve a abrir la pantalla.");
+    return false;
+  }
+
+  private retireView(message: string): void {
+    this.viewContext = null;
+    this.retired$.next();
+    this.canManage = false;
+    this.seriesRows = [];
+    this.seriesLoaded = false;
+    this.uncertainSeries.clear();
+    this.showHistorical = false;
+    this.closeForm();
+    this.form.disable();
+    this.successMessage = "";
+    this.errorMessage = "";
+    this.permissionMessage = message;
+  }
+
+  private canPrepare(): boolean {
+    return this.ownsView() && this.canManage && !this.intent && !this.loadingSeries;
+  }
+
+  private ownsIntent(intent: SeriesIntent): boolean {
+    return this.intent === intent && this.ownsView();
+  }
+
+  private captureDraft(): string {
+    return JSON.stringify([
+      this.showForm, this.editingId, this.editingConcurrencyToken, this.editingContext, this.form.getRawValue(),
+    ]);
+  }
+
+  private sameDraft(intent: SeriesIntent): boolean {
+    return this.draftRevision === intent.revision && this.captureDraft() === intent.draft;
+  }
+
+  private canDispatch(intent: SeriesIntent): boolean {
+    if (!this.ownsIntent(intent) || !this.canManage || intent.dispatched) return false;
+    const { row, ifMatch } = intent.operation;
+    const current = row && this.seriesRows.find(({ id }) => id === row.id);
+    if (!this.sameDraft(intent) || (row && (!current
+      || this.billingSeriesService.concurrencyToken(current) !== ifMatch
+      || current.documentType !== row.documentType || current.series !== row.series
+      || current.environment !== row.environment || current.currentNumber !== row.currentNumber
+      || current.active !== row.active))) {
+      this.errorMessage = STALE_SERIES_INTENT;
+      return false;
+    }
+    return true;
+  }
+
+  private async runIntent(operation: SeriesOperation, dialog?: ConfirmDialogOptions): Promise<void> {
+    const context = this.viewContext;
+    if (!context) return;
+    this.errorMessage = "";
+    this.successMessage = "";
+    const intent: SeriesIntent = { operation, draft: this.captureDraft(), revision: this.draftRevision, dispatched: false };
+    this.intent = intent;
+    try {
+      if (!this.canDispatch(intent)) return;
+      const overlapsUncertainty = this.operationKeys(operation).some(key => this.uncertainSeries.has(key));
+      if (overlapsUncertainty) {
+        this.errorMessage = UNCERTAIN_SERIES;
+        if (!this.seriesLoaded) {
+          this.loadSeries(true);
+          return;
+        }
+        dialog = {
+          title: "Confirmar nuevo intento de serie",
+          description: UNCERTAIN_SERIES
+            + " Confirma solo después de revisar el resultado anterior.\n\n"
+            + (dialog?.description ?? (operation.kind === "create" ? "Crear serie inactiva: " : "Actualizar serie como inactiva: ")
+              + this.seriesDescription(operation.kind === "deactivate" ? operation.row : operation.payload)),
+          confirmText: "Confirmar nuevo intento",
+          cancelText: "Cancelar",
+          variant: dialog?.variant ?? "warning",
+        };
+      }
+
+      const confirmed = from(dialog ? this.confirmDialogService.confirm(dialog) : [true]);
+      const result = await lastValueFrom(confirmed.pipe(
+        switchMap(ok => ok && this.canDispatch(intent) ? this.authService.me(context).pipe(take(1)) : EMPTY),
+        switchMap(profile => {
+          if (!Array.isArray(profile?.roles) || !profile.roles.includes("ADMIN")) {
+            if (this.ownsIntent(intent)) {
+              this.retireView("La sesión actual ya no tiene permiso para gestionar series de facturacion.");
+            }
+            return EMPTY;
+          }
+          if (!this.canDispatch(intent)) return EMPTY;
+          intent.dispatched = true;
+          return this.sendSeriesOperation(operation, context);
+        }),
+        takeUntil(this.retired$),
+      ), { defaultValue: undefined });
+      if (result === undefined || !this.ownsIntent(intent)) return;
+      if (result) this.handleSeriesSuccess(intent);
+      else this.markUncertain(operation);
+    } catch (error) {
+      if (this.ownsIntent(intent)) this.handleSeriesFailure(intent, error);
+    } finally {
+      if (this.intent === intent) this.intent = null;
+    }
+  }
+
+  private sendSeriesOperation(operation: SeriesOperation, context: HttpContext) {
+    if (operation.kind === "deactivate") {
+      return this.billingSeriesService.deactivate(operation.row.id, operation.ifMatch, context)
+        .pipe(map(response => response?.body === null));
+    }
+    const response$ = operation.kind === "create"
+      ? this.billingSeriesService.create(operation.payload, context)
+      : this.billingSeriesService.update(operation.row.id, operation.payload, operation.ifMatch, context)
+        .pipe(map(response => response?.body));
+    return response$.pipe(map(body => {
+      const payload = operation.payload;
+      return !!body && Number.isSafeInteger(body.id) && body.id > 0
+        && Number.isSafeInteger(body.version) && body.version >= 0
+        && (!operation.row || body.id === operation.row.id)
+        && body.documentType === payload.documentType && body.series === payload.series
+        && body.environment === payload.environment && body.active === payload.active
+        && body.currentNumber === payload.currentNumber;
+    }));
+  }
+
+  private seriesIdentity(series: BillingSeriesRequest): string {
+    return series.series + " (" + this.typeLabel(series.documentType) + " - " + series.environment + ")";
+  }
+
+  private seriesDescription(series: BillingSeriesRequest): string {
+    return this.seriesIdentity(series) + ". Próximo correlativo: " + series.currentNumber;
+  }
+
+  private operationKeys({ row, payload }: SeriesOperation): string[] {
+    // A new version or correlativo does not make a lost response attributable.
+    const keys = row ? ["id:" + row.id, this.fiscalKey(row)] : [];
+    if (payload) keys.push(this.fiscalKey(payload));
+    return keys;
+  }
+
+  private fiscalKey({ documentType, series, environment }: BillingSeriesRequest): string {
+    return JSON.stringify([documentType, series, environment]);
+  }
+
+  private markUncertain(operation: SeriesOperation): void {
+    this.operationKeys(operation).forEach(key => this.uncertainSeries.add(key));
+    const target = operation.kind === "deactivate" ? operation.row : operation.payload;
+    this.errorMessage = this.seriesIdentity(target) + ". " + UNCERTAIN_SERIES;
+    this.loadSeries(true);
+  }
+
+  private handleSeriesSuccess(intent: SeriesIntent): void {
+    const { operation } = intent;
+    const formOperation = operation.kind === "create" || operation.kind === "update";
+    const sameDraft = this.sameDraft(intent);
+    if (formOperation && sameDraft) this.closeForm();
+    const messages = {
+      create: "Serie creada correctamente.",
+      update: "Serie actualizada correctamente.",
+      activate: "Serie " + operation.row?.series + " activada.",
+      deactivate: "Serie " + operation.row?.series + " desactivada.",
+    };
+    this.errorMessage = "";
+    const target = operation.kind === "deactivate" ? operation.row : operation.payload;
+    this.successMessage = messages[operation.kind] + " " + this.seriesIdentity(target) + "."
+      + (formOperation && !sameDraft && this.showForm ? " El borrador actual quedó sin enviar." : "");
+    this.loadSeries();
+  }
+
+  private handleSeriesFailure(intent: SeriesIntent, error: unknown): void {
+    if (error instanceof BoundAuthSessionError) {
+      this.retireView("La sesión de Series cambió o no se pudo verificar. Vuelve a abrir la pantalla.");
       return;
     }
-
-    this.loading = true;
-    if (!preserveError) {
-      this.errorMessage = "";
+    if (error instanceof HttpErrorResponse && (error.status === 401 || error.status === 403)) {
+      this.retireView("No se pudo autorizar esta operación. Vuelve a abrir Series con una sesión válida.");
+      return;
     }
+    if (!intent.dispatched) {
+      this.errorMessage = "No se pudo verificar el permiso vigente. Revisa los datos antes de volver a intentarlo.";
+      return;
+    }
+    const { operation } = intent;
+    const target = operation.kind === "deactivate" ? operation.row : operation.payload;
+    if (this.isConcurrencyPreconditionError(error)) {
+      if (operation.kind === "update" && this.sameDraft(intent)) this.closeForm();
+      this.errorMessage = this.seriesIdentity(target) + ". " + this.concurrencyPreconditionMessage(error);
+      this.loadSeries(true);
+      return;
+    }
+    if (error instanceof HttpErrorResponse && [400, 404, 409, 422].includes(error.status)) {
+      const fallback = operation.kind === "deactivate" ? "No se pudo desactivar la serie."
+        : operation.kind === "activate" ? "No se pudo activar la serie." : "No se pudo guardar la serie.";
+      this.errorMessage = this.seriesIdentity(target) + ". " + this.toOperationalSeriesError(error, fallback);
+      return;
+    }
+    this.markUncertain(intent.operation);
+  }
 
-    this.billingSeriesService.list().subscribe({
-      next: (rows) => {
-        this.loading = false;
-        this.seriesRows = rows;
+  private loadSeries(preserveError = false): void {
+    const context = this.viewContext;
+    if (!context || !this.ownsView() || !this.canManage || this.loadingSeries) return;
+    this.loadingSeries = true;
+    this.seriesLoaded = false;
+    if (!preserveError) this.errorMessage = "";
+    this.billingSeriesService.list(context).pipe(
+      take(1),
+      takeUntil(this.retired$),
+      finalize(() => { this.loadingSeries = false; }),
+    ).subscribe({
+      next: rows => {
+        if (!this.ownsView()) return;
+        if (Array.isArray(rows)) {
+          this.seriesRows = rows;
+          this.seriesLoaded = true;
+        } else if (!preserveError) this.errorMessage = "No se pudo cargar las series.";
       },
       error: (error: unknown) => {
-        this.loading = false;
-        this.errorMessage = this.toOperationalSeriesError(
-          error,
-          "No se pudo cargar las series.",
-        );
+        if (!this.ownsView()) return;
+        if (error instanceof BoundAuthSessionError) {
+          this.retireView("La sesión de Series cambió o no se pudo verificar. Vuelve a abrir la pantalla.");
+        } else if (error instanceof HttpErrorResponse && (error.status === 401 || error.status === 403)) {
+          this.retireView("No se pudo autorizar la lectura. Vuelve a abrir Series con una sesión válida.");
+        } else if (!preserveError) {
+          this.errorMessage = this.toOperationalSeriesError(error, "No se pudo cargar las series.");
+        }
       },
     });
   }
@@ -1025,17 +1212,6 @@ export class BillingSeriesPageComponent implements OnInit {
 
   private isConcurrencyPreconditionError(error: unknown): boolean {
     return error instanceof HttpErrorResponse && (error.status === 412 || error.status === 428);
-  }
-
-  private handleConcurrencyPreconditionError(error: unknown): void {
-    this.loading = false;
-    this.successMessage = "";
-    this.errorMessage = this.concurrencyPreconditionMessage(error);
-    this.editingConcurrencyToken = null;
-    if (this.editingId !== null) {
-      this.closeForm();
-    }
-    this.loadSeries(true);
   }
 
   private concurrencyPreconditionMessage(error: unknown): string {
