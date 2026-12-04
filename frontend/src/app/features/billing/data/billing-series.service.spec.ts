@@ -10,6 +10,7 @@ import {
 import { TestBed } from "@angular/core/testing";
 
 import { environment } from "../../../../environments/environment";
+import { BOUND_AUTH_CREDENTIALS, createBoundAuthContext } from "../../../core/auth/bound-auth-context";
 import { BillingSeriesRequest, BillingSeriesResponse } from "./billing.models";
 import {
   BillingSeriesService,
@@ -151,5 +152,31 @@ describe("BillingSeriesService concurrency contract", () => {
 
     expect(status).toBe(412);
     http.expectNone(`${endpoint}/${series.id}`);
+  });
+
+  it("forwards the bound context on list and all writes without adding metadata to the payload", () => {
+    const context = createBoundAuthContext("synthetic-series-owner");
+    const expectContext = (method: string, url: string) => {
+      const request = http.expectOne({ method, url });
+      expect(request.request.context.get(BOUND_AUTH_CREDENTIALS)).toBe(context.get(BOUND_AUTH_CREDENTIALS));
+      return request;
+    };
+    service.list(context).subscribe();
+    expectContext("GET", endpoint).flush([series]);
+    service.create(payload, context).subscribe();
+    const create = expectContext("POST", endpoint);
+    expect(create.request.body).toStrictEqual(payload);
+    create.flush(series, { status: 201, statusText: "Created" });
+    const url = `${endpoint}/${series.id}`;
+    const ifMatch = service.concurrencyToken(series);
+    service.update(series.id, payload, ifMatch, context).subscribe();
+    const update = expectContext("PUT", url);
+    expect(update.request.body).toStrictEqual(payload);
+    expect(update.request.headers.get("If-Match")).toBe(ifMatch);
+    update.flush(series, { headers: { ETag: '"billing-series-7-v4"' } });
+    service.deactivate(series.id, ifMatch, context).subscribe();
+    const deactivate = expectContext("DELETE", url);
+    expect(deactivate.request.headers.get("If-Match")).toBe(ifMatch);
+    deactivate.flush(null, { status: 204, statusText: "No Content" });
   });
 });
