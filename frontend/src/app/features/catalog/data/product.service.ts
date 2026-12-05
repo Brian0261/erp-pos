@@ -72,8 +72,8 @@ export class ProductService {
     });
   }
 
-  getById(id: number): Observable<Product> {
-    return this.http.get<Product>(`${this.endpoint}/${id}`);
+  getById(id: number, context?: HttpContext): Observable<Product> {
+    return this.http.get<Product>(`${this.endpoint}/${id}`, { context });
   }
 
   create(payload: ProductCreateRequest): Observable<Product> {
@@ -84,7 +84,7 @@ export class ProductService {
     return this.http.put<Product>(`${this.endpoint}/${id}`, payload);
   }
 
-  deactivate(id: number): Observable<void> {
-    return this.http.delete<void>(`${this.endpoint}/${id}`);
+  deactivate(id: number, context?: HttpContext): Observable<void> {
+    return this.http.delete<void>(`${this.endpoint}/${id}`, { context });
   }
 }

@@ -1,4 +1,4 @@
-import { HttpClient, HttpParams } from "@angular/common/http";
+import { HttpClient, HttpContext, HttpParams } from "@angular/common/http";
 import { Injectable } from "@angular/core";
 import { Observable } from "rxjs";
 
@@ -68,6 +68,7 @@ export class EcommerceAdminService {
     size: number,
     filters: OnlineProfileListFilters = {},
     sort = "updatedAt,desc",
+    context?: HttpContext,
   ): Observable<EcommerceAdminPageResponse<EcommerceAdminOnlineProfileSummaryResponse>> {
     let params = new HttpParams()
       .set("page", String(page))
@@ -99,18 +100,19 @@ export class EcommerceAdminService {
 
     return this.http.get<EcommerceAdminPageResponse<EcommerceAdminOnlineProfileSummaryResponse>>(
       `${this.endpoint}/products/online-profiles`,
-      { params },
+      { params, context },
     );
   }
 
   listOnlineProfileStatuses(
     productIds: number[],
+    context?: HttpContext,
   ): Observable<EcommerceAdminOnlineProfileStatusResponse[]> {
     const params = new HttpParams().set("productIds", productIds.join(","));
 
     return this.http.get<EcommerceAdminOnlineProfileStatusResponse[]>(
       `${this.endpoint}/products/online-profile-status`,
-      { params },
+      { params, context },
     );
   }
 
@@ -120,10 +122,11 @@ export class EcommerceAdminService {
     );
   }
 
-  createOnlineProfile(productId: number): Observable<EcommerceAdminOnlineProfileDetailResponse> {
+  createOnlineProfile(productId: number, context?: HttpContext): Observable<EcommerceAdminOnlineProfileDetailResponse> {
     return this.http.post<EcommerceAdminOnlineProfileDetailResponse>(
       `${this.endpoint}/products/${productId}/online-profile`,
       {},
+      { context },
     );
   }
 
@@ -288,8 +291,8 @@ export class EcommerceAdminService {
     );
   }
 
-  listBrands(): Observable<EcommerceAdminBrandResponse[]> {
-    return this.http.get<EcommerceAdminBrandResponse[]>(`${this.endpoint}/brands`);
+  listBrands(context?: HttpContext): Observable<EcommerceAdminBrandResponse[]> {
+    return this.http.get<EcommerceAdminBrandResponse[]>(`${this.endpoint}/brands`, { context });
   }
 
   getBrand(id: number): Observable<EcommerceAdminBrandResponse> {
@@ -314,9 +317,10 @@ export class EcommerceAdminService {
     );
   }
 
-  listOnlineCategories(): Observable<EcommerceAdminOnlineCategoryResponse[]> {
+  listOnlineCategories(context?: HttpContext): Observable<EcommerceAdminOnlineCategoryResponse[]> {
     return this.http.get<EcommerceAdminOnlineCategoryResponse[]>(
       `${this.endpoint}/online-categories`,
+      { context },
     );
   }
 
