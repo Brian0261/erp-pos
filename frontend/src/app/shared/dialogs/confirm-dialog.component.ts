@@ -7,7 +7,7 @@ import { ConfirmDialogService } from "./confirm-dialog.service";
     selector: "app-confirm-dialog",
     imports: [CommonModule],
     template: `
-    <ng-container *ngIf="dialogService.state$ | async as state">
+    @if (dialogService.state$ | async; as state) {
       <section
         class="confirm-dialog-backdrop"
         [class.confirm-dialog-backdrop--warning]="state.variant === 'warning'"
@@ -40,13 +40,17 @@ import { ConfirmDialogService } from "./confirm-dialog.service";
             [attr.tabindex]="isExtendedDescription(state.description) ? 0 : null"
             [attr.role]="isExtendedDescription(state.description) ? 'region' : null"
             [attr.aria-label]="isExtendedDescription(state.description) ? 'Detalles de la confirmación' : null">
-            <strong class="confirm-dialog__highlight" *ngIf="state.highlightText">{{ state.highlightText }}</strong>
-            <ng-container *ngIf="isExtendedDescription(state.description); else simpleDescription">
-              <p class="confirm-dialog__description" *ngFor="let line of descriptionLines(state.description)">{{ line }}</p>
-            </ng-container>
-            <ng-template #simpleDescription>
+            @if (state.highlightText) {
+              <strong class="confirm-dialog__highlight">{{ state.highlightText }}</strong>
+            }
+            @if (isExtendedDescription(state.description)) {
+              @for (line of descriptionLines(state.description); track $index) {
+                <p class="confirm-dialog__description">{{ line }}</p>
+              }
+            } @else {
               <p id="confirmDialogDescription" class="confirm-dialog__description">{{ state.description }}</p>
-            </ng-template>
+            }
+
           </div>
 
           <footer class="confirm-dialog__actions">
@@ -72,7 +76,7 @@ import { ConfirmDialogService } from "./confirm-dialog.service";
           </footer>
         </article>
       </section>
-    </ng-container>
+    }
   `,
     styles: [
         `

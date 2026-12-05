@@ -52,7 +52,9 @@ import { AuthService } from "../../core/auth/auth.service";
             />
           </label>
 
-          <p class="error" *ngIf="errorMessage">{{ errorMessage }}</p>
+          @if (errorMessage) {
+            <p class="error">{{ errorMessage }}</p>
+          }
 
           <button type="submit" [disabled]="form.invalid || loading">
             {{ loading ? "Ingresando..." : "Ingresar" }}
