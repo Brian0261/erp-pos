@@ -23,12 +23,16 @@ import { ReportsService } from "./data/reports.service";
         </div>
       </header>
 
-      <p class="ui-alert ui-alert--error" *ngIf="permissionMessage">
-        {{ permissionMessage }}
-      </p>
-      <p class="ui-alert ui-alert--error" *ngIf="errorMessage">
-        {{ errorMessage }}
-      </p>
+      @if (permissionMessage) {
+        <p class="ui-alert ui-alert--error">
+          {{ permissionMessage }}
+        </p>
+      }
+      @if (errorMessage) {
+        <p class="ui-alert ui-alert--error">
+          {{ errorMessage }}
+        </p>
+      }
 
       <section class="ui-module-section">
         <header class="ui-module-section__head">
@@ -70,40 +74,42 @@ import { ReportsService } from "./data/reports.service";
         </form>
       </section>
 
-      <section class="ui-kpi-grid" *ngIf="report">
-        <article class="ui-kpi-card">
-          <p class="ui-kpi-label">Total cotizaciones</p>
-          <p class="ui-kpi-value">{{ report.totalQuotes }}</p>
-        </article>
-        <article class="ui-kpi-card">
-          <p class="ui-kpi-label">Convertidas</p>
-          <p class="ui-kpi-value">{{ report.convertedQuotes }}</p>
-        </article>
-        <article class="ui-kpi-card">
-          <p class="ui-kpi-label">Canceladas</p>
-          <p class="ui-kpi-value">{{ report.cancelledQuotes }}</p>
-        </article>
-        <article class="ui-kpi-card">
-          <p class="ui-kpi-label">Tasa de conversion (%)</p>
-          <p class="ui-kpi-value">
-            {{ numberOf(report.conversionRate) | number: "1.2-2" }}
-          </p>
-          <p class="quotes-rate-chip">
-            <span
-              class="ui-chip"
-              [ngClass]="conversionChipClass(report.conversionRate)"
-            >
-              {{ conversionLabel(report.conversionRate) }}
-            </span>
-          </p>
-        </article>
-        <article class="ui-kpi-card">
-          <p class="ui-kpi-label">Monto convertido</p>
-          <p class="ui-kpi-value">
-            {{ numberOf(report.totalConvertedAmount) | number: "1.2-2" }}
-          </p>
-        </article>
-      </section>
+      @if (report) {
+        <section class="ui-kpi-grid">
+          <article class="ui-kpi-card">
+            <p class="ui-kpi-label">Total cotizaciones</p>
+            <p class="ui-kpi-value">{{ report.totalQuotes }}</p>
+          </article>
+          <article class="ui-kpi-card">
+            <p class="ui-kpi-label">Convertidas</p>
+            <p class="ui-kpi-value">{{ report.convertedQuotes }}</p>
+          </article>
+          <article class="ui-kpi-card">
+            <p class="ui-kpi-label">Canceladas</p>
+            <p class="ui-kpi-value">{{ report.cancelledQuotes }}</p>
+          </article>
+          <article class="ui-kpi-card">
+            <p class="ui-kpi-label">Tasa de conversion (%)</p>
+            <p class="ui-kpi-value">
+              {{ numberOf(report.conversionRate) | number: "1.2-2" }}
+            </p>
+            <p class="quotes-rate-chip">
+              <span
+                class="ui-chip"
+                [ngClass]="conversionChipClass(report.conversionRate)"
+              >
+                {{ conversionLabel(report.conversionRate) }}
+              </span>
+            </p>
+          </article>
+          <article class="ui-kpi-card">
+            <p class="ui-kpi-label">Monto convertido</p>
+            <p class="ui-kpi-value">
+              {{ numberOf(report.totalConvertedAmount) | number: "1.2-2" }}
+            </p>
+          </article>
+        </section>
+      }
     </section>
   `,
     styles: [

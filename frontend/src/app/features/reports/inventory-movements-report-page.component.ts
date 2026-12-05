@@ -22,12 +22,16 @@ import { ReportsService } from "./data/reports.service";
         </div>
       </header>
 
-      <p class="ui-alert ui-alert--error" *ngIf="permissionMessage">
-        {{ permissionMessage }}
-      </p>
-      <p class="ui-alert ui-alert--error" *ngIf="errorMessage">
-        {{ errorMessage }}
-      </p>
+      @if (permissionMessage) {
+        <p class="ui-alert ui-alert--error">
+          {{ permissionMessage }}
+        </p>
+      }
+      @if (errorMessage) {
+        <p class="ui-alert ui-alert--error">
+          {{ errorMessage }}
+        </p>
+      }
 
       <section class="ui-module-section">
         <header class="ui-module-section__head">
@@ -105,31 +109,35 @@ import { ReportsService } from "./data/reports.service";
               </tr>
             </thead>
             <tbody>
-              <tr *ngFor="let row of items">
-                <td>{{ row.createdAt | date: "yyyy-MM-dd HH:mm" }}</td>
-                <td>
-                  <span
-                    class="ui-chip"
-                    [ngClass]="movementChipClass(row.movementType)"
-                  >
-                    {{ row.movementType }}
-                  </span>
-                </td>
-                <td>{{ row.productName }}</td>
-                <td>{{ row.warehouseName }}</td>
-                <td>{{ numberOf(row.quantity) | number: "1.2-2" }}</td>
-                <td>{{ numberOf(row.previousStock) | number: "1.2-2" }}</td>
-                <td>{{ numberOf(row.newStock) | number: "1.2-2" }}</td>
-                <td>{{ row.reason || "-" }}</td>
-                <td>{{ row.createdBy || "-" }}</td>
-              </tr>
-              <tr *ngIf="!loading && items.length === 0">
-                <td colspan="9" class="ui-table__empty">
-                  <div class="ui-empty-state">
-                    No hay movimientos para los filtros seleccionados.
-                  </div>
-                </td>
-              </tr>
+              @for (row of items; track row) {
+                <tr>
+                  <td>{{ row.createdAt | date: "yyyy-MM-dd HH:mm" }}</td>
+                  <td>
+                    <span
+                      class="ui-chip"
+                      [ngClass]="movementChipClass(row.movementType)"
+                    >
+                      {{ row.movementType }}
+                    </span>
+                  </td>
+                  <td>{{ row.productName }}</td>
+                  <td>{{ row.warehouseName }}</td>
+                  <td>{{ numberOf(row.quantity) | number: "1.2-2" }}</td>
+                  <td>{{ numberOf(row.previousStock) | number: "1.2-2" }}</td>
+                  <td>{{ numberOf(row.newStock) | number: "1.2-2" }}</td>
+                  <td>{{ row.reason || "-" }}</td>
+                  <td>{{ row.createdBy || "-" }}</td>
+                </tr>
+              }
+              @if (!loading && items.length === 0) {
+                <tr>
+                  <td colspan="9" class="ui-table__empty">
+                    <div class="ui-empty-state">
+                      No hay movimientos para los filtros seleccionados.
+                    </div>
+                  </td>
+                </tr>
+              }
             </tbody>
           </table>
         </div>

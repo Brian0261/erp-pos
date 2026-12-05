@@ -23,12 +23,16 @@ import { ReportsService } from "./data/reports.service";
         </div>
       </header>
 
-      <p class="ui-alert ui-alert--error" *ngIf="permissionMessage">
-        {{ permissionMessage }}
-      </p>
-      <p class="ui-alert ui-alert--error" *ngIf="errorMessage">
-        {{ errorMessage }}
-      </p>
+      @if (permissionMessage) {
+        <p class="ui-alert ui-alert--error">
+          {{ permissionMessage }}
+        </p>
+      }
+      @if (errorMessage) {
+        <p class="ui-alert ui-alert--error">
+          {{ errorMessage }}
+        </p>
+      }
 
       <section class="ui-module-section">
         <header class="ui-module-section__head">
@@ -99,25 +103,29 @@ import { ReportsService } from "./data/reports.service";
               </tr>
             </thead>
             <tbody>
-              <tr *ngFor="let row of items; index as i">
-                <td>
-                  <span class="ui-chip" [ngClass]="rankingChipClass(i)">
-                    {{ i + 1 }}
-                  </span>
-                </td>
-                <td>{{ row.productName }}</td>
-                <td>{{ row.sku }}</td>
-                <td>{{ row.barcode || "-" }}</td>
-                <td>{{ numberOf(row.quantitySold) | number: "1.2-2" }}</td>
-                <td>{{ numberOf(row.totalAmount) | number: "1.2-2" }}</td>
-              </tr>
-              <tr *ngIf="!loading && items.length === 0">
-                <td colspan="6" class="ui-table__empty">
-                  <div class="ui-empty-state">
-                    No hay datos para los filtros seleccionados.
-                  </div>
-                </td>
-              </tr>
+              @for (row of items; track row; let i = $index) {
+                <tr>
+                  <td>
+                    <span class="ui-chip" [ngClass]="rankingChipClass(i)">
+                      {{ i + 1 }}
+                    </span>
+                  </td>
+                  <td>{{ row.productName }}</td>
+                  <td>{{ row.sku }}</td>
+                  <td>{{ row.barcode || "-" }}</td>
+                  <td>{{ numberOf(row.quantitySold) | number: "1.2-2" }}</td>
+                  <td>{{ numberOf(row.totalAmount) | number: "1.2-2" }}</td>
+                </tr>
+              }
+              @if (!loading && items.length === 0) {
+                <tr>
+                  <td colspan="6" class="ui-table__empty">
+                    <div class="ui-empty-state">
+                      No hay datos para los filtros seleccionados.
+                    </div>
+                  </td>
+                </tr>
+              }
             </tbody>
           </table>
         </div>
