@@ -49,252 +49,286 @@ const UNCERTAIN_ACTION = "No se pudo confirmar el resultado. Verifica el estado 
           <h1 #viewHeading class="ui-page-title" tabindex="-1">Productos</h1>
         </div>
         <div class="header-actions">
-          <a
-            *ngIf="isAdmin"
-            routerLink="/catalogo/productos/importar"
-            class="ui-button ui-button--secondary"
-            >Importar productos</a
-          >
-          <a
-            *ngIf="canView"
-            routerLink="/catalogo/productos/nuevo"
-            class="ui-button ui-button--primary"
-            >Crear producto</a
-          >
+          @if (isAdmin) {
+            <a
+              routerLink="/catalogo/productos/importar"
+              class="ui-button ui-button--secondary"
+              >Importar productos</a
+            >
+          }
+          @if (canView) {
+            <a
+              routerLink="/catalogo/productos/nuevo"
+              class="ui-button ui-button--primary"
+              >Crear producto</a
+            >
+          }
         </div>
       </header>
 
-      <form *ngIf="canView" [formGroup]="searchForm" (ngSubmit)="onSearch()" class="search-panel">
-        <div class="search-panel__primary">
-          <label class="search-field search-field--query">
-            <span>Busqueda rapida</span>
-            <input
-              type="text"
-              formControlName="q"
-              placeholder="Nombre, SKU o codigo de barras"
-            />
-          </label>
+      @if (canView) {
+        <form [formGroup]="searchForm" (ngSubmit)="onSearch()" class="search-panel">
+          <div class="search-panel__primary">
+            <label class="search-field search-field--query">
+              <span>Busqueda rapida</span>
+              <input
+                type="text"
+                formControlName="q"
+                placeholder="Nombre, SKU o codigo de barras"
+              />
+            </label>
 
-          <div class="search-actions">
-            <button type="submit" class="ui-button ui-button--primary">
-              Buscar
+            <div class="search-actions">
+              <button type="submit" class="ui-button ui-button--primary">
+                Buscar
+              </button>
+              <button
+                type="button"
+                class="ui-button ui-button--secondary"
+                (click)="clearSearch()"
+              >
+                Limpiar
+              </button>
+            </div>
+          </div>
+
+          <div class="search-panel__secondary">
+            <label class="search-field">
+              <span>Categoria</span>
+              <select formControlName="categoryId" (change)="applySelectFilters()">
+                <option value="">Todas</option>
+                @for (category of categories; track category) {
+                  <option [value]="category.id">
+                    {{ category.name }}
+                  </option>
+                }
+              </select>
+            </label>
+
+            <label class="search-field">
+              <span>Estado</span>
+              <select formControlName="active" (change)="applySelectFilters()">
+                <option value="">Todos</option>
+                <option value="true">Activo</option>
+                <option value="false">Inactivo</option>
+              </select>
+            </label>
+
+            <label class="search-field">
+              <span>Codigo de barras</span>
+              <select formControlName="barcodeStatus" (change)="applySelectFilters()">
+                <option value="">Todos</option>
+                <option value="WITH_BARCODE">Con codigo</option>
+                <option value="WITHOUT_BARCODE">Sin codigo</option>
+              </select>
+            </label>
+          </div>
+        </form>
+      }
+
+      <div role="status" aria-atomic="true" data-status="view" [class.ui-live-empty]="!loading && !statusMessage">
+        @if (loading || statusMessage) {
+          <p class="ui-alert ui-alert--info">{{ statusMessage || "Cargando productos…" }}</p>
+        }
+      </div>
+      <div role="status" aria-atomic="true" data-status="references" [class.ui-live-empty]="!referenceMessage">
+        @if (referenceMessage) {
+          <p class="ui-alert ui-alert--info">{{ referenceMessage }}</p>
+        }
+      </div>
+      <div role="status" aria-atomic="true" data-status="action" [class.ui-live-empty]="!actionNotice">
+        @if (actionNotice) {
+          <p class="ui-alert" [class.ui-alert--info]="actionPending" [class.ui-alert--success]="!actionPending">{{ actionNotice }}</p>
+        }
+      </div>
+      <div role="alert" aria-atomic="true" [class.ui-live-empty]="!actionError">
+        @if (actionError) {
+          <p class="ui-alert ui-alert--error">{{ actionError }}</p>
+        }
+      </div>
+      @if (actionUncertain) {
+        <div>
+          <button type="button" class="ui-button ui-button--secondary" [disabled]="checkingOutcome" data-verify-catalog-action (click)="verifyActionOutcome()">
+            Verificar estado
+          </button>
+        </div>
+      }
+      @if (actionPending && !actionUncertain) {
+        <p class="ui-muted">Acción de catálogo en curso.</p>
+      }
+      <div role="alert" aria-atomic="true" data-alert="read" [class.ui-live-empty]="!errorMessage">
+        @if (errorMessage) {
+          <p class="ui-alert ui-alert--error">{{ errorMessage }}</p>
+        }
+      </div>
+      @if (reviewOnlineProfileProductId) {
+        <p class="ui-alert ui-alert--info">
+          El producto ya tiene un perfil online.
+          <a [routerLink]="['/ecommerce-admin/perfiles', reviewOnlineProfileProductId]">
+            Revisar perfil online
+          </a>
+        </p>
+      }
+
+      @if (canView && !loading && !dirtySearch && !listFailed) {
+        <div class="ui-table-wrapper table-scroll">
+          <table class="ui-table catalog-table">
+            <colgroup>
+              <col class="col-sku" />
+              <col class="col-barcode" />
+              <col class="col-name" />
+              <col class="col-category" />
+              <col class="col-unit" />
+              <col class="col-price" />
+              <col class="col-state" />
+              <col class="col-ecommerce" />
+              <col class="col-actions" />
+            </colgroup>
+            <thead>
+              <tr>
+                <th>SKU</th>
+                <th>Codigo de barras</th>
+                <th>Nombre</th>
+                <th>Categoria</th>
+                <th>Unidad</th>
+                <th class="cell-right">Precio venta</th>
+                <th>Estado</th>
+                <th>Ecommerce</th>
+                <th>Acciones</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (product of products; track product) {
+                <tr>
+                  <td class="cell-code">{{ product.sku }}</td>
+                  <td class="cell-code">{{ barcodeLabel(product.barcode) }}</td>
+                  <td class="cell-name" [title]="product.name">{{ product.name }}</td>
+                  <td>{{ categoryLabel(product.categoryId) }}</td>
+                  <td>{{ unitLabel(product.unitId) }}</td>
+                  <td class="cell-right">
+                    S/ {{ product.salePrice | number: "1.2-2" }}
+                  </td>
+                  <td>
+                    <span
+                      class="ui-badge"
+                      [class.ui-badge--success]="product.active"
+                      [class.ui-badge--danger]="!product.active"
+                    >
+                      {{ product.active ? "Activo" : "Inactivo" }}
+                    </span>
+                  </td>
+                  <td>
+                    <span
+                      class="online-status-badge"
+                      [ngClass]="onlineProfileBadgeClass(product.id)"
+                      [title]="onlineProfileBadgeTitle(product.id)"
+                    >
+                      {{ onlineProfileBadgeLabel(product.id) }}
+                    </span>
+                  </td>
+                  <td class="actions">
+                    <a
+                      class="ui-button ui-button--secondary"
+                      [routerLink]="['/catalogo/productos', product.id, 'editar']"
+                    >
+                      Editar
+                    </a>
+                    @if (hasOnlineProfile(product.id)) {
+                      <a
+                        class="ui-button ui-button--secondary"
+                        [routerLink]="['/ecommerce-admin/perfiles', product.id]"
+                        title="Revisar perfil online"
+                      >
+                        Revisar
+                      </a>
+                    }
+                    @if (canCreateOnlineProfile(product.id)) {
+                      <button
+                         type="button"
+                         class="ui-button ui-button--secondary"
+                          [disabled]="loading || loadingOnlineStatuses" [attr.aria-disabled]="actionPending || null"
+                          (click)="createOnlineProfile(product)"
+                          title="Crear perfil online"
+                        >
+                        Crear perfil
+                      </button>
+                    }
+                    <button
+                       type="button"
+                       class="ui-button ui-button--secondary action-deactivate"
+                       [disabled]="loading || !product.active || !isAdmin" [attr.aria-disabled]="actionPending || null"
+                       (click)="deactivate(product)"
+                     >
+                      Desactivar
+                    </button>
+                  </td>
+                </tr>
+              }
+              @if (products.length === 0) {
+                <tr>
+                  <td colspan="9" class="ui-table__empty">
+                    <div class="ui-empty-state">No hay productos para mostrar.</div>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+
+      @if (canView && !loading && !dirtySearch && !listFailed) {
+        <footer class="pagination">
+          <p class="ui-muted pagination-copy">
+            Pagina {{ page + 1 }} de {{ totalPages }} -
+            {{ totalElements }} resultados
+          </p>
+
+          <div class="pagination-actions">
+            @if (totalPages > 1) {
+              <div class="page-jump">
+                <label class="page-jump__label" for="pageJumpInput">Ir a pág.</label>
+                <input
+                  id="pageJumpInput"
+                  class="page-jump__input"
+                  type="text"
+                  inputmode="numeric"
+                  pattern="[0-9]*"
+                  [value]="pageJumpValue"
+                  (input)="onPageJumpInput($event)"
+                  (keydown)="onPageJumpKeydown($event)"
+                  [attr.aria-invalid]="!isPageJumpValid()"
+                  [disabled]="loading"
+                />
+                <button
+                  type="button"
+                  class="ui-button ui-button--secondary page-jump__button"
+                  (click)="goToPageJump()"
+                  [disabled]="!isPageJumpValid() || loading"
+                >
+                  Ir
+                </button>
+              </div>
+            }
+
+            <button
+              type="button"
+              class="ui-button ui-button--secondary"
+              (click)="previousPage()"
+              [disabled]="page === 0 || loading"
+            >
+              Anterior
             </button>
             <button
               type="button"
               class="ui-button ui-button--secondary"
-              (click)="clearSearch()"
+              (click)="nextPage()"
+              [disabled]="page + 1 >= totalPages || loading"
             >
-              Limpiar
+              Siguiente
             </button>
           </div>
-        </div>
-
-        <div class="search-panel__secondary">
-          <label class="search-field">
-            <span>Categoria</span>
-            <select formControlName="categoryId" (change)="applySelectFilters()">
-              <option value="">Todas</option>
-              <option *ngFor="let category of categories" [value]="category.id">
-                {{ category.name }}
-              </option>
-            </select>
-          </label>
-
-          <label class="search-field">
-            <span>Estado</span>
-            <select formControlName="active" (change)="applySelectFilters()">
-              <option value="">Todos</option>
-              <option value="true">Activo</option>
-              <option value="false">Inactivo</option>
-            </select>
-          </label>
-
-          <label class="search-field">
-            <span>Codigo de barras</span>
-            <select formControlName="barcodeStatus" (change)="applySelectFilters()">
-              <option value="">Todos</option>
-              <option value="WITH_BARCODE">Con codigo</option>
-              <option value="WITHOUT_BARCODE">Sin codigo</option>
-            </select>
-          </label>
-        </div>
-      </form>
-
-      <div role="status" aria-atomic="true" data-status="view" [class.ui-live-empty]="!loading && !statusMessage">
-        <p class="ui-alert ui-alert--info" *ngIf="loading || statusMessage">{{ statusMessage || "Cargando productos…" }}</p>
-      </div>
-      <div role="status" aria-atomic="true" data-status="references" [class.ui-live-empty]="!referenceMessage">
-        <p class="ui-alert ui-alert--info" *ngIf="referenceMessage">{{ referenceMessage }}</p>
-      </div>
-      <div role="status" aria-atomic="true" data-status="action" [class.ui-live-empty]="!actionNotice">
-        <p class="ui-alert" [class.ui-alert--info]="actionPending" [class.ui-alert--success]="!actionPending" *ngIf="actionNotice">{{ actionNotice }}</p>
-      </div>
-      <div role="alert" aria-atomic="true" [class.ui-live-empty]="!actionError">
-        <p class="ui-alert ui-alert--error" *ngIf="actionError">{{ actionError }}</p>
-      </div>
-      <div *ngIf="actionUncertain">
-        <button type="button" class="ui-button ui-button--secondary" [disabled]="checkingOutcome" data-verify-catalog-action (click)="verifyActionOutcome()">
-          Verificar estado
-        </button>
-      </div>
-      <p *ngIf="actionPending && !actionUncertain" class="ui-muted">Acción de catálogo en curso.</p>
-      <div role="alert" aria-atomic="true" data-alert="read" [class.ui-live-empty]="!errorMessage">
-        <p class="ui-alert ui-alert--error" *ngIf="errorMessage">{{ errorMessage }}</p>
-      </div>
-      <p class="ui-alert ui-alert--info" *ngIf="reviewOnlineProfileProductId">
-        El producto ya tiene un perfil online.
-        <a [routerLink]="['/ecommerce-admin/perfiles', reviewOnlineProfileProductId]">
-          Revisar perfil online
-        </a>
-      </p>
-
-      <div class="ui-table-wrapper table-scroll" *ngIf="canView && !loading && !dirtySearch && !listFailed">
-        <table class="ui-table catalog-table">
-          <colgroup>
-            <col class="col-sku" />
-            <col class="col-barcode" />
-            <col class="col-name" />
-            <col class="col-category" />
-            <col class="col-unit" />
-            <col class="col-price" />
-            <col class="col-state" />
-            <col class="col-ecommerce" />
-            <col class="col-actions" />
-          </colgroup>
-          <thead>
-            <tr>
-              <th>SKU</th>
-              <th>Codigo de barras</th>
-              <th>Nombre</th>
-              <th>Categoria</th>
-              <th>Unidad</th>
-              <th class="cell-right">Precio venta</th>
-              <th>Estado</th>
-              <th>Ecommerce</th>
-              <th>Acciones</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr *ngFor="let product of products">
-              <td class="cell-code">{{ product.sku }}</td>
-              <td class="cell-code">{{ barcodeLabel(product.barcode) }}</td>
-              <td class="cell-name" [title]="product.name">{{ product.name }}</td>
-              <td>{{ categoryLabel(product.categoryId) }}</td>
-              <td>{{ unitLabel(product.unitId) }}</td>
-              <td class="cell-right">
-                S/ {{ product.salePrice | number: "1.2-2" }}
-              </td>
-              <td>
-                <span
-                  class="ui-badge"
-                  [class.ui-badge--success]="product.active"
-                  [class.ui-badge--danger]="!product.active"
-                >
-                  {{ product.active ? "Activo" : "Inactivo" }}
-                </span>
-              </td>
-              <td>
-                <span
-                  class="online-status-badge"
-                  [ngClass]="onlineProfileBadgeClass(product.id)"
-                  [title]="onlineProfileBadgeTitle(product.id)"
-                >
-                  {{ onlineProfileBadgeLabel(product.id) }}
-                </span>
-              </td>
-              <td class="actions">
-                <a
-                  class="ui-button ui-button--secondary"
-                  [routerLink]="['/catalogo/productos', product.id, 'editar']"
-                >
-                  Editar
-                </a>
-                <a
-                  *ngIf="hasOnlineProfile(product.id)"
-                  class="ui-button ui-button--secondary"
-                  [routerLink]="['/ecommerce-admin/perfiles', product.id]"
-                  title="Revisar perfil online"
-                >
-                  Revisar
-                </a>
-                <button
-                   *ngIf="canCreateOnlineProfile(product.id)"
-                   type="button"
-                   class="ui-button ui-button--secondary"
-                    [disabled]="loading || loadingOnlineStatuses" [attr.aria-disabled]="actionPending || null"
-                    (click)="createOnlineProfile(product)"
-                    title="Crear perfil online"
-                  >
-                  Crear perfil
-                </button>
-                <button
-                   type="button"
-                   class="ui-button ui-button--secondary action-deactivate"
-                   [disabled]="loading || !product.active || !isAdmin" [attr.aria-disabled]="actionPending || null"
-                   (click)="deactivate(product)"
-                 >
-                  Desactivar
-                </button>
-              </td>
-            </tr>
-            <tr *ngIf="products.length === 0">
-              <td colspan="9" class="ui-table__empty">
-                <div class="ui-empty-state">No hay productos para mostrar.</div>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-
-      <footer class="pagination" *ngIf="canView && !loading && !dirtySearch && !listFailed">
-        <p class="ui-muted pagination-copy">
-          Pagina {{ page + 1 }} de {{ totalPages }} -
-          {{ totalElements }} resultados
-        </p>
-
-        <div class="pagination-actions">
-          <div class="page-jump" *ngIf="totalPages > 1">
-            <label class="page-jump__label" for="pageJumpInput">Ir a pág.</label>
-            <input
-              id="pageJumpInput"
-              class="page-jump__input"
-              type="text"
-              inputmode="numeric"
-              pattern="[0-9]*"
-              [value]="pageJumpValue"
-              (input)="onPageJumpInput($event)"
-              (keydown)="onPageJumpKeydown($event)"
-              [attr.aria-invalid]="!isPageJumpValid()"
-              [disabled]="loading"
-            />
-            <button
-              type="button"
-              class="ui-button ui-button--secondary page-jump__button"
-              (click)="goToPageJump()"
-              [disabled]="!isPageJumpValid() || loading"
-            >
-              Ir
-            </button>
-          </div>
-
-          <button
-            type="button"
-            class="ui-button ui-button--secondary"
-            (click)="previousPage()"
-            [disabled]="page === 0 || loading"
-          >
-            Anterior
-          </button>
-          <button
-            type="button"
-            class="ui-button ui-button--secondary"
-            (click)="nextPage()"
-            [disabled]="page + 1 >= totalPages || loading"
-          >
-            Siguiente
-          </button>
-        </div>
-      </footer>
+        </footer>
+      }
     </section>
   `,
     styles: [

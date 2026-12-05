@@ -44,15 +44,16 @@ import { ConfirmDialogService } from "../../shared/dialogs/confirm-dialog.servic
           >
             {{ submitButtonLabel }}
           </button>
-          <button
-            type="button"
-            class="ui-button ui-button--secondary"
-            *ngIf="isEditing"
-            [disabled]="saving"
-            (click)="cancelEdit()"
-          >
-            Cancelar
-          </button>
+          @if (isEditing) {
+            <button
+              type="button"
+              class="ui-button ui-button--secondary"
+              [disabled]="saving"
+              (click)="cancelEdit()"
+            >
+              Cancelar
+            </button>
+          }
         </div>
 
         <div class="field-feedback" aria-live="polite">
@@ -69,12 +70,16 @@ import { ConfirmDialogService } from "../../shared/dialogs/confirm-dialog.servic
         </div>
       </form>
 
-      <p class="ui-alert ui-alert--error" *ngIf="errorMessage">
-        {{ errorMessage }}
-      </p>
-      <p class="ui-alert ui-alert--success" *ngIf="successMessage">
-        {{ successMessage }}
-      </p>
+      @if (errorMessage) {
+        <p class="ui-alert ui-alert--error">
+          {{ errorMessage }}
+        </p>
+      }
+      @if (successMessage) {
+        <p class="ui-alert ui-alert--success">
+          {{ successMessage }}
+        </p>
+      }
 
       <div class="ui-table-wrapper">
         <table class="ui-table">
@@ -88,55 +93,61 @@ import { ConfirmDialogService } from "../../shared/dialogs/confirm-dialog.servic
             </tr>
           </thead>
           <tbody>
-            <tr *ngFor="let unit of units">
-              <td class="cell-code">{{ unit.code }}</td>
-              <td>{{ unit.name }}</td>
-              <td>{{ unit.quantityPolicy === 'WHOLE' ? 'Enteras' : unit.quantityPolicy === 'DECIMAL_2' ? 'Hasta 2 decimales' : 'Sin clasificar · solo enteras' }}</td>
-              <td>
-                <span
-                  class="ui-badge"
-                  [class.ui-badge--success]="unit.active"
-                  [class.ui-badge--danger]="!unit.active"
-                >
-                  {{ unit.active ? "Activa" : "Inactiva" }}
-                </span>
-              </td>
-              <td>
-                <div class="actions">
-                  <button
-                    type="button"
-                    class="ui-button ui-button--secondary"
-                    [disabled]="saving"
-                    (click)="editUnit(unit)"
+            @for (unit of units; track unit) {
+              <tr>
+                <td class="cell-code">{{ unit.code }}</td>
+                <td>{{ unit.name }}</td>
+                <td>{{ unit.quantityPolicy === 'WHOLE' ? 'Enteras' : unit.quantityPolicy === 'DECIMAL_2' ? 'Hasta 2 decimales' : 'Sin clasificar · solo enteras' }}</td>
+                <td>
+                  <span
+                    class="ui-badge"
+                    [class.ui-badge--success]="unit.active"
+                    [class.ui-badge--danger]="!unit.active"
                   >
-                    Editar
-                  </button>
-                  <button
-                    *ngIf="unit.active"
-                    type="button"
-                    class="ui-button ui-button--danger"
-                    [disabled]="saving"
-                    (click)="changeStatus(unit, false)"
-                  >
-                    Desactivar
-                  </button>
-                  <button
-                    *ngIf="!unit.active"
-                    type="button"
-                    class="ui-button ui-button--secondary"
-                    [disabled]="saving"
-                    (click)="changeStatus(unit, true)"
-                  >
-                    Reactivar
-                  </button>
-                </div>
-              </td>
-            </tr>
-            <tr *ngIf="units.length === 0">
-              <td colspan="5" class="ui-table__empty">
-                <div class="ui-empty-state">No hay unidades registradas.</div>
-              </td>
-            </tr>
+                    {{ unit.active ? "Activa" : "Inactiva" }}
+                  </span>
+                </td>
+                <td>
+                  <div class="actions">
+                    <button
+                      type="button"
+                      class="ui-button ui-button--secondary"
+                      [disabled]="saving"
+                      (click)="editUnit(unit)"
+                    >
+                      Editar
+                    </button>
+                    @if (unit.active) {
+                      <button
+                        type="button"
+                        class="ui-button ui-button--danger"
+                        [disabled]="saving"
+                        (click)="changeStatus(unit, false)"
+                      >
+                        Desactivar
+                      </button>
+                    }
+                    @if (!unit.active) {
+                      <button
+                        type="button"
+                        class="ui-button ui-button--secondary"
+                        [disabled]="saving"
+                        (click)="changeStatus(unit, true)"
+                      >
+                        Reactivar
+                      </button>
+                    }
+                  </div>
+                </td>
+              </tr>
+            }
+            @if (units.length === 0) {
+              <tr>
+                <td colspan="5" class="ui-table__empty">
+                  <div class="ui-empty-state">No hay unidades registradas.</div>
+                </td>
+              </tr>
+            }
           </tbody>
         </table>
       </div>

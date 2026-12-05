@@ -26,15 +26,16 @@ import { toHttpErrorMessage } from "./data/http-error-message";
         </div>
 
         <div class="header-actions">
-          <button
-            *ngIf="canManage"
-            type="button"
-            class="ui-button ui-button--primary"
-            (click)="openCreateForm()"
-            [disabled]="loading"
-          >
-            Nueva categoría
-          </button>
+          @if (canManage) {
+            <button
+              type="button"
+              class="ui-button ui-button--primary"
+              (click)="openCreateForm()"
+              [disabled]="loading"
+            >
+              Nueva categoría
+            </button>
+          }
 
           <button
             type="button"
@@ -47,147 +48,174 @@ import { toHttpErrorMessage } from "./data/http-error-message";
         </div>
       </header>
 
-      <p class="ui-alert ui-alert--error" *ngIf="permissionMessage">
-        {{ permissionMessage }}
-      </p>
-      <p class="ui-alert ui-alert--error" *ngIf="errorMessage">
-        {{ errorMessage }}
-      </p>
-      <p class="ui-alert ui-alert--success" *ngIf="successMessage">
-        {{ successMessage }}
-      </p>
-      <p class="ui-alert ui-alert--info" *ngIf="loading">Cargando categorías online...</p>
+      @if (permissionMessage) {
+        <p class="ui-alert ui-alert--error">
+          {{ permissionMessage }}
+        </p>
+      }
+      @if (errorMessage) {
+        <p class="ui-alert ui-alert--error">
+          {{ errorMessage }}
+        </p>
+      }
+      @if (successMessage) {
+        <p class="ui-alert ui-alert--success">
+          {{ successMessage }}
+        </p>
+      }
+      @if (loading) {
+        <p class="ui-alert ui-alert--info">Cargando categorías online...</p>
+      }
 
-      <section class="ui-module-section" *ngIf="showForm && canManage">
-        <header class="section-head">
-          <h2>{{ editingId ? "Editar categoría" : "Nueva categoría" }}</h2>
-        </header>
+      @if (showForm && canManage) {
+        <section class="ui-module-section">
+          <header class="section-head">
+            <h2>{{ editingId ? "Editar categoría" : "Nueva categoría" }}</h2>
+          </header>
 
-        <form [formGroup]="form" class="form-grid" (ngSubmit)="submit()">
-          <label class="field">
-            <span>Nombre</span>
-            <input type="text" formControlName="name" maxlength="140" />
-            <small class="field-help" *ngIf="isInvalid('name')">Nombre requerido.</small>
-            <small class="field-help field-help--placeholder" *ngIf="!isInvalid('name')" aria-hidden="true"
-              >&nbsp;</small
-            >
-          </label>
-
-          <label class="field">
-            <span>Slug</span>
-            <input type="text" formControlName="slug" maxlength="180" />
-            <small class="field-help">Opcional. Se generará automáticamente si lo dejas vacío.</small>
-          </label>
-
-          <label class="field">
-            <span>Categoría padre</span>
-            <select formControlName="parentId">
-              <option [ngValue]="null">Sin padre</option>
-              <option *ngFor="let category of availableParentOptions" [ngValue]="category.id">
-                {{ category.name }} (#{{ category.id }})
-              </option>
-            </select>
-            <small class="field-help">Jerarquía opcional.</small>
-          </label>
-
-          <label class="field field--full">
-            <span>Descripción</span>
-            <textarea formControlName="description" rows="3" maxlength="1000"></textarea>
-          </label>
-
-          <div class="form-actions">
-            <button
-              type="submit"
-              class="ui-button ui-button--primary"
-              [disabled]="saving"
-            >
-              {{ editingId ? "Guardar cambios" : "Crear categoría" }}
-            </button>
-            <button
-              type="button"
-              class="ui-button ui-button--secondary"
-              (click)="cancelForm()"
-              [disabled]="saving"
-            >
-              Cancelar
-            </button>
-          </div>
-        </form>
-      </section>
-
-      <p class="ui-alert ui-alert--info" *ngIf="!canManage && canView">
-        Modo revisión: SUPERVISOR puede consultar, pero solo ADMIN puede crear, editar o cambiar estado.
-      </p>
-
-      <div class="ui-table-wrapper" *ngIf="!loading && canView">
-        <table class="ui-table categories-table" *ngIf="categories.length > 0">
-          <thead>
-            <tr>
-              <th>ID</th>
-              <th>Nombre</th>
-              <th>Slug</th>
-              <th>Padre</th>
-              <th>Descripción</th>
-              <th>Estado</th>
-              <th>Actualizado</th>
-              <th>Acciones</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr *ngFor="let category of categories">
-              <td class="cell-code">#{{ category.id }}</td>
-              <td>{{ category.name }}</td>
-              <td class="cell-code">{{ category.slug }}</td>
-              <td class="cell-code">{{ parentLabel(category.parentId) }}</td>
-              <td class="cell-description">{{ category.description || "-" }}</td>
-              <td>
-                <span
-                  class="ui-badge"
-                  [class.ui-badge--success]="category.active"
-                  [class.ui-badge--danger]="!category.active"
+          <form [formGroup]="form" class="form-grid" (ngSubmit)="submit()">
+            <label class="field">
+              <span>Nombre</span>
+              <input type="text" formControlName="name" maxlength="140" />
+              @if (isInvalid('name')) {
+                <small class="field-help">Nombre requerido.</small>
+              }
+              @if (!isInvalid('name')) {
+                <small class="field-help field-help--placeholder" aria-hidden="true"
+                  >&nbsp;</small
                 >
-                  {{ category.active ? "Activa" : "Inactiva" }}
-                </span>
-              </td>
-              <td class="cell-date">{{ formatDateTime(category.updatedAt) }}</td>
-              <td class="actions">
+              }
+            </label>
+
+            <label class="field">
+              <span>Slug</span>
+              <input type="text" formControlName="slug" maxlength="180" />
+              <small class="field-help">Opcional. Se generará automáticamente si lo dejas vacío.</small>
+            </label>
+
+            <label class="field">
+              <span>Categoría padre</span>
+              <select formControlName="parentId">
+                <option [ngValue]="null">Sin padre</option>
+                @for (category of availableParentOptions; track category) {
+                  <option [ngValue]="category.id">
+                    {{ category.name }} (#{{ category.id }})
+                  </option>
+                }
+              </select>
+              <small class="field-help">Jerarquía opcional.</small>
+            </label>
+
+            <label class="field field--full">
+              <span>Descripción</span>
+              <textarea formControlName="description" rows="3" maxlength="1000"></textarea>
+            </label>
+
+            <div class="form-actions">
+              <button
+                type="submit"
+                class="ui-button ui-button--primary"
+                [disabled]="saving"
+              >
+                {{ editingId ? "Guardar cambios" : "Crear categoría" }}
+              </button>
+              <button
+                type="button"
+                class="ui-button ui-button--secondary"
+                (click)="cancelForm()"
+                [disabled]="saving"
+              >
+                Cancelar
+              </button>
+            </div>
+          </form>
+        </section>
+      }
+
+      @if (!canManage && canView) {
+        <p class="ui-alert ui-alert--info">
+          Modo revisión: SUPERVISOR puede consultar, pero solo ADMIN puede crear, editar o cambiar estado.
+        </p>
+      }
+
+      @if (!loading && canView) {
+        <div class="ui-table-wrapper">
+          @if (categories.length > 0) {
+            <table class="ui-table categories-table">
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Nombre</th>
+                  <th>Slug</th>
+                  <th>Padre</th>
+                  <th>Descripción</th>
+                  <th>Estado</th>
+                  <th>Actualizado</th>
+                  <th>Acciones</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (category of categories; track category) {
+                  <tr>
+                    <td class="cell-code">#{{ category.id }}</td>
+                    <td>{{ category.name }}</td>
+                    <td class="cell-code">{{ category.slug }}</td>
+                    <td class="cell-code">{{ parentLabel(category.parentId) }}</td>
+                    <td class="cell-description">{{ category.description || "-" }}</td>
+                    <td>
+                      <span
+                        class="ui-badge"
+                        [class.ui-badge--success]="category.active"
+                        [class.ui-badge--danger]="!category.active"
+                      >
+                        {{ category.active ? "Activa" : "Inactiva" }}
+                      </span>
+                    </td>
+                    <td class="cell-date">{{ formatDateTime(category.updatedAt) }}</td>
+                    <td class="actions">
+                      <button
+                        type="button"
+                        class="ui-button ui-button--secondary"
+                        (click)="edit(category)"
+                        [disabled]="!canManage || saving || loading"
+                      >
+                        Editar
+                      </button>
+                      <button
+                        type="button"
+                        class="ui-button"
+                        [class.ui-button--danger]="category.active"
+                        [class.ui-button--secondary]="!category.active"
+                        (click)="toggleStatus(category)"
+                        [disabled]="!canManage || saving || loading"
+                      >
+                        {{ category.active ? "Desactivar" : "Activar" }}
+                      </button>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          }
+
+          @if (categories.length === 0) {
+            <div class="ui-empty-state">
+              <p class="empty-state-title">Aún no hay categorías online</p>
+              <p class="ui-muted">Las categorías organizan los productos para la navegación y filtros del catálogo online.</p>
+              @if (canManage) {
                 <button
                   type="button"
-                  class="ui-button ui-button--secondary"
-                  (click)="edit(category)"
-                  [disabled]="!canManage || saving || loading"
+                  class="ui-button ui-button--primary"
+                  (click)="openCreateForm()"
+                  [disabled]="loading"
                 >
-                  Editar
+                  Nueva categoría
                 </button>
-                <button
-                  type="button"
-                  class="ui-button"
-                  [class.ui-button--danger]="category.active"
-                  [class.ui-button--secondary]="!category.active"
-                  (click)="toggleStatus(category)"
-                  [disabled]="!canManage || saving || loading"
-                >
-                  {{ category.active ? "Desactivar" : "Activar" }}
-                </button>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-
-        <div class="ui-empty-state" *ngIf="categories.length === 0">
-          <p class="empty-state-title">Aún no hay categorías online</p>
-          <p class="ui-muted">Las categorías organizan los productos para la navegación y filtros del catálogo online.</p>
-          <button
-            *ngIf="canManage"
-            type="button"
-            class="ui-button ui-button--primary"
-            (click)="openCreateForm()"
-            [disabled]="loading"
-          >
-            Nueva categoría
-          </button>
+              }
+            </div>
+          }
         </div>
-      </div>
+      }
     </section>
   `,
     styles: [

@@ -37,224 +37,259 @@ const NONE_VALUE = "__NONE__";
         </div>
 
         <div class="header-actions">
-          <a
-            *ngIf="canManage"
-            routerLink="/ecommerce-admin/perfiles/importar"
-            class="ui-button ui-button--secondary"
-          >
-            Importar perfiles
-          </a>
-          <a
-            *ngIf="canManage"
-            routerLink="/ecommerce-admin/perfiles/imagenes/importar"
-            class="ui-button ui-button--secondary"
-          >
-            Importar imagenes por URL
-          </a>
-          <a
-            *ngIf="canManage"
-            routerLink="/ecommerce-admin/perfiles/imagenes/importar-zip"
-            class="ui-button ui-button--secondary"
-          >
-            Importar Excel + ZIP
-          </a>
-          <button
-            type="button"
-            class="ui-button ui-button--secondary"
-            *ngIf="canView"
-            (click)="reloadProfiles()"
-            [disabled]="loading"
-          >
-            Actualizar
-          </button>
-        </div>
-      </header>
-
-      <p class="ui-alert ui-alert--error" role="alert" *ngIf="permissionMessage">
-        {{ permissionMessage }}
-      </p>
-
-      <form
-        class="filters-panel"
-        [formGroup]="filtersForm"
-        *ngIf="canView"
-      >
-        <div class="filters-row filters-row--primary">
-          <label class="filter-field filter-field--query">
-            <span>Búsqueda</span>
-            <input
-              type="text"
-              formControlName="query"
-              placeholder="Nombre online o slug"
-            />
-          </label>
-
-          <label class="filter-field filter-field--status">
-            <span>Estado</span>
-            <select formControlName="status">
-              <option value="ALL">Todos</option>
-              <option *ngFor="let status of publicationStatuses" [value]="status">
-                {{ statusLabel(status) }}
-              </option>
-            </select>
-          </label>
-
-          <label class="filter-field filter-field--readiness">
-            <span>Preparación</span>
-            <select formControlName="readinessStatus">
-              <option value="ALL">Todas</option>
-              <option *ngFor="let status of readinessStatuses" [value]="status">
-                {{ readinessLabel(status) }}
-              </option>
-            </select>
-          </label>
-        </div>
-
-        <div class="filters-row filters-row--secondary">
-          <label class="filter-field">
-            <span>Marca</span>
-            <select formControlName="brandId">
-              <option value="">Todas</option>
-              <option [value]="noneValue">Sin marca</option>
-              <option *ngFor="let brand of brands" [value]="brand.id">
-                {{ brand.name }}
-              </option>
-            </select>
-          </label>
-
-          <label class="filter-field">
-            <span>Categoría online</span>
-            <select formControlName="onlineCategoryId">
-              <option value="">Todas</option>
-              <option [value]="noneValue">Sin categoría online</option>
-              <option *ngFor="let category of onlineCategories" [value]="category.id">
-                {{ category.name }}
-              </option>
-            </select>
-          </label>
-
-          <div class="filter-actions">
+          @if (canManage) {
+            <a
+              routerLink="/ecommerce-admin/perfiles/importar"
+              class="ui-button ui-button--secondary"
+            >
+              Importar perfiles
+            </a>
+          }
+          @if (canManage) {
+            <a
+              routerLink="/ecommerce-admin/perfiles/imagenes/importar"
+              class="ui-button ui-button--secondary"
+            >
+              Importar imagenes por URL
+            </a>
+          }
+          @if (canManage) {
+            <a
+              routerLink="/ecommerce-admin/perfiles/imagenes/importar-zip"
+              class="ui-button ui-button--secondary"
+            >
+              Importar Excel + ZIP
+            </a>
+          }
+          @if (canView) {
             <button
               type="button"
               class="ui-button ui-button--secondary"
-              (click)="clearFilters()"
+              (click)="reloadProfiles()"
               [disabled]="loading"
             >
-              Limpiar filtros
+              Actualizar
             </button>
-          </div>
+          }
         </div>
-      </form>
+      </header>
+
+      @if (permissionMessage) {
+        <p class="ui-alert ui-alert--error" role="alert">
+          {{ permissionMessage }}
+        </p>
+      }
+
+      @if (canView) {
+        <form
+          class="filters-panel"
+          [formGroup]="filtersForm"
+        >
+          <div class="filters-row filters-row--primary">
+            <label class="filter-field filter-field--query">
+              <span>Búsqueda</span>
+              <input
+                type="text"
+                formControlName="query"
+                placeholder="Nombre online o slug"
+              />
+            </label>
+
+            <label class="filter-field filter-field--status">
+              <span>Estado</span>
+              <select formControlName="status">
+                <option value="ALL">Todos</option>
+                @for (status of publicationStatuses; track status) {
+                  <option [value]="status">
+                    {{ statusLabel(status) }}
+                  </option>
+                }
+              </select>
+            </label>
+
+            <label class="filter-field filter-field--readiness">
+              <span>Preparación</span>
+              <select formControlName="readinessStatus">
+                <option value="ALL">Todas</option>
+                @for (status of readinessStatuses; track status) {
+                  <option [value]="status">
+                    {{ readinessLabel(status) }}
+                  </option>
+                }
+              </select>
+            </label>
+          </div>
+
+          <div class="filters-row filters-row--secondary">
+            <label class="filter-field">
+              <span>Marca</span>
+              <select formControlName="brandId">
+                <option value="">Todas</option>
+                <option [value]="noneValue">Sin marca</option>
+                @for (brand of brands; track brand) {
+                  <option [value]="brand.id">
+                    {{ brand.name }}
+                  </option>
+                }
+              </select>
+            </label>
+
+            <label class="filter-field">
+              <span>Categoría online</span>
+              <select formControlName="onlineCategoryId">
+                <option value="">Todas</option>
+                <option [value]="noneValue">Sin categoría online</option>
+                @for (category of onlineCategories; track category) {
+                  <option [value]="category.id">
+                    {{ category.name }}
+                  </option>
+                }
+              </select>
+            </label>
+
+            <div class="filter-actions">
+              <button
+                type="button"
+                class="ui-button ui-button--secondary"
+                (click)="clearFilters()"
+                [disabled]="loading"
+              >
+                Limpiar filtros
+              </button>
+            </div>
+          </div>
+        </form>
+      }
 
       <div role="status" aria-atomic="true" data-status="options" [class.ui-live-empty]="!optionsMessage">
-        <p class="ui-alert ui-alert--info" *ngIf="optionsMessage">{{ optionsMessage }}</p>
+        @if (optionsMessage) {
+          <p class="ui-alert ui-alert--info">{{ optionsMessage }}</p>
+        }
       </div>
-      <p class="ui-alert ui-alert--error" role="alert" *ngIf="errorMessage">
-        {{ errorMessage }}
-      </p>
-      <p class="ui-alert ui-alert--success" *ngIf="successMessage">
-        {{ successMessage }}
-      </p>
-      <div role="status" aria-atomic="true" data-status="view" [class.ui-live-empty]="!loading && !statusMessage">
-        <p class="ui-alert ui-alert--info" *ngIf="loading || statusMessage">{{ statusMessage || "Cargando perfiles online…" }}</p>
-      </div>
-
-      <div class="ui-table-wrapper" *ngIf="!loading && canView && !waiting && !errorMessage">
-        <table class="ui-table ecommerce-table" *ngIf="profiles.length > 0">
-          <thead>
-            <tr>
-                <th>Producto ERP</th>
-              <th>Nombre online</th>
-              <th>Slug</th>
-              <th>Estado</th>
-              <th>Readiness</th>
-              <th>Marca</th>
-              <th>Categoría</th>
-              <th>Publicado el</th>
-              <th>Actualizado</th>
-              <th>Acciones</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr *ngFor="let profile of profiles">
-              <td class="cell-product">
-                <div class="product-summary">
-                  <span class="product-name" [attr.title]="profile.productName || 'Producto ERP no disponible'">
-                    {{ profile.productName || "Producto ERP no disponible" }}
-                  </span>
-                  <span class="ui-badge ui-badge--danger" *ngIf="!profile.productActive">Inactivo</span>
-                </div>
-                <div class="product-meta">
-                  SKU: {{ profile.productSku || "-" }} · #{{ profile.productId }}
-                </div>
-              </td>
-              <td class="cell-name">{{ profile.onlineName || "-" }}</td>
-              <td class="cell-code">{{ profile.slug || "-" }}</td>
-              <td>
-                <span class="ui-badge" [ngClass]="publicationBadgeClass(profile.publicationStatus)">
-                  {{ statusLabel(profile.publicationStatus) }}
-                </span>
-              </td>
-              <td class="cell-readiness">
-                <div class="readiness-summary">
-                  <span class="ui-badge" [ngClass]="readinessBadgeClass(profile.readinessStatus)">
-                    {{ readinessLabel(profile.readinessStatus) }}
-                  </span>
-                  <span class="readiness-score">{{ profile.readinessCompleted }}/{{ profile.readinessTotal }}</span>
-                </div>
-                <div
-                  class="readiness-detail"
-                  [attr.title]="readinessDetailTitle(profile.missingRequirements)"
-                  [attr.aria-label]="readinessDetailTitle(profile.missingRequirements)"
-                >
-                  {{ readinessDetail(profile.missingRequirements) }}
-                </div>
-              </td>
-              <td class="cell-code">{{ profile.brandName ?? "Sin marca" }}</td>
-              <td class="cell-code">{{ profile.onlineCategoryName ?? "Sin categoría online" }}</td>
-              <td class="cell-date">{{ formatDateTime(profile.publishedAt) }}</td>
-              <td class="cell-date">{{ formatDateTime(profile.updatedAt) }}</td>
-              <td class="actions">
-                <a
-                  class="ui-button ui-button--secondary"
-                  [routerLink]="['/ecommerce-admin/perfiles', profile.productId]"
-                  >Revisar</a
-                >
-              </td>
-            </tr>
-          </tbody>
-        </table>
-
-        <div class="ui-empty-state" *ngIf="profiles.length === 0">
-          <p class="empty-state-title">{{ hasActiveFilters() ? "Sin resultados" : "Aún no hay perfiles online" }}</p>
-          <p class="ui-muted">{{ emptyMessage }}</p>
-        </div>
-      </div>
-
-      <footer class="pagination" *ngIf="!loading && canView && !waiting && !errorMessage">
-        <p class="ui-muted pagination-copy">
-          Página {{ page + 1 }} de {{ totalPages }} - {{ totalItems }} resultados
+      @if (errorMessage) {
+        <p class="ui-alert ui-alert--error" role="alert">
+          {{ errorMessage }}
         </p>
+      }
+      @if (successMessage) {
+        <p class="ui-alert ui-alert--success">
+          {{ successMessage }}
+        </p>
+      }
+      <div role="status" aria-atomic="true" data-status="view" [class.ui-live-empty]="!loading && !statusMessage">
+        @if (loading || statusMessage) {
+          <p class="ui-alert ui-alert--info">{{ statusMessage || "Cargando perfiles online…" }}</p>
+        }
+      </div>
 
-        <div class="pagination-actions">
-          <button
-            type="button"
-            class="ui-button ui-button--secondary"
-            (click)="previousPage()"
-            [disabled]="page === 0 || loading"
-          >
-            Anterior
-          </button>
-          <button
-            type="button"
-            class="ui-button ui-button--secondary"
-            (click)="nextPage()"
-            [disabled]="page + 1 >= totalPages || loading"
-          >
-            Siguiente
-          </button>
+      @if (!loading && canView && !waiting && !errorMessage) {
+        <div class="ui-table-wrapper">
+          @if (profiles.length > 0) {
+            <table class="ui-table ecommerce-table">
+              <thead>
+                <tr>
+                    <th>Producto ERP</th>
+                  <th>Nombre online</th>
+                  <th>Slug</th>
+                  <th>Estado</th>
+                  <th>Readiness</th>
+                  <th>Marca</th>
+                  <th>Categoría</th>
+                  <th>Publicado el</th>
+                  <th>Actualizado</th>
+                  <th>Acciones</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (profile of profiles; track profile) {
+                  <tr>
+                    <td class="cell-product">
+                      <div class="product-summary">
+                        <span class="product-name" [attr.title]="profile.productName || 'Producto ERP no disponible'">
+                          {{ profile.productName || "Producto ERP no disponible" }}
+                        </span>
+                        @if (!profile.productActive) {
+                          <span class="ui-badge ui-badge--danger">Inactivo</span>
+                        }
+                      </div>
+                      <div class="product-meta">
+                        SKU: {{ profile.productSku || "-" }} · #{{ profile.productId }}
+                      </div>
+                    </td>
+                    <td class="cell-name">{{ profile.onlineName || "-" }}</td>
+                    <td class="cell-code">{{ profile.slug || "-" }}</td>
+                    <td>
+                      <span class="ui-badge" [ngClass]="publicationBadgeClass(profile.publicationStatus)">
+                        {{ statusLabel(profile.publicationStatus) }}
+                      </span>
+                    </td>
+                    <td class="cell-readiness">
+                      <div class="readiness-summary">
+                        <span class="ui-badge" [ngClass]="readinessBadgeClass(profile.readinessStatus)">
+                          {{ readinessLabel(profile.readinessStatus) }}
+                        </span>
+                        <span class="readiness-score">{{ profile.readinessCompleted }}/{{ profile.readinessTotal }}</span>
+                      </div>
+                      <div
+                        class="readiness-detail"
+                        [attr.title]="readinessDetailTitle(profile.missingRequirements)"
+                        [attr.aria-label]="readinessDetailTitle(profile.missingRequirements)"
+                      >
+                        {{ readinessDetail(profile.missingRequirements) }}
+                      </div>
+                    </td>
+                    <td class="cell-code">{{ profile.brandName ?? "Sin marca" }}</td>
+                    <td class="cell-code">{{ profile.onlineCategoryName ?? "Sin categoría online" }}</td>
+                    <td class="cell-date">{{ formatDateTime(profile.publishedAt) }}</td>
+                    <td class="cell-date">{{ formatDateTime(profile.updatedAt) }}</td>
+                    <td class="actions">
+                      <a
+                        class="ui-button ui-button--secondary"
+                        [routerLink]="['/ecommerce-admin/perfiles', profile.productId]"
+                        >Revisar</a
+                      >
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          }
+
+          @if (profiles.length === 0) {
+            <div class="ui-empty-state">
+              <p class="empty-state-title">{{ hasActiveFilters() ? "Sin resultados" : "Aún no hay perfiles online" }}</p>
+              <p class="ui-muted">{{ emptyMessage }}</p>
+            </div>
+          }
         </div>
-      </footer>
+      }
+
+      @if (!loading && canView && !waiting && !errorMessage) {
+        <footer class="pagination">
+          <p class="ui-muted pagination-copy">
+            Página {{ page + 1 }} de {{ totalPages }} - {{ totalItems }} resultados
+          </p>
+
+          <div class="pagination-actions">
+            <button
+              type="button"
+              class="ui-button ui-button--secondary"
+              (click)="previousPage()"
+              [disabled]="page === 0 || loading"
+            >
+              Anterior
+            </button>
+            <button
+              type="button"
+              class="ui-button ui-button--secondary"
+              (click)="nextPage()"
+              [disabled]="page + 1 >= totalPages || loading"
+            >
+              Siguiente
+            </button>
+          </div>
+        </footer>
+      }
     </section>
   `,
     styles: [

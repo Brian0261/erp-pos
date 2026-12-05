@@ -54,626 +54,722 @@ interface DetailTab {
           </p>
         </div>
 
-        <div class="hero-actions" *ngIf="profile">
-          <span class="ui-badge" [ngClass]="publicationBadgeClass(profile.publicationStatus)">
-            {{ statusLabel(profile.publicationStatus) }}
-          </span>
-
-          <a
-            *ngIf="publicProductPath() as publicPath"
-            class="ui-button ui-button--secondary"
-            [href]="publicPath"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Ver público
-          </a>
-
-          <button
-            *ngIf="canManage && profile.publicationStatus !== 'PUBLISHED'"
-            type="button"
-            class="ui-button ui-button--primary"
-            (click)="publishProfile()"
-            [disabled]="actionLoading || !publicationValidation?.publishable"
-          >
-            Publicar
-          </button>
-
-          <button
-            *ngIf="canManage && profile.publicationStatus === 'PUBLISHED'"
-            type="button"
-            class="ui-button ui-button--secondary"
-            (click)="unpublishProfile()"
-            [disabled]="actionLoading"
-          >
-            Despublicar
-          </button>
-
-          <button
-            type="button"
-            class="ui-button ui-button--secondary"
-            (click)="reloadData()"
-            [disabled]="loading"
-          >
-            Actualizar datos
-          </button>
-        </div>
-      </header>
-
-      <p class="ui-alert ui-alert--error" *ngIf="permissionMessage">
-        {{ permissionMessage }}
-      </p>
-      <p class="ui-alert ui-alert--error" *ngIf="errorMessage">
-        {{ errorMessage }}
-      </p>
-      <p class="ui-alert ui-alert--success" *ngIf="successMessage">
-        {{ successMessage }}
-      </p>
-      <p class="ui-alert ui-alert--info" *ngIf="loading">Cargando perfil online...</p>
-
-      <p class="ui-alert ui-alert--info" *ngIf="profile && !canManage && canView">
-        Modo revisión: como SUPERVISOR solo puedes consultar. Las acciones de cambio son exclusivas de ADMIN.
-      </p>
-
-      <section class="overview-grid" id="erp-identity-summary" *ngIf="!loading && profile">
-        <article class="overview-card overview-card--product">
-          <p class="overview-kicker">Identidad ERP/POS</p>
-          <h2>{{ profile.productName || "Producto ERP no disponible" }}</h2>
-          <div class="meta-line">
-            <span>SKU: {{ profile.productSku || "-" }}</span>
-            <span>#{{ profile.productId }}</span>
-            <span
-              class="ui-badge"
-              [class.ui-badge--success]="profile.productActive"
-              [class.ui-badge--danger]="!profile.productActive"
-            >
-              {{ profile.productActive ? "Activo" : "Inactivo" }}
+        @if (profile) {
+          <div class="hero-actions">
+            <span class="ui-badge" [ngClass]="publicationBadgeClass(profile.publicationStatus)">
+              {{ statusLabel(profile.publicationStatus) }}
             </span>
-          </div>
-        </article>
 
-        <article class="overview-card">
-          <p class="overview-kicker">Perfil ecommerce</p>
-          <h3>{{ profile.onlineName || "Nombre online pendiente" }}</h3>
-          <p class="summary-value">{{ profile.slug ? "/productos/" + profile.slug : "Slug pendiente" }}</p>
-        </article>
+            @if (publicProductPath(); as publicPath) {
+              <a
+                class="ui-button ui-button--secondary"
+                [href]="publicPath"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Ver público
+              </a>
+            }
 
-        <article class="overview-card">
-          <p class="overview-kicker">Categoría y marca</p>
-          <h3>{{ onlineCategoryLabel(profile.onlineCategoryId) }}</h3>
-          <p class="summary-value">{{ brandLabel(profile) }}</p>
-        </article>
-
-        <article class="overview-card">
-          <p class="overview-kicker">Precio online</p>
-          <h3>{{ effectivePriceLabel() }}</h3>
-          <p class="summary-value">
-            {{ profile.effectivePrice?.overrideApplied ? "Override ecommerce activo" : "Usa precio ERP/POS" }}
-          </p>
-        </article>
-      </section>
-
-      <div class="detail-layout" *ngIf="!loading && profile">
-        <main class="detail-main">
-          <section class="tabs-shell" id="profile-tabs">
-            <div class="tab-list" role="tablist" aria-label="Secciones del perfil online">
+            @if (canManage && profile.publicationStatus !== 'PUBLISHED') {
               <button
-                *ngFor="let tab of detailTabs"
                 type="button"
-                class="tab-button"
-                role="tab"
-                [class.is-active]="activeTab === tab.id"
-                [attr.aria-selected]="activeTab === tab.id"
-                [attr.aria-controls]="tab.id + '-panel'"
-                (click)="setActiveTab(tab.id)"
+                class="ui-button ui-button--primary"
+                (click)="publishProfile()"
+                [disabled]="actionLoading || !publicationValidation?.publishable"
               >
-                <span>{{ tab.label }}</span>
-                <span
-                  class="tab-badge"
-                  [class.is-ok]="pendingCountForTab(tab.id) === 0"
-                >
-                  {{ pendingCountForTab(tab.id) === 0 ? "OK" : pendingCountForTab(tab.id) }}
-                </span>
+                Publicar
               </button>
-            </div>
-          </section>
+            }
 
-          <section
-            class="detail-card"
-            id="content-panel"
-            role="tabpanel"
-            [hidden]="activeTab !== 'content'"
-          >
-            <header class="card-head">
-              <div>
-                <p class="overview-kicker">Editable ecommerce</p>
-                <h2>Contenido ecommerce</h2>
-              </div>
-            </header>
-
-            <form [formGroup]="profileForm" class="form-grid" (ngSubmit)="saveProfile()">
-              <label class="field">
-                <span>Nombre online</span>
-                <input type="text" formControlName="onlineName" maxlength="180" />
-                <small class="field-help" *ngIf="isProfileInvalid('onlineName')">
-                  El nombre online excede el máximo permitido.
-                </small>
-              </label>
-
-              <label class="field">
-                <span>Slug</span>
-                <input type="text" formControlName="slug" maxlength="180" />
-                <small class="field-help">Ruta pública del producto. Se normaliza al guardar.</small>
-              </label>
-
-              <label class="field field--full">
-                <span>Descripción online</span>
-                <textarea formControlName="onlineDescription" rows="4" maxlength="2000"></textarea>
-              </label>
-
-              <label class="field">
-                <span>Categoría online</span>
-                <select formControlName="onlineCategoryId">
-                  <option [ngValue]="null">Seleccionar</option>
-                  <option *ngFor="let category of onlineCategories" [ngValue]="category.id">
-                    {{ category.name }} (#{{ category.id }})
-                  </option>
-                </select>
-              </label>
-
-              <label class="field">
-                <span>Marca</span>
-                <select formControlName="brandId">
-                  <option [ngValue]="null">Sin marca</option>
-                  <option *ngFor="let brand of brands" [ngValue]="brand.id">
-                    {{ brand.name }} (#{{ brand.id }})
-                  </option>
-                </select>
-              </label>
-
-              <label class="field">
-                <span>Política sin marca</span>
-                <select formControlName="brandAbsencePolicy">
-                  <option [ngValue]="null">No aplica</option>
-                  <option *ngFor="let policy of brandAbsencePolicies" [ngValue]="policy">
-                    {{ brandAbsencePolicyLabel(policy) }}
-                  </option>
-                </select>
-                <small class="field-help">Solo aplica cuando no hay marca seleccionada.</small>
-              </label>
-
-              <div class="section-actions" *ngIf="canManage">
-                <button type="submit" class="ui-button ui-button--primary" [disabled]="profileSaving">
-                  Guardar contenido
-                </button>
-              </div>
-            </form>
-
-            <p class="ui-alert ui-alert--error" *ngIf="profileErrorMessage">
-              {{ profileErrorMessage }}
-            </p>
-          </section>
-
-          <section
-            class="detail-card"
-            id="seo-panel"
-            role="tabpanel"
-            [hidden]="activeTab !== 'seo'"
-          >
-            <header class="card-head">
-              <div>
-                <h2>SEO</h2>
-              </div>
-            </header>
-
-            <form [formGroup]="seoForm" class="form-grid" (ngSubmit)="saveSeo()">
-              <p class="form-group-label form-group-label--full">SEO básico</p>
-
-              <label class="field field--full">
-                <span>Título SEO</span>
-                <input type="text" formControlName="seoTitle" maxlength="160" />
-              </label>
-
-              <label class="field field--full">
-                <span>Descripción SEO</span>
-                <textarea formControlName="seoDescription" rows="3" maxlength="320"></textarea>
-              </label>
-
-              <label class="field">
-                <span>Política de robots</span>
-                <select formControlName="robotsPolicy">
-                  <option [ngValue]="null">Sin definir</option>
-                  <option *ngFor="let policy of robotsPolicies" [ngValue]="policy">
-                    {{ robotsPolicyLabel(policy) }}
-                  </option>
-                </select>
-                <small class="field-help">Define la instrucción técnica que recibirán los buscadores.</small>
-              </label>
-
-              <div class="field field--checkbox-block">
-                <label class="field field--checkbox field--checkbox-inline">
-                  <input type="checkbox" formControlName="indexable" />
-                  <span>Habilitar indexación pública</span>
-                </label>
-                <small class="field-help field-help--nested">
-                  Requiere política "Indexar y seguir enlaces" y SEO básico completo.
-                </small>
-              </div>
-
-              <p class="ui-alert ui-alert--info seo-index-warning" *ngIf="shouldShowIndexingWarning()">
-                Para habilitar indexación pública, cambia la política de robots a "Indexar y seguir enlaces".
-              </p>
-
-              <p class="form-group-label form-group-label--full">SEO avanzado y redes sociales</p>
-
-              <label class="field">
-                <span>Ruta canónica</span>
-                <input type="text" formControlName="canonicalPath" maxlength="300" />
-              </label>
-
-              <label class="field">
-                <span>Título para redes sociales</span>
-                <input type="text" formControlName="ogTitle" maxlength="160" />
-              </label>
-
-              <label class="field field--full">
-                <span>Descripción para redes sociales</span>
-                <textarea formControlName="ogDescription" rows="3" maxlength="320"></textarea>
-              </label>
-
-              <label class="field">
-                <span>Imagen para redes sociales</span>
-                <input type="text" formControlName="ogImageUrl" maxlength="500" />
-              </label>
-
-              <div class="section-actions" *ngIf="canManage">
-                <button type="submit" class="ui-button ui-button--primary" [disabled]="seoSaving">
-                  Guardar SEO
-                </button>
-              </div>
-            </form>
-
-            <p class="ui-alert ui-alert--error" *ngIf="seoErrorMessage">
-              {{ seoErrorMessage }}
-            </p>
-          </section>
-
-          <section
-            class="detail-card"
-            id="asset-panel"
-            role="tabpanel"
-            [hidden]="activeTab !== 'asset'"
-          >
-            <header class="card-head">
-              <div>
-                <h2>Imagen principal</h2>
-              </div>
-            </header>
-
-            <article class="asset-current-card" *ngIf="profile.primaryAsset as primaryAsset">
-              <div>
-                <p class="overview-kicker">Imagen activa</p>
-                <a
-                  class="asset-url-link"
-                  [href]="primaryAsset.assetUrl"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  {{ primaryAsset.assetUrl }}
-                </a>
-              </div>
-              <div class="asset-metadata-grid">
-                <span *ngIf="primaryAsset.storageProvider">{{ primaryAsset.storageProvider }}</span>
-                <span *ngIf="primaryAsset.mimeType">{{ primaryAsset.mimeType }}</span>
-                <span *ngIf="primaryAsset.width && primaryAsset.height">
-                  {{ primaryAsset.width }}x{{ primaryAsset.height }} px
-                </span>
-                <span *ngIf="primaryAsset.sizeBytes">{{ formatFileSize(primaryAsset.sizeBytes) }}</span>
-                <span *ngIf="primaryAsset.originalFilename">{{ primaryAsset.originalFilename }}</span>
-              </div>
-            </article>
-
-            <form [formGroup]="assetForm" class="form-grid" (ngSubmit)="saveAsset()">
-              <div class="asset-upload-card field--full">
-                <div>
-                  <p class="form-group-label">Upload manual</p>
-                  <p class="upload-help">
-                    Sube JPEG, PNG o WebP. El backend valida MIME real, peso, dimensiones y publica la URL final de CloudFront/S3 configurada.
-                  </p>
-                </div>
-
-                <label class="field field--full">
-                  <span>Archivo de imagen</span>
-                  <input
-                    type="file"
-                    accept="image/jpeg,image/png,image/webp"
-                    (change)="onAssetFileSelected($event)"
-                    [disabled]="!canManage || assetUploading || assetSaving"
-                  />
-                </label>
-
-                <div class="asset-file-summary" *ngIf="selectedAssetFile">
-                  <span>{{ selectedAssetFile.name }}</span>
-                  <strong>{{ formatFileSize(selectedAssetFile.size) }}</strong>
-                </div>
-
-                <div class="asset-upload-actions" *ngIf="canManage">
-                  <button
-                    type="button"
-                    class="ui-button ui-button--secondary"
-                    (click)="uploadAssetFile()"
-                    [disabled]="!canUploadAssetFile()"
-                  >
-                    {{ assetUploading ? "Subiendo..." : "Subir imagen" }}
-                  </button>
-                  <button
-                    type="button"
-                    class="ui-button ui-button--secondary"
-                    (click)="clearSelectedAssetFile()"
-                    [disabled]="assetUploading || assetSaving || !selectedAssetFile"
-                  >
-                    Limpiar archivo
-                  </button>
-                </div>
-              </div>
-
-              <p class="form-group-label form-group-label--full">Datos de imagen</p>
-
-              <label class="field field--full">
-                <span>URL de imagen</span>
-                <input type="text" formControlName="assetUrl" maxlength="500" />
-                <small class="field-help">
-                  Usa una ruta publica aprobada o una URL https de un dominio permitido. No se permiten localhost, test ni example.
-                </small>
-                <small class="field-help" *ngIf="isAssetInvalid('assetUrl')">
-                  La URL es obligatoria para guardar la imagen principal.
-                </small>
-              </label>
-
-              <label class="field">
-                <span>Texto alternativo</span>
-                <input type="text" formControlName="altText" maxlength="250" />
-                <small class="field-help">Requerido para publicar; describe el producto de forma clara.</small>
-              </label>
-
-              <p class="form-group-label form-group-label--full">Origen y derechos</p>
-
-              <label class="field">
-                <span>Fuente</span>
-                <select formControlName="source">
-                  <option *ngFor="let source of assetSources" [ngValue]="source">
-                    {{ assetSourceLabel(source) }}
-                  </option>
-                </select>
-              </label>
-
-              <label class="field field--checkbox">
-                <input type="checkbox" formControlName="rightsConfirmed" />
-                <span>Derechos confirmados</span>
-                <small class="field-help">Requerido para publicar la imagen en ecommerce.</small>
-              </label>
-
-              <p class="form-group-label form-group-label--full">Configuración</p>
-
-              <label class="field">
-                <span>Tipo de imagen</span>
-                <select formControlName="assetType">
-                  <option *ngFor="let assetType of assetTypes" [ngValue]="assetType">
-                    {{ assetTypeLabel(assetType) }}
-                  </option>
-                </select>
-              </label>
-
-              <label class="field">
-                <span>Orden de visualización</span>
-                <input type="number" formControlName="displayOrder" min="0" step="1" />
-              </label>
-
-              <div class="section-actions" *ngIf="canManage">
-                <button type="submit" class="ui-button ui-button--primary" [disabled]="assetSaving || assetUploading">
-                  Guardar imagen principal
-                </button>
-              </div>
-            </form>
-
-            <p class="ui-alert ui-alert--error" *ngIf="assetErrorMessage">
-              {{ assetErrorMessage }}
-            </p>
-            <p class="ui-alert ui-alert--error" *ngIf="assetUploadErrorMessage">
-              {{ assetUploadErrorMessage }}
-            </p>
-          </section>
-
-          <section
-            class="detail-card"
-            id="price-panel"
-            role="tabpanel"
-            [hidden]="activeTab !== 'price'"
-          >
-            <header class="card-head">
-              <div>
-                <h2>Precio online</h2>
-              </div>
-            </header>
-
-            <p class="form-group-label form-group-label--full">Precio actual</p>
-            <div class="price-strip">
-              <span>Precio efectivo</span>
-              <strong>{{ effectivePriceLabel() }}</strong>
-            </div>
-
-            <form [formGroup]="priceForm" class="form-grid" (ngSubmit)="savePriceOverride()">
-              <p class="form-group-label form-group-label--full">Precio personalizado</p>
-
-              <div class="field field--full field--checkbox-block field--price-toggle">
-                <label class="field field--checkbox field--checkbox-inline field--price-toggle-inline">
-                  <input type="checkbox" formControlName="active" />
-                  <span>Usar precio personalizado online</span>
-                </label>
-                <small class="field-help field-help--nested field-help--price-toggle">
-                  Solo cambia el precio mostrado online. No modifica el precio del ERP/POS.
-                </small>
-              </div>
-
-              <label class="field">
-                <span>Monto</span>
-                <input type="number" formControlName="amount" step="0.01" min="0.01" />
-                <small class="field-help" *ngIf="isPriceInvalid('amount')">
-                  El monto es obligatorio y debe ser mayor a cero.
-                </small>
-              </label>
-
-              <label class="field">
-                <span>Moneda</span>
-                <input type="text" formControlName="currency" maxlength="3" />
-              </label>
-
-              <label class="field">
-                <span>Válido desde</span>
-                <input type="datetime-local" formControlName="validFrom" />
-              </label>
-
-              <label class="field">
-                <span>Válido hasta</span>
-                <input type="datetime-local" formControlName="validTo" />
-              </label>
-
-              <label class="field field--full">
-                <span>Motivo</span>
-                <textarea formControlName="reason" rows="2" maxlength="300"></textarea>
-              </label>
-
-              <div class="section-actions" *ngIf="canManage">
-                <button type="submit" class="ui-button ui-button--primary" [disabled]="priceSaving">
-                  Guardar precio
-                </button>
-              </div>
-            </form>
-
-            <p class="ui-alert ui-alert--error" *ngIf="priceErrorMessage">
-              {{ priceErrorMessage }}
-            </p>
-          </section>
-        </main>
-
-        <aside class="publish-panel" *ngIf="publicationValidation">
-          <section class="publish-card">
-            <div class="publish-card__head">
-              <p class="overview-kicker">Requisitos para publicar</p>
-              <span
-                class="ui-badge"
-                [class.ui-badge--success]="publicationValidation.publishable"
-                [class.ui-badge--danger]="!publicationValidation.publishable"
+            @if (canManage && profile.publicationStatus === 'PUBLISHED') {
+              <button
+                type="button"
+                class="ui-button ui-button--secondary"
+                (click)="unpublishProfile()"
+                [disabled]="actionLoading"
               >
-                {{ publicationValidation.publishable ? "OK" : "Pendiente" }}
-              </span>
-            </div>
-
-            <div class="publish-summary" aria-label="Resumen de requisitos de publicación">
-              <div class="publish-summary__item publish-summary__item--pending">
-                <strong>{{ pendingRequirementsCount() }}</strong>
-                <span>Pendientes</span>
-              </div>
-              <div class="publish-summary__item">
-                <strong>{{ completedRequirementsCount() }}</strong>
-                <span>Completados</span>
-              </div>
-            </div>
-
-            <p class="publish-state" *ngIf="firstPendingRequirementLabel() as nextRequirement">
-              Siguiente pendiente: {{ nextRequirement }}
-            </p>
-
-            <p class="publish-state" *ngIf="!hasPendingRequirements()">
-              Sin pendientes de publicación.
-            </p>
+                Despublicar
+              </button>
+            }
 
             <button
               type="button"
-              class="first-pending-button"
-              (click)="goToFirstPending()"
-              [disabled]="!hasPendingRequirements()"
+              class="ui-button ui-button--secondary"
+              (click)="reloadData()"
+              [disabled]="loading"
             >
-              Ir al primer pendiente
+              Actualizar datos
             </button>
+          </div>
+        }
+      </header>
 
-            <div class="publish-card__body">
-              <section class="checklist-section" *ngIf="pendingRequirementGroups().length > 0">
-                <p class="checklist-section-title">Pendientes</p>
+      @if (permissionMessage) {
+        <p class="ui-alert ui-alert--error">
+          {{ permissionMessage }}
+        </p>
+      }
+      @if (errorMessage) {
+        <p class="ui-alert ui-alert--error">
+          {{ errorMessage }}
+        </p>
+      }
+      @if (successMessage) {
+        <p class="ui-alert ui-alert--success">
+          {{ successMessage }}
+        </p>
+      }
+      @if (loading) {
+        <p class="ui-alert ui-alert--info">Cargando perfil online...</p>
+      }
 
-                <div class="checklist-group checklist-group--pending" *ngFor="let group of pendingRequirementGroups()">
-                  <div class="checklist-group__head">
-                    <button type="button" class="checklist-nav" (click)="openRequirementGroup(group)">
-                      {{ group.title }}
-                    </button>
-                    <span>{{ groupPendingCount(group.requirements) }} pendiente(s)</span>
-                  </div>
-                  <ul class="checklist-list checklist-list--pending">
-                    <li
-                      *ngFor="let requirement of pendingRequirementsForGroup(group)"
-                      class="is-missing"
-                    >
-                      <span class="check-dot"></span>
-                      <button type="button" class="checklist-item" (click)="openRequirement(requirement)">
-                        <strong>{{ requirementLabel(requirement) }}</strong>
-                        <small>{{ requirementHelp(requirement) }}</small>
-                      </button>
-                    </li>
-                  </ul>
-                </div>
-              </section>
+      @if (profile && !canManage && canView) {
+        <p class="ui-alert ui-alert--info">
+          Modo revisión: como SUPERVISOR solo puedes consultar. Las acciones de cambio son exclusivas de ADMIN.
+        </p>
+      }
 
-              <details
-                class="checklist-section checklist-section--completed completed-details"
-                *ngIf="hasPendingRequirements() && completedRequirementsCount() > 0"
+      @if (!loading && profile) {
+        <section class="overview-grid" id="erp-identity-summary">
+          <article class="overview-card overview-card--product">
+            <p class="overview-kicker">Identidad ERP/POS</p>
+            <h2>{{ profile.productName || "Producto ERP no disponible" }}</h2>
+            <div class="meta-line">
+              <span>SKU: {{ profile.productSku || "-" }}</span>
+              <span>#{{ profile.productId }}</span>
+              <span
+                class="ui-badge"
+                [class.ui-badge--success]="profile.productActive"
+                [class.ui-badge--danger]="!profile.productActive"
               >
-                <summary>
-                  <span>Completados</span>
-                  <strong>{{ completedRequirementsCount() }} OK</strong>
-                </summary>
-
-                <div class="completed-group" *ngFor="let group of completedRequirementGroups()">
-                  <button type="button" class="checklist-nav completed-group__button" (click)="openRequirementGroup(group)">
-                    {{ group.title }}
-                  </button>
-                  <span>{{ group.requirements.length }} OK</span>
-                </div>
-
-                <div class="completed-group" *ngFor="let group of partialCompletedRequirementGroups()">
-                  <button type="button" class="checklist-nav completed-group__button" (click)="openRequirementGroup(group)">
-                    {{ group.title }}
-                  </button>
-                  <span>{{ completedCountForGroup(group.requirements) }} OK</span>
-                </div>
-              </details>
-
-              <section class="checklist-section checklist-section--ready" *ngIf="!hasPendingRequirements()">
-                <p class="ready-note">Todos los requisitos principales están completos.</p>
-                <details class="completed-details ready-details">
-                  <summary>
-                    <span>Ver requisitos completados</span>
-                    <strong>{{ completedRequirementsCount() }} OK</strong>
-                  </summary>
-
-                  <div class="completed-group" *ngFor="let group of requirementGroups">
-                    <button type="button" class="checklist-nav completed-group__button" (click)="openRequirementGroup(group)">
-                      {{ group.title }}
-                    </button>
-                    <span>{{ group.requirements.length }} OK</span>
-                  </div>
-                </details>
-              </section>
-
-              <details class="technical-count" *ngIf="publicationValidation.errors.length > 0">
-                <summary>{{ publicationValidation.errors.length }} bloqueo(s) técnicos</summary>
-                <p>
-                  El backend devolvió bloqueos adicionales. Se muestran arriba como tareas accionables cuando aplican.
-                </p>
-              </details>
+                {{ profile.productActive ? "Activo" : "Inactivo" }}
+              </span>
             </div>
-          </section>
-        </aside>
-      </div>
+          </article>
+
+          <article class="overview-card">
+            <p class="overview-kicker">Perfil ecommerce</p>
+            <h3>{{ profile.onlineName || "Nombre online pendiente" }}</h3>
+            <p class="summary-value">{{ profile.slug ? "/productos/" + profile.slug : "Slug pendiente" }}</p>
+          </article>
+
+          <article class="overview-card">
+            <p class="overview-kicker">Categoría y marca</p>
+            <h3>{{ onlineCategoryLabel(profile.onlineCategoryId) }}</h3>
+            <p class="summary-value">{{ brandLabel(profile) }}</p>
+          </article>
+
+          <article class="overview-card">
+            <p class="overview-kicker">Precio online</p>
+            <h3>{{ effectivePriceLabel() }}</h3>
+            <p class="summary-value">
+              {{ profile.effectivePrice?.overrideApplied ? "Override ecommerce activo" : "Usa precio ERP/POS" }}
+            </p>
+          </article>
+        </section>
+      }
+
+      @if (!loading && profile) {
+        <div class="detail-layout">
+          <main class="detail-main">
+            <section class="tabs-shell" id="profile-tabs">
+              <div class="tab-list" role="tablist" aria-label="Secciones del perfil online">
+                @for (tab of detailTabs; track tab) {
+                  <button
+                    type="button"
+                    class="tab-button"
+                    role="tab"
+                    [class.is-active]="activeTab === tab.id"
+                    [attr.aria-selected]="activeTab === tab.id"
+                    [attr.aria-controls]="tab.id + '-panel'"
+                    (click)="setActiveTab(tab.id)"
+                  >
+                    <span>{{ tab.label }}</span>
+                    <span
+                      class="tab-badge"
+                      [class.is-ok]="pendingCountForTab(tab.id) === 0"
+                    >
+                      {{ pendingCountForTab(tab.id) === 0 ? "OK" : pendingCountForTab(tab.id) }}
+                    </span>
+                  </button>
+                }
+              </div>
+            </section>
+
+            <section
+              class="detail-card"
+              id="content-panel"
+              role="tabpanel"
+              [hidden]="activeTab !== 'content'"
+            >
+              <header class="card-head">
+                <div>
+                  <p class="overview-kicker">Editable ecommerce</p>
+                  <h2>Contenido ecommerce</h2>
+                </div>
+              </header>
+
+              <form [formGroup]="profileForm" class="form-grid" (ngSubmit)="saveProfile()">
+                <label class="field">
+                  <span>Nombre online</span>
+                  <input type="text" formControlName="onlineName" maxlength="180" />
+                  @if (isProfileInvalid('onlineName')) {
+                    <small class="field-help">
+                      El nombre online excede el máximo permitido.
+                    </small>
+                  }
+                </label>
+
+                <label class="field">
+                  <span>Slug</span>
+                  <input type="text" formControlName="slug" maxlength="180" />
+                  <small class="field-help">Ruta pública del producto. Se normaliza al guardar.</small>
+                </label>
+
+                <label class="field field--full">
+                  <span>Descripción online</span>
+                  <textarea formControlName="onlineDescription" rows="4" maxlength="2000"></textarea>
+                </label>
+
+                <label class="field">
+                  <span>Categoría online</span>
+                  <select formControlName="onlineCategoryId">
+                    <option [ngValue]="null">Seleccionar</option>
+                    @for (category of onlineCategories; track category) {
+                      <option [ngValue]="category.id">
+                        {{ category.name }} (#{{ category.id }})
+                      </option>
+                    }
+                  </select>
+                </label>
+
+                <label class="field">
+                  <span>Marca</span>
+                  <select formControlName="brandId">
+                    <option [ngValue]="null">Sin marca</option>
+                    @for (brand of brands; track brand) {
+                      <option [ngValue]="brand.id">
+                        {{ brand.name }} (#{{ brand.id }})
+                      </option>
+                    }
+                  </select>
+                </label>
+
+                <label class="field">
+                  <span>Política sin marca</span>
+                  <select formControlName="brandAbsencePolicy">
+                    <option [ngValue]="null">No aplica</option>
+                    @for (policy of brandAbsencePolicies; track policy) {
+                      <option [ngValue]="policy">
+                        {{ brandAbsencePolicyLabel(policy) }}
+                      </option>
+                    }
+                  </select>
+                  <small class="field-help">Solo aplica cuando no hay marca seleccionada.</small>
+                </label>
+
+                @if (canManage) {
+                  <div class="section-actions">
+                    <button type="submit" class="ui-button ui-button--primary" [disabled]="profileSaving">
+                      Guardar contenido
+                    </button>
+                  </div>
+                }
+              </form>
+
+              @if (profileErrorMessage) {
+                <p class="ui-alert ui-alert--error">
+                  {{ profileErrorMessage }}
+                </p>
+              }
+            </section>
+
+            <section
+              class="detail-card"
+              id="seo-panel"
+              role="tabpanel"
+              [hidden]="activeTab !== 'seo'"
+            >
+              <header class="card-head">
+                <div>
+                  <h2>SEO</h2>
+                </div>
+              </header>
+
+              <form [formGroup]="seoForm" class="form-grid" (ngSubmit)="saveSeo()">
+                <p class="form-group-label form-group-label--full">SEO básico</p>
+
+                <label class="field field--full">
+                  <span>Título SEO</span>
+                  <input type="text" formControlName="seoTitle" maxlength="160" />
+                </label>
+
+                <label class="field field--full">
+                  <span>Descripción SEO</span>
+                  <textarea formControlName="seoDescription" rows="3" maxlength="320"></textarea>
+                </label>
+
+                <label class="field">
+                  <span>Política de robots</span>
+                  <select formControlName="robotsPolicy">
+                    <option [ngValue]="null">Sin definir</option>
+                    @for (policy of robotsPolicies; track policy) {
+                      <option [ngValue]="policy">
+                        {{ robotsPolicyLabel(policy) }}
+                      </option>
+                    }
+                  </select>
+                  <small class="field-help">Define la instrucción técnica que recibirán los buscadores.</small>
+                </label>
+
+                <div class="field field--checkbox-block">
+                  <label class="field field--checkbox field--checkbox-inline">
+                    <input type="checkbox" formControlName="indexable" />
+                    <span>Habilitar indexación pública</span>
+                  </label>
+                  <small class="field-help field-help--nested">
+                    Requiere política "Indexar y seguir enlaces" y SEO básico completo.
+                  </small>
+                </div>
+
+                @if (shouldShowIndexingWarning()) {
+                  <p class="ui-alert ui-alert--info seo-index-warning">
+                    Para habilitar indexación pública, cambia la política de robots a "Indexar y seguir enlaces".
+                  </p>
+                }
+
+                <p class="form-group-label form-group-label--full">SEO avanzado y redes sociales</p>
+
+                <label class="field">
+                  <span>Ruta canónica</span>
+                  <input type="text" formControlName="canonicalPath" maxlength="300" />
+                </label>
+
+                <label class="field">
+                  <span>Título para redes sociales</span>
+                  <input type="text" formControlName="ogTitle" maxlength="160" />
+                </label>
+
+                <label class="field field--full">
+                  <span>Descripción para redes sociales</span>
+                  <textarea formControlName="ogDescription" rows="3" maxlength="320"></textarea>
+                </label>
+
+                <label class="field">
+                  <span>Imagen para redes sociales</span>
+                  <input type="text" formControlName="ogImageUrl" maxlength="500" />
+                </label>
+
+                @if (canManage) {
+                  <div class="section-actions">
+                    <button type="submit" class="ui-button ui-button--primary" [disabled]="seoSaving">
+                      Guardar SEO
+                    </button>
+                  </div>
+                }
+              </form>
+
+              @if (seoErrorMessage) {
+                <p class="ui-alert ui-alert--error">
+                  {{ seoErrorMessage }}
+                </p>
+              }
+            </section>
+
+            <section
+              class="detail-card"
+              id="asset-panel"
+              role="tabpanel"
+              [hidden]="activeTab !== 'asset'"
+            >
+              <header class="card-head">
+                <div>
+                  <h2>Imagen principal</h2>
+                </div>
+              </header>
+
+              @if (profile.primaryAsset; as primaryAsset) {
+                <article class="asset-current-card">
+                  <div>
+                    <p class="overview-kicker">Imagen activa</p>
+                    <a
+                      class="asset-url-link"
+                      [href]="primaryAsset.assetUrl"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      {{ primaryAsset.assetUrl }}
+                    </a>
+                  </div>
+                  <div class="asset-metadata-grid">
+                    @if (primaryAsset.storageProvider) {
+                      <span>{{ primaryAsset.storageProvider }}</span>
+                    }
+                    @if (primaryAsset.mimeType) {
+                      <span>{{ primaryAsset.mimeType }}</span>
+                    }
+                    @if (primaryAsset.width && primaryAsset.height) {
+                      <span>
+                        {{ primaryAsset.width }}x{{ primaryAsset.height }} px
+                      </span>
+                    }
+                    @if (primaryAsset.sizeBytes) {
+                      <span>{{ formatFileSize(primaryAsset.sizeBytes) }}</span>
+                    }
+                    @if (primaryAsset.originalFilename) {
+                      <span>{{ primaryAsset.originalFilename }}</span>
+                    }
+                  </div>
+                </article>
+              }
+
+              <form [formGroup]="assetForm" class="form-grid" (ngSubmit)="saveAsset()">
+                <div class="asset-upload-card field--full">
+                  <div>
+                    <p class="form-group-label">Upload manual</p>
+                    <p class="upload-help">
+                      Sube JPEG, PNG o WebP. El backend valida MIME real, peso, dimensiones y publica la URL final de CloudFront/S3 configurada.
+                    </p>
+                  </div>
+
+                  <label class="field field--full">
+                    <span>Archivo de imagen</span>
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      (change)="onAssetFileSelected($event)"
+                      [disabled]="!canManage || assetUploading || assetSaving"
+                    />
+                  </label>
+
+                  @if (selectedAssetFile) {
+                    <div class="asset-file-summary">
+                      <span>{{ selectedAssetFile.name }}</span>
+                      <strong>{{ formatFileSize(selectedAssetFile.size) }}</strong>
+                    </div>
+                  }
+
+                  @if (canManage) {
+                    <div class="asset-upload-actions">
+                      <button
+                        type="button"
+                        class="ui-button ui-button--secondary"
+                        (click)="uploadAssetFile()"
+                        [disabled]="!canUploadAssetFile()"
+                      >
+                        {{ assetUploading ? "Subiendo..." : "Subir imagen" }}
+                      </button>
+                      <button
+                        type="button"
+                        class="ui-button ui-button--secondary"
+                        (click)="clearSelectedAssetFile()"
+                        [disabled]="assetUploading || assetSaving || !selectedAssetFile"
+                      >
+                        Limpiar archivo
+                      </button>
+                    </div>
+                  }
+                </div>
+
+                <p class="form-group-label form-group-label--full">Datos de imagen</p>
+
+                <label class="field field--full">
+                  <span>URL de imagen</span>
+                  <input type="text" formControlName="assetUrl" maxlength="500" />
+                  <small class="field-help">
+                    Usa una ruta publica aprobada o una URL https de un dominio permitido. No se permiten localhost, test ni example.
+                  </small>
+                  @if (isAssetInvalid('assetUrl')) {
+                    <small class="field-help">
+                      La URL es obligatoria para guardar la imagen principal.
+                    </small>
+                  }
+                </label>
+
+                <label class="field">
+                  <span>Texto alternativo</span>
+                  <input type="text" formControlName="altText" maxlength="250" />
+                  <small class="field-help">Requerido para publicar; describe el producto de forma clara.</small>
+                </label>
+
+                <p class="form-group-label form-group-label--full">Origen y derechos</p>
+
+                <label class="field">
+                  <span>Fuente</span>
+                  <select formControlName="source">
+                    @for (source of assetSources; track source) {
+                      <option [ngValue]="source">
+                        {{ assetSourceLabel(source) }}
+                      </option>
+                    }
+                  </select>
+                </label>
+
+                <label class="field field--checkbox">
+                  <input type="checkbox" formControlName="rightsConfirmed" />
+                  <span>Derechos confirmados</span>
+                  <small class="field-help">Requerido para publicar la imagen en ecommerce.</small>
+                </label>
+
+                <p class="form-group-label form-group-label--full">Configuración</p>
+
+                <label class="field">
+                  <span>Tipo de imagen</span>
+                  <select formControlName="assetType">
+                    @for (assetType of assetTypes; track assetType) {
+                      <option [ngValue]="assetType">
+                        {{ assetTypeLabel(assetType) }}
+                      </option>
+                    }
+                  </select>
+                </label>
+
+                <label class="field">
+                  <span>Orden de visualización</span>
+                  <input type="number" formControlName="displayOrder" min="0" step="1" />
+                </label>
+
+                @if (canManage) {
+                  <div class="section-actions">
+                    <button type="submit" class="ui-button ui-button--primary" [disabled]="assetSaving || assetUploading">
+                      Guardar imagen principal
+                    </button>
+                  </div>
+                }
+              </form>
+
+              @if (assetErrorMessage) {
+                <p class="ui-alert ui-alert--error">
+                  {{ assetErrorMessage }}
+                </p>
+              }
+              @if (assetUploadErrorMessage) {
+                <p class="ui-alert ui-alert--error">
+                  {{ assetUploadErrorMessage }}
+                </p>
+              }
+            </section>
+
+            <section
+              class="detail-card"
+              id="price-panel"
+              role="tabpanel"
+              [hidden]="activeTab !== 'price'"
+            >
+              <header class="card-head">
+                <div>
+                  <h2>Precio online</h2>
+                </div>
+              </header>
+
+              <p class="form-group-label form-group-label--full">Precio actual</p>
+              <div class="price-strip">
+                <span>Precio efectivo</span>
+                <strong>{{ effectivePriceLabel() }}</strong>
+              </div>
+
+              <form [formGroup]="priceForm" class="form-grid" (ngSubmit)="savePriceOverride()">
+                <p class="form-group-label form-group-label--full">Precio personalizado</p>
+
+                <div class="field field--full field--checkbox-block field--price-toggle">
+                  <label class="field field--checkbox field--checkbox-inline field--price-toggle-inline">
+                    <input type="checkbox" formControlName="active" />
+                    <span>Usar precio personalizado online</span>
+                  </label>
+                  <small class="field-help field-help--nested field-help--price-toggle">
+                    Solo cambia el precio mostrado online. No modifica el precio del ERP/POS.
+                  </small>
+                </div>
+
+                <label class="field">
+                  <span>Monto</span>
+                  <input type="number" formControlName="amount" step="0.01" min="0.01" />
+                  @if (isPriceInvalid('amount')) {
+                    <small class="field-help">
+                      El monto es obligatorio y debe ser mayor a cero.
+                    </small>
+                  }
+                </label>
+
+                <label class="field">
+                  <span>Moneda</span>
+                  <input type="text" formControlName="currency" maxlength="3" />
+                </label>
+
+                <label class="field">
+                  <span>Válido desde</span>
+                  <input type="datetime-local" formControlName="validFrom" />
+                </label>
+
+                <label class="field">
+                  <span>Válido hasta</span>
+                  <input type="datetime-local" formControlName="validTo" />
+                </label>
+
+                <label class="field field--full">
+                  <span>Motivo</span>
+                  <textarea formControlName="reason" rows="2" maxlength="300"></textarea>
+                </label>
+
+                @if (canManage) {
+                  <div class="section-actions">
+                    <button type="submit" class="ui-button ui-button--primary" [disabled]="priceSaving">
+                      Guardar precio
+                    </button>
+                  </div>
+                }
+              </form>
+
+              @if (priceErrorMessage) {
+                <p class="ui-alert ui-alert--error">
+                  {{ priceErrorMessage }}
+                </p>
+              }
+            </section>
+          </main>
+
+          @if (publicationValidation) {
+            <aside class="publish-panel">
+              <section class="publish-card">
+                <div class="publish-card__head">
+                  <p class="overview-kicker">Requisitos para publicar</p>
+                  <span
+                    class="ui-badge"
+                    [class.ui-badge--success]="publicationValidation.publishable"
+                    [class.ui-badge--danger]="!publicationValidation.publishable"
+                  >
+                    {{ publicationValidation.publishable ? "OK" : "Pendiente" }}
+                  </span>
+                </div>
+
+                <div class="publish-summary" aria-label="Resumen de requisitos de publicación">
+                  <div class="publish-summary__item publish-summary__item--pending">
+                    <strong>{{ pendingRequirementsCount() }}</strong>
+                    <span>Pendientes</span>
+                  </div>
+                  <div class="publish-summary__item">
+                    <strong>{{ completedRequirementsCount() }}</strong>
+                    <span>Completados</span>
+                  </div>
+                </div>
+
+                @if (firstPendingRequirementLabel(); as nextRequirement) {
+                  <p class="publish-state">
+                    Siguiente pendiente: {{ nextRequirement }}
+                  </p>
+                }
+
+                @if (!hasPendingRequirements()) {
+                  <p class="publish-state">
+                    Sin pendientes de publicación.
+                  </p>
+                }
+
+                <button
+                  type="button"
+                  class="first-pending-button"
+                  (click)="goToFirstPending()"
+                  [disabled]="!hasPendingRequirements()"
+                >
+                  Ir al primer pendiente
+                </button>
+
+                <div class="publish-card__body">
+                  @if (pendingRequirementGroups().length > 0) {
+                    <section class="checklist-section">
+                      <p class="checklist-section-title">Pendientes</p>
+
+                      @for (group of pendingRequirementGroups(); track group) {
+                        <div class="checklist-group checklist-group--pending">
+                          <div class="checklist-group__head">
+                            <button type="button" class="checklist-nav" (click)="openRequirementGroup(group)">
+                              {{ group.title }}
+                            </button>
+                            <span>{{ groupPendingCount(group.requirements) }} pendiente(s)</span>
+                          </div>
+                          <ul class="checklist-list checklist-list--pending">
+                            @for (requirement of pendingRequirementsForGroup(group); track requirement) {
+                              <li
+                                class="is-missing"
+                              >
+                                <span class="check-dot"></span>
+                                <button type="button" class="checklist-item" (click)="openRequirement(requirement)">
+                                  <strong>{{ requirementLabel(requirement) }}</strong>
+                                  <small>{{ requirementHelp(requirement) }}</small>
+                                </button>
+                              </li>
+                            }
+                          </ul>
+                        </div>
+                      }
+                    </section>
+                  }
+
+                  @if (hasPendingRequirements() && completedRequirementsCount() > 0) {
+                    <details
+                      class="checklist-section checklist-section--completed completed-details"
+                    >
+                      <summary>
+                        <span>Completados</span>
+                        <strong>{{ completedRequirementsCount() }} OK</strong>
+                      </summary>
+
+                      @for (group of completedRequirementGroups(); track group) {
+                        <div class="completed-group">
+                          <button type="button" class="checklist-nav completed-group__button" (click)="openRequirementGroup(group)">
+                            {{ group.title }}
+                          </button>
+                          <span>{{ group.requirements.length }} OK</span>
+                        </div>
+                      }
+
+                      @for (group of partialCompletedRequirementGroups(); track group) {
+                        <div class="completed-group">
+                          <button type="button" class="checklist-nav completed-group__button" (click)="openRequirementGroup(group)">
+                            {{ group.title }}
+                          </button>
+                          <span>{{ completedCountForGroup(group.requirements) }} OK</span>
+                        </div>
+                      }
+                    </details>
+                  }
+
+                  @if (!hasPendingRequirements()) {
+                    <section class="checklist-section checklist-section--ready">
+                      <p class="ready-note">Todos los requisitos principales están completos.</p>
+                      <details class="completed-details ready-details">
+                        <summary>
+                          <span>Ver requisitos completados</span>
+                          <strong>{{ completedRequirementsCount() }} OK</strong>
+                        </summary>
+
+                        @for (group of requirementGroups; track group) {
+                          <div class="completed-group">
+                            <button type="button" class="checklist-nav completed-group__button" (click)="openRequirementGroup(group)">
+                              {{ group.title }}
+                            </button>
+                            <span>{{ group.requirements.length }} OK</span>
+                          </div>
+                        }
+                      </details>
+                    </section>
+                  }
+
+                  @if (publicationValidation.errors.length > 0) {
+                    <details class="technical-count">
+                      <summary>{{ publicationValidation.errors.length }} bloqueo(s) técnicos</summary>
+                      <p>
+                        El backend devolvió bloqueos adicionales. Se muestran arriba como tareas accionables cuando aplican.
+                      </p>
+                    </details>
+                  }
+                </div>
+              </section>
+            </aside>
+          }
+        </div>
+      }
     </section>
   `,
     styles: [
