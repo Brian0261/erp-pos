@@ -72,213 +72,248 @@ import { ProductImportService } from "./data/product-import.service";
           </button>
         </div>
 
-        <p class="ui-muted selected-file" *ngIf="selectedFile">
-          Archivo seleccionado: {{ selectedFile.name }}
+        @if (selectedFile) {
+          <p class="ui-muted selected-file">
+            Archivo seleccionado: {{ selectedFile.name }}
+          </p>
+        }
+      </section>
+
+      @if (errorMessage) {
+        <p class="ui-alert ui-alert--error">
+          {{ errorMessage }}
         </p>
-      </section>
+      }
+      @if (successMessage) {
+        <p class="ui-alert ui-alert--success">
+          {{ successMessage }}
+        </p>
+      }
+      @if (downloadingTemplate) {
+        <p class="ui-alert ui-alert--info">
+          Preparando plantilla...
+        </p>
+      }
 
-      <p class="ui-alert ui-alert--error" *ngIf="errorMessage">
-        {{ errorMessage }}
-      </p>
-      <p class="ui-alert ui-alert--success" *ngIf="successMessage">
-        {{ successMessage }}
-      </p>
-      <p class="ui-alert ui-alert--info" *ngIf="downloadingTemplate">
-        Preparando plantilla...
-      </p>
+      @if (preview && previewBannerMessage) {
+        <p
+          class="ui-alert"
+          [class.ui-alert--success]="previewBannerKind === 'success'"
+          [class.ui-alert--warning]="previewBannerKind === 'warning'"
+          [class.ui-alert--error]="previewBannerKind === 'error'"
+        >
+          {{ previewBannerMessage }}
+        </p>
+      }
 
-      <p
-        class="ui-alert"
-        *ngIf="preview && previewBannerMessage"
-        [class.ui-alert--success]="previewBannerKind === 'success'"
-        [class.ui-alert--warning]="previewBannerKind === 'warning'"
-        [class.ui-alert--error]="previewBannerKind === 'error'"
-      >
-        {{ previewBannerMessage }}
-      </p>
+      @if (preview) {
+        <section class="summary-grid">
+          <article class="summary-card">
+            <span class="summary-label">Total filas</span>
+            <strong>{{ preview.totalRows }}</strong>
+          </article>
+          <article class="summary-card summary-card--success">
+            <span class="summary-label">Filas validas</span>
+            <strong>{{ preview.validRows }}</strong>
+          </article>
+          <article class="summary-card summary-card--danger">
+            <span class="summary-label">Filas con error</span>
+            <strong>{{ preview.invalidRows }}</strong>
+          </article>
+        </section>
+      }
 
-      <section class="summary-grid" *ngIf="preview">
-        <article class="summary-card">
-          <span class="summary-label">Total filas</span>
-          <strong>{{ preview.totalRows }}</strong>
-        </article>
-        <article class="summary-card summary-card--success">
-          <span class="summary-label">Filas validas</span>
-          <strong>{{ preview.validRows }}</strong>
-        </article>
-        <article class="summary-card summary-card--danger">
-          <span class="summary-label">Filas con error</span>
-          <strong>{{ preview.invalidRows }}</strong>
-        </article>
-      </section>
+      @if (preview && preview.invalidRows > 0) {
+        <section class="ui-card error-summary">
+          <div class="error-summary__head">
+            <div>
+              <h2 class="result-title">Resumen de errores</h2>
+              <p class="ui-muted error-summary__hint">
+                {{ errorSummaryHint }}
+              </p>
+            </div>
 
-      <section class="ui-card error-summary" *ngIf="preview && preview.invalidRows > 0">
-        <div class="error-summary__head">
-          <div>
-            <h2 class="result-title">Resumen de errores</h2>
-            <p class="ui-muted error-summary__hint">
-              {{ errorSummaryHint }}
-            </p>
+            <div class="error-summary__actions">
+              <button
+                type="button"
+                class="ui-button ui-button--secondary"
+                (click)="downloadErrorRowsCsv()"
+                [disabled]="downloadingErrorCsv"
+              >
+                {{ downloadingErrorCsv ? "Preparando CSV..." : "Descargar filas con error" }}
+              </button>
+
+              <button
+                type="button"
+                class="ui-button ui-button--secondary"
+                (click)="setPreviewFilter('error')"
+              >
+                Ver filas con error
+              </button>
+            </div>
           </div>
 
-          <div class="error-summary__actions">
-            <button
-              type="button"
-              class="ui-button ui-button--secondary"
-              (click)="downloadErrorRowsCsv()"
-              [disabled]="downloadingErrorCsv"
-            >
-              {{ downloadingErrorCsv ? "Preparando CSV..." : "Descargar filas con error" }}
-            </button>
+          <div class="error-summary__grid">
+            @for (item of errorSummaryCards; track item.key) {
+              <article
+                class="error-summary__card"
+                [class.error-summary__card--danger]="item.tone === 'danger'"
+                [class.error-summary__card--warning]="item.tone === 'warning'"
+              >
+                <strong class="error-summary__card-title">{{ item.title }}</strong>
+                <span class="error-summary__card-count">{{ item.countLabel }}</span>
+                <p class="error-summary__card-detail">{{ item.detail }}</p>
+              </article>
+            }
+          </div>
 
+          @if (duplicateBarcodeGroups.length > 0) {
+            <section class="error-summary__group">
+              <h3 class="error-summary__subtitle">Códigos de barra duplicados</h3>
+              <ul class="error-summary__list">
+                @for (group of visibleDuplicateBarcodeGroups; track group.barcode) {
+                  <li>
+                    <strong>{{ group.barcode }}</strong>
+                    <span> - {{ group.rowCount }} filas: {{ group.rowNumbers.join(', ') }}</span>
+                  </li>
+                }
+              </ul>
+              @if (duplicateBarcodeGroups.length > 10) {
+                <p class="ui-muted error-summary__more">
+                  y {{ duplicateBarcodeGroups.length - 10 }} más
+                </p>
+              }
+            </section>
+          }
+        </section>
+      }
+
+      @if (confirmResult) {
+        <section class="ui-card result-card">
+          <h2 class="result-title">Resultado de importación</h2>
+          <div class="result-grid">
+            <p><strong>Total procesadas:</strong> {{ confirmResult.totalRows }}</p>
+            <p><strong>Creados:</strong> {{ confirmResult.createdRows }}</p>
+            <p><strong>Rechazados:</strong> {{ confirmResult.rejectedRows }}</p>
+          </div>
+        </section>
+      }
+
+      @if (preview) {
+        <section class="preview-toolbar">
+          <p class="ui-muted preview-counter preview-toolbar__counter">
+            {{ previewCounterText }}
+          </p>
+
+          <div class="preview-filters" role="group" aria-label="Filtro de preview">
             <button
               type="button"
-              class="ui-button ui-button--secondary"
+              class="ui-button ui-button--secondary filter-button"
+              [class.filter-button--active]="previewFilter === 'all'"
+              (click)="setPreviewFilter('all')"
+            >
+              Todas
+            </button>
+            <button
+              type="button"
+              class="ui-button ui-button--secondary filter-button"
+              [class.filter-button--active]="previewFilter === 'valid'"
+              (click)="setPreviewFilter('valid')"
+            >
+              Válidas
+            </button>
+            <button
+              type="button"
+              class="ui-button ui-button--secondary filter-button"
+              [class.filter-button--active]="previewFilter === 'error'"
               (click)="setPreviewFilter('error')"
             >
-              Ver filas con error
+              Con error
             </button>
           </div>
-        </div>
 
-        <div class="error-summary__grid">
-          <article
-            class="error-summary__card"
-            *ngFor="let item of errorSummaryCards"
-            [class.error-summary__card--danger]="item.tone === 'danger'"
-            [class.error-summary__card--warning]="item.tone === 'warning'"
-          >
-            <strong class="error-summary__card-title">{{ item.title }}</strong>
-            <span class="error-summary__card-count">{{ item.countLabel }}</span>
-            <p class="error-summary__card-detail">{{ item.detail }}</p>
-          </article>
-        </div>
+          @if (filteredPreviewRows.length > previewPageSize) {
+            <div class="preview-pagination">
+              <button
+                type="button"
+                class="ui-button ui-button--secondary"
+                (click)="goToPreviousPreviewPage()"
+                [disabled]="previewPage === 1 || previewLoading || confirmLoading"
+              >
+                Anterior
+              </button>
+              <button
+                type="button"
+                class="ui-button ui-button--secondary"
+                (click)="goToNextPreviewPage()"
+                [disabled]="previewPage === totalPreviewPages || previewLoading || confirmLoading"
+              >
+                Siguiente
+              </button>
+            </div>
+          }
 
-        <section class="error-summary__group" *ngIf="duplicateBarcodeGroups.length > 0">
-          <h3 class="error-summary__subtitle">Códigos de barra duplicados</h3>
-          <ul class="error-summary__list">
-            <li *ngFor="let group of visibleDuplicateBarcodeGroups">
-              <strong>{{ group.barcode }}</strong>
-              <span> - {{ group.rowCount }} filas: {{ group.rowNumbers.join(', ') }}</span>
-            </li>
-          </ul>
-          <p class="ui-muted error-summary__more" *ngIf="duplicateBarcodeGroups.length > 10">
-            y {{ duplicateBarcodeGroups.length - 10 }} más
-          </p>
         </section>
-      </section>
+      }
 
-      <section class="ui-card result-card" *ngIf="confirmResult">
-        <h2 class="result-title">Resultado de importación</h2>
-        <div class="result-grid">
-          <p><strong>Total procesadas:</strong> {{ confirmResult.totalRows }}</p>
-          <p><strong>Creados:</strong> {{ confirmResult.createdRows }}</p>
-          <p><strong>Rechazados:</strong> {{ confirmResult.rejectedRows }}</p>
-        </div>
-      </section>
-
-      <section class="preview-toolbar" *ngIf="preview">
-        <p class="ui-muted preview-counter preview-toolbar__counter">
-          {{ previewCounterText }}
-        </p>
-
-        <div class="preview-filters" role="group" aria-label="Filtro de preview">
-          <button
-            type="button"
-            class="ui-button ui-button--secondary filter-button"
-            [class.filter-button--active]="previewFilter === 'all'"
-            (click)="setPreviewFilter('all')"
-          >
-            Todas
-          </button>
-          <button
-            type="button"
-            class="ui-button ui-button--secondary filter-button"
-            [class.filter-button--active]="previewFilter === 'valid'"
-            (click)="setPreviewFilter('valid')"
-          >
-            Válidas
-          </button>
-          <button
-            type="button"
-            class="ui-button ui-button--secondary filter-button"
-            [class.filter-button--active]="previewFilter === 'error'"
-            (click)="setPreviewFilter('error')"
-          >
-            Con error
-          </button>
-        </div>
-
-        <div class="preview-pagination" *ngIf="filteredPreviewRows.length > previewPageSize">
-          <button
-            type="button"
-            class="ui-button ui-button--secondary"
-            (click)="goToPreviousPreviewPage()"
-            [disabled]="previewPage === 1 || previewLoading || confirmLoading"
-          >
-            Anterior
-          </button>
-          <button
-            type="button"
-            class="ui-button ui-button--secondary"
-            (click)="goToNextPreviewPage()"
-            [disabled]="previewPage === totalPreviewPages || previewLoading || confirmLoading"
-          >
-            Siguiente
-          </button>
-        </div>
-
-      </section>
-
-      <section class="ui-table-wrapper" *ngIf="preview && visiblePreviewRows.length > 0; else emptyPreviewState">
-        <table class="ui-table import-table">
-          <thead>
-            <tr>
-              <th>Fila</th>
-              <th>SKU</th>
-              <th>Codigo de barras</th>
-              <th>Nombre</th>
-              <th>Categoria</th>
-              <th>Unidad</th>
-              <th>Precio</th>
-              <th>Estado</th>
-              <th>Resultado</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr *ngFor="let row of visiblePreviewRows; trackBy: trackPreviewRow">
-              <td>{{ row.rowNumber }}</td>
-              <td class="cell-code">{{ row.sku || "-" }}</td>
-              <td class="cell-code">{{ row.barcode || "Sin codigo" }}</td>
-              <td>{{ row.name || "-" }}</td>
-              <td>{{ row.category || "-" }}</td>
-              <td>{{ row.unit || "-" }}</td>
-              <td>{{ row.salePrice || "-" }}</td>
-              <td>{{ translateActive(row.active) }}</td>
-              <td>
-                <span
-                  class="ui-badge"
-                  [class.ui-badge--success]="row.valid"
-                  [class.ui-badge--danger]="!row.valid"
-                >
-                  {{ row.valid ? "Válida" : "Con error" }}
-                </span>
-                <ul class="row-errors" *ngIf="row.errors.length > 0">
-                  <li *ngFor="let error of row.errors">{{ translateError(error) }}</li>
-                </ul>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </section>
-
-      <ng-template #emptyPreviewState>
-        <section class="ui-card empty-preview" *ngIf="preview">
-          <p class="ui-muted">{{ previewEmptyMessage }}</p>
+      @if (preview && visiblePreviewRows.length > 0) {
+        <section class="ui-table-wrapper">
+          <table class="ui-table import-table">
+            <thead>
+              <tr>
+                <th>Fila</th>
+                <th>SKU</th>
+                <th>Codigo de barras</th>
+                <th>Nombre</th>
+                <th>Categoria</th>
+                <th>Unidad</th>
+                <th>Precio</th>
+                <th>Estado</th>
+                <th>Resultado</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (row of visiblePreviewRows; track trackPreviewRow($index, row)) {
+                <tr>
+                  <td>{{ row.rowNumber }}</td>
+                  <td class="cell-code">{{ row.sku || "-" }}</td>
+                  <td class="cell-code">{{ row.barcode || "Sin codigo" }}</td>
+                  <td>{{ row.name || "-" }}</td>
+                  <td>{{ row.category || "-" }}</td>
+                  <td>{{ row.unit || "-" }}</td>
+                  <td>{{ row.salePrice || "-" }}</td>
+                  <td>{{ translateActive(row.active) }}</td>
+                  <td>
+                    <span
+                      class="ui-badge"
+                      [class.ui-badge--success]="row.valid"
+                      [class.ui-badge--danger]="!row.valid"
+                    >
+                      {{ row.valid ? "Válida" : "Con error" }}
+                    </span>
+                    @if (row.errors.length > 0) {
+                      <ul class="row-errors">
+                        @for (error of row.errors; track $index) {
+                          <li>{{ translateError(error) }}</li>
+                        }
+                      </ul>
+                    }
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
         </section>
-      </ng-template>
+      } @else {
+        @if (preview) {
+          <section class="ui-card empty-preview">
+            <p class="ui-muted">{{ previewEmptyMessage }}</p>
+          </section>
+        }
+      }
+
     </section>
-  `,
+`,
     styles: [
         `
       .import-page {
@@ -649,7 +684,7 @@ export class ProductImportPageComponent {
     }
   }
 
-  get errorSummaryCards(): Array<{ title: string; countLabel: string; detail: string; tone: "danger" | "warning" | "neutral" }> {
+  get errorSummaryCards(): Array<{ key: string; title: string; countLabel: string; detail: string; tone: "danger" | "warning" | "neutral" }> {
     if (!this.preview) {
       return [];
     }
@@ -663,7 +698,7 @@ export class ProductImportPageComponent {
     }
 
     return Array.from(counts.entries())
-      .map(([error, count]) => this.describeImportError(error, count))
+      .map(([error, count]) => ({ ...this.describeImportError(error, count), key: error }))
       .sort((left, right) => right.count - left.count || left.title.localeCompare(right.title));
   }
 
