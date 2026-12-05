@@ -49,7 +49,9 @@ function createAuthDouble(user: UserProfile): Mocked<Pick<AuthService, "me" | "g
 function expectVerifiedContext(auth: Mocked<Pick<AuthService, "me" | "getToken">>, sales: Mocked<Pick<SalesService, "create">>): HttpContext {
   expect(auth.getToken.mock.calls.length).toBeGreaterThanOrEqual(2);
   expect(auth.me).toHaveBeenCalledTimes(2);
-  expect(auth.me.mock.calls[0][0]).toBeUndefined();
+  const mountedProfileContext = auth.me.mock.calls[0][0];
+  expect(mountedProfileContext?.get(BOUND_AUTH_CREDENTIALS)).toEqual({ token: SPEC_CREDENTIAL });
+  expect(Object.isFrozen(mountedProfileContext?.get(BOUND_AUTH_CREDENTIALS))).toBe(true);
   const context = auth.me.mock.lastCall![0];
   expect(context instanceof HttpContext).toBe(true);
   if (!(context instanceof HttpContext)) throw new Error("Missing bound verification context");
@@ -325,7 +327,8 @@ describe("PosPageComponent monetary reconciliation", () => {
       updateInput(element(host, 'input[formControlName="code"]'), "QA products");
       button(element(host, "app-pos-search-panel"), "Buscar").click();
       await render();
-      expect(pos.search).toHaveBeenCalledExactlyOnceWith("QA products", warehouse.id);
+      expect(pos.search).toHaveBeenCalledExactlyOnceWith("QA products", warehouse.id, expect.any(HttpContext));
+      expect(pos.search.mock.lastCall?.[2]?.get(BOUND_AUTH_CREDENTIALS)).toEqual({ token: SPEC_CREDENTIAL });
       const results = host.querySelectorAll("app-pos-search-results article");
       expect(results.length).toBe(2);
       for (const result of Array.from(results)) {
