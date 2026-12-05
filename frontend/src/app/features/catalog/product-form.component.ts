@@ -37,163 +37,187 @@ import { toHttpErrorMessage } from "./data/http-error-message";
         >
       </header>
 
-      <p class="ui-alert ui-alert--error" *ngIf="errorMessage">
-        {{ errorMessage }}
-      </p>
-      <p class="ui-alert ui-alert--success" *ngIf="successMessage">
-        {{ successMessage }}
-      </p>
-      <p class="ui-alert ui-alert--info" *ngIf="loading">Cargando datos...</p>
+      @if (errorMessage) {
+        <p class="ui-alert ui-alert--error">
+          {{ errorMessage }}
+        </p>
+      }
+      @if (successMessage) {
+        <p class="ui-alert ui-alert--success">
+          {{ successMessage }}
+        </p>
+      }
+      @if (loading) {
+        <p class="ui-alert ui-alert--info">Cargando datos...</p>
+      }
 
-      <form
-        [formGroup]="form"
-        (ngSubmit)="submit()"
-        class="form-layout"
-        *ngIf="!loading"
-      >
-        <div class="form-row">
-          <label class="field">
-            <span>SKU *</span>
-            <input
-              type="text"
-              formControlName="sku"
-              placeholder="Ej. LAP-001"
-            />
-            <div class="field-feedback">
-              <small class="ui-muted" *ngIf="!isInvalid('sku')"
-                >Identificador interno unico para ventas e inventario.</small
-              >
-              <small class="field-error" *ngIf="isInvalid('sku')"
-                >SKU es obligatorio.</small
-              >
-            </div>
-          </label>
+      @if (!loading) {
+        <form
+          [formGroup]="form"
+          (ngSubmit)="submit()"
+          class="form-layout"
+        >
+          <div class="form-row">
+            <label class="field">
+              <span>SKU *</span>
+              <input
+                type="text"
+                formControlName="sku"
+                placeholder="Ej. LAP-001"
+              />
+              <div class="field-feedback">
+                @if (!isInvalid('sku')) {
+                  <small class="ui-muted"
+                    >Identificador interno unico para ventas e inventario.</small
+                  >
+                }
+                @if (isInvalid('sku')) {
+                  <small class="field-error"
+                    >SKU es obligatorio.</small
+                  >
+                }
+              </div>
+            </label>
 
-          <label class="field">
-            <span>Codigo de barras</span>
-            <input
-              type="text"
-              formControlName="barcode"
-              placeholder="Opcional para escaneo"
-            />
-            <div class="field-feedback">
-              <small class="ui-muted"
-                >Se mantiene separado del SKU para no mezclar ambos
-                identificadores.</small
-              >
-            </div>
-          </label>
-        </div>
-
-        <div class="form-row form-row--single">
-          <label class="field full">
-            <span>Nombre *</span>
-            <input
-              type="text"
-              formControlName="name"
-              placeholder="Nombre comercial del producto"
-            />
-            <div class="field-feedback">
-              <small class="field-error" *ngIf="isInvalid('name')"
-                >Nombre es obligatorio.</small
-              >
-            </div>
-          </label>
-        </div>
-
-        <div class="form-row form-row--single">
-          <label class="field full">
-            <span>Descripcion</span>
-            <textarea
-              rows="3"
-              formControlName="description"
-              placeholder="Caracteristicas principales, uso o notas comerciales"
-            ></textarea>
-            <div class="field-feedback"></div>
-          </label>
-        </div>
-
-        <div class="form-row form-row--stable">
-          <label class="field field--select field--floating-error">
-            <span>Categoria *</span>
-            <select formControlName="categoryId">
-              <option [ngValue]="null">Selecciona una categoria</option>
-              <option
-                *ngFor="let category of categories"
-                [ngValue]="category.id"
-              >
-                {{ category.name }}
-              </option>
-            </select>
-            <div class="field-feedback field-feedback--floating">
-              <small class="field-error" *ngIf="isInvalid('categoryId')"
-                >Categoria es obligatoria.</small
-              >
-            </div>
-          </label>
-
-          <label class="field field--select">
-            <span>Unidad *</span>
-            <select formControlName="unitId">
-              <option [ngValue]="null">Selecciona una unidad</option>
-              <option *ngFor="let unit of units" [ngValue]="unit.id">
-                {{ unit.name }} ({{ unit.code }})
-              </option>
-            </select>
-            <div class="field-feedback">
-              <small class="field-error" *ngIf="isInvalid('unitId')"
-                >Unidad es obligatoria.</small
-              >
-            </div>
-          </label>
-        </div>
-
-        <div class="form-row">
-          <label class="field">
-            <span>Precio de venta *</span>
-            <input
-              type="number"
-              min="0"
-              step="0.01"
-              formControlName="salePrice"
-              placeholder="0.00"
-            />
-            <div class="field-feedback">
-              <small class="field-error" *ngIf="isInvalid('salePrice')">
-                Precio de venta es obligatorio y debe ser mayor o igual a 0.
-              </small>
-            </div>
-          </label>
-
-          <div class="checkbox-slot" *ngIf="isEditMode">
-            <label class="checkbox">
-              <input type="checkbox" formControlName="active" />
-              <span>Producto activo</span>
+            <label class="field">
+              <span>Codigo de barras</span>
+              <input
+                type="text"
+                formControlName="barcode"
+                placeholder="Opcional para escaneo"
+              />
+              <div class="field-feedback">
+                <small class="ui-muted"
+                  >Se mantiene separado del SKU para no mezclar ambos
+                  identificadores.</small
+                >
+              </div>
             </label>
           </div>
-        </div>
 
-        <div class="actions full">
-          <a
-            routerLink="/catalogo/productos"
-            class="ui-button ui-button--secondary"
-            >Cancelar</a
-          >
-          <button
-            type="submit"
-            class="ui-button ui-button--primary"
-            [disabled]="saving"
-          >
-            {{
-              saving
-                ? "Guardando..."
-                : isEditMode
-                  ? "Actualizar producto"
-                  : "Crear producto"
-            }}
-          </button>
-        </div>
-      </form>
+          <div class="form-row form-row--single">
+            <label class="field full">
+              <span>Nombre *</span>
+              <input
+                type="text"
+                formControlName="name"
+                placeholder="Nombre comercial del producto"
+              />
+              <div class="field-feedback">
+                @if (isInvalid('name')) {
+                  <small class="field-error"
+                    >Nombre es obligatorio.</small
+                  >
+                }
+              </div>
+            </label>
+          </div>
+
+          <div class="form-row form-row--single">
+            <label class="field full">
+              <span>Descripcion</span>
+              <textarea
+                rows="3"
+                formControlName="description"
+                placeholder="Caracteristicas principales, uso o notas comerciales"
+              ></textarea>
+              <div class="field-feedback"></div>
+            </label>
+          </div>
+
+          <div class="form-row form-row--stable">
+            <label class="field field--select field--floating-error">
+              <span>Categoria *</span>
+              <select formControlName="categoryId">
+                <option [ngValue]="null">Selecciona una categoria</option>
+                @for (category of categories; track category) {
+                  <option
+                    [ngValue]="category.id"
+                  >
+                    {{ category.name }}
+                  </option>
+                }
+              </select>
+              <div class="field-feedback field-feedback--floating">
+                @if (isInvalid('categoryId')) {
+                  <small class="field-error"
+                    >Categoria es obligatoria.</small
+                  >
+                }
+              </div>
+            </label>
+
+            <label class="field field--select">
+              <span>Unidad *</span>
+              <select formControlName="unitId">
+                <option [ngValue]="null">Selecciona una unidad</option>
+                @for (unit of units; track unit) {
+                  <option [ngValue]="unit.id">
+                    {{ unit.name }} ({{ unit.code }})
+                  </option>
+                }
+              </select>
+              <div class="field-feedback">
+                @if (isInvalid('unitId')) {
+                  <small class="field-error"
+                    >Unidad es obligatoria.</small
+                  >
+                }
+              </div>
+            </label>
+          </div>
+
+          <div class="form-row">
+            <label class="field">
+              <span>Precio de venta *</span>
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                formControlName="salePrice"
+                placeholder="0.00"
+              />
+              <div class="field-feedback">
+                @if (isInvalid('salePrice')) {
+                  <small class="field-error">
+                    Precio de venta es obligatorio y debe ser mayor o igual a 0.
+                  </small>
+                }
+              </div>
+            </label>
+
+            @if (isEditMode) {
+              <div class="checkbox-slot">
+                <label class="checkbox">
+                  <input type="checkbox" formControlName="active" />
+                  <span>Producto activo</span>
+                </label>
+              </div>
+            }
+          </div>
+
+          <div class="actions full">
+            <a
+              routerLink="/catalogo/productos"
+              class="ui-button ui-button--secondary"
+              >Cancelar</a
+            >
+            <button
+              type="submit"
+              class="ui-button ui-button--primary"
+              [disabled]="saving"
+            >
+              {{
+                saving
+                  ? "Guardando..."
+                  : isEditMode
+                    ? "Actualizar producto"
+                    : "Crear producto"
+              }}
+            </button>
+          </div>
+        </form>
+      }
     </section>
   `,
     styles: [

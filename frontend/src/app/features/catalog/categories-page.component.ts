@@ -48,15 +48,16 @@ import { ConfirmDialogService } from "../../shared/dialogs/confirm-dialog.servic
             >
               {{ submitButtonLabel }}
             </button>
-            <button
-              type="button"
-              class="ui-button ui-button--secondary"
-              *ngIf="isEditing"
-              [disabled]="saving"
-              (click)="cancelEdit()"
-            >
-              Cancelar
-            </button>
+            @if (isEditing) {
+              <button
+                type="button"
+                class="ui-button ui-button--secondary"
+                [disabled]="saving"
+                (click)="cancelEdit()"
+              >
+                Cancelar
+              </button>
+            }
           </div>
 
           <div class="field-feedback" aria-live="polite">
@@ -74,12 +75,16 @@ import { ConfirmDialogService } from "../../shared/dialogs/confirm-dialog.servic
           </div>
         </form>
 
-      <p class="ui-alert ui-alert--error" *ngIf="errorMessage">
-        {{ errorMessage }}
-      </p>
-      <p class="ui-alert ui-alert--success" *ngIf="successMessage">
-        {{ successMessage }}
-      </p>
+      @if (errorMessage) {
+        <p class="ui-alert ui-alert--error">
+          {{ errorMessage }}
+        </p>
+      }
+      @if (successMessage) {
+        <p class="ui-alert ui-alert--success">
+          {{ successMessage }}
+        </p>
+      }
 
       <div class="ui-table-wrapper">
         <table class="ui-table">
@@ -92,64 +97,73 @@ import { ConfirmDialogService } from "../../shared/dialogs/confirm-dialog.servic
             </tr>
           </thead>
           <tbody>
-            <tr *ngFor="let category of categories">
-              <td>
-                <div class="name-cell">
-                  <span>{{ category.name }}</span>
-                  <span *ngIf="isReservedCategory(category)" class="ui-chip ui-chip--neutral name-chip">Sistema</span>
-                </div>
-              </td>
-              <td>{{ category.description || "-" }}</td>
-              <td>
-                <span
-                  class="ui-badge"
-                  [class.ui-badge--success]="category.active"
-                  [class.ui-badge--danger]="!category.active"
-                >
-                  {{ category.active ? "Activa" : "Inactiva" }}
-                </span>
-              </td>
-              <td>
-                <div class="actions">
-                  <ng-container *ngIf="!isReservedCategory(category); else reservedCategory">
-                    <button
-                      type="button"
-                      class="ui-button ui-button--secondary"
-                      [disabled]="saving"
-                      (click)="editCategory(category)"
-                    >
-                      Editar
-                    </button>
-                    <button
-                      *ngIf="category.active"
-                      type="button"
-                      class="ui-button ui-button--danger"
-                      [disabled]="saving"
-                      (click)="changeStatus(category, false)"
-                    >
-                      Desactivar
-                    </button>
-                    <button
-                      *ngIf="!category.active"
-                      type="button"
-                      class="ui-button ui-button--secondary"
-                      [disabled]="saving"
-                      (click)="changeStatus(category, true)"
-                    >
-                      Reactivar
-                    </button>
-                  </ng-container>
-                  <ng-template #reservedCategory>
-                    <span class="ui-chip ui-chip--neutral actions-chip">Reservada</span>
-                  </ng-template>
-                </div>
-              </td>
-            </tr>
-            <tr *ngIf="categories.length === 0">
-              <td colspan="4" class="ui-table__empty">
-                <div class="ui-empty-state">No hay categorias registradas.</div>
-              </td>
-            </tr>
+            @for (category of categories; track category) {
+              <tr>
+                <td>
+                  <div class="name-cell">
+                    <span>{{ category.name }}</span>
+                    @if (isReservedCategory(category)) {
+                      <span class="ui-chip ui-chip--neutral name-chip">Sistema</span>
+                    }
+                  </div>
+                </td>
+                <td>{{ category.description || "-" }}</td>
+                <td>
+                  <span
+                    class="ui-badge"
+                    [class.ui-badge--success]="category.active"
+                    [class.ui-badge--danger]="!category.active"
+                  >
+                    {{ category.active ? "Activa" : "Inactiva" }}
+                  </span>
+                </td>
+                <td>
+                  <div class="actions">
+                    @if (!isReservedCategory(category)) {
+                      <ng-container>
+                        <button
+                          type="button"
+                          class="ui-button ui-button--secondary"
+                          [disabled]="saving"
+                          (click)="editCategory(category)"
+                        >
+                          Editar
+                        </button>
+                        @if (category.active) {
+                          <button
+                            type="button"
+                            class="ui-button ui-button--danger"
+                            [disabled]="saving"
+                            (click)="changeStatus(category, false)"
+                          >
+                            Desactivar
+                          </button>
+                        }
+                        @if (!category.active) {
+                          <button
+                            type="button"
+                            class="ui-button ui-button--secondary"
+                            [disabled]="saving"
+                            (click)="changeStatus(category, true)"
+                          >
+                            Reactivar
+                          </button>
+                        }
+                      </ng-container>
+                    } @else {
+                      <span class="ui-chip ui-chip--neutral actions-chip">Reservada</span>
+                    }
+                  </div>
+                </td>
+              </tr>
+            }
+            @if (categories.length === 0) {
+              <tr>
+                <td colspan="4" class="ui-table__empty">
+                  <div class="ui-empty-state">No hay categorias registradas.</div>
+                </td>
+              </tr>
+            }
           </tbody>
         </table>
       </div>

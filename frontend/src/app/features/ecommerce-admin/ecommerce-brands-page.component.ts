@@ -26,15 +26,16 @@ import { toHttpErrorMessage } from "./data/http-error-message";
         </div>
 
         <div class="header-actions">
-          <button
-            *ngIf="canManage"
-            type="button"
-            class="ui-button ui-button--primary"
-            (click)="openCreateForm()"
-            [disabled]="loading"
-          >
-            Nueva marca
-          </button>
+          @if (canManage) {
+            <button
+              type="button"
+              class="ui-button ui-button--primary"
+              (click)="openCreateForm()"
+              [disabled]="loading"
+            >
+              Nueva marca
+            </button>
+          }
 
           <button
             type="button"
@@ -47,134 +48,159 @@ import { toHttpErrorMessage } from "./data/http-error-message";
         </div>
       </header>
 
-      <p class="ui-alert ui-alert--error" *ngIf="permissionMessage">
-        {{ permissionMessage }}
-      </p>
-      <p class="ui-alert ui-alert--error" *ngIf="errorMessage">
-        {{ errorMessage }}
-      </p>
-      <p class="ui-alert ui-alert--success" *ngIf="successMessage">
-        {{ successMessage }}
-      </p>
-      <p class="ui-alert ui-alert--info" *ngIf="loading">Cargando marcas ecommerce...</p>
+      @if (permissionMessage) {
+        <p class="ui-alert ui-alert--error">
+          {{ permissionMessage }}
+        </p>
+      }
+      @if (errorMessage) {
+        <p class="ui-alert ui-alert--error">
+          {{ errorMessage }}
+        </p>
+      }
+      @if (successMessage) {
+        <p class="ui-alert ui-alert--success">
+          {{ successMessage }}
+        </p>
+      }
+      @if (loading) {
+        <p class="ui-alert ui-alert--info">Cargando marcas ecommerce...</p>
+      }
 
-      <section class="ui-module-section" *ngIf="showForm && canManage">
-        <header class="section-head">
-          <h2>{{ editingId ? "Editar marca" : "Nueva marca" }}</h2>
-        </header>
+      @if (showForm && canManage) {
+        <section class="ui-module-section">
+          <header class="section-head">
+            <h2>{{ editingId ? "Editar marca" : "Nueva marca" }}</h2>
+          </header>
 
-        <form [formGroup]="form" class="form-grid" (ngSubmit)="submit()">
-          <label class="field">
-            <span>Nombre</span>
-            <input type="text" formControlName="name" maxlength="140" />
-            <small class="field-help" *ngIf="isInvalid('name')">Nombre requerido.</small>
-            <small class="field-help field-help--placeholder" *ngIf="!isInvalid('name')" aria-hidden="true"
-              >&nbsp;</small
-            >
-          </label>
-
-          <label class="field">
-            <span>Slug</span>
-            <input type="text" formControlName="slug" maxlength="180" />
-            <small class="field-help">Opcional. Se generará automáticamente si lo dejas vacío.</small>
-          </label>
-
-          <label class="field field--full">
-            <span>Descripción</span>
-            <textarea formControlName="description" rows="3" maxlength="800"></textarea>
-          </label>
-
-          <div class="form-actions">
-            <button
-              type="submit"
-              class="ui-button ui-button--primary"
-              [disabled]="saving"
-            >
-              {{ editingId ? "Guardar cambios" : "Crear marca" }}
-            </button>
-            <button
-              type="button"
-              class="ui-button ui-button--secondary"
-              (click)="cancelForm()"
-              [disabled]="saving"
-            >
-              Cancelar
-            </button>
-          </div>
-        </form>
-      </section>
-
-      <p class="ui-alert ui-alert--info" *ngIf="!canManage && canView">
-        Modo revisión: SUPERVISOR puede consultar, pero solo ADMIN puede crear, editar o cambiar estado.
-      </p>
-
-      <div class="ui-table-wrapper" *ngIf="!loading && canView">
-        <table class="ui-table brands-table" *ngIf="brands.length > 0">
-          <thead>
-            <tr>
-              <th>ID</th>
-              <th>Nombre</th>
-              <th>Slug</th>
-              <th>Descripción</th>
-              <th>Estado</th>
-              <th>Actualizado</th>
-              <th>Acciones</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr *ngFor="let brand of brands">
-              <td class="cell-code">#{{ brand.id }}</td>
-              <td>{{ brand.name }}</td>
-              <td class="cell-code">{{ brand.slug }}</td>
-              <td class="cell-description">{{ brand.description || "-" }}</td>
-              <td>
-                <span
-                  class="ui-badge"
-                  [class.ui-badge--success]="brand.active"
-                  [class.ui-badge--danger]="!brand.active"
+          <form [formGroup]="form" class="form-grid" (ngSubmit)="submit()">
+            <label class="field">
+              <span>Nombre</span>
+              <input type="text" formControlName="name" maxlength="140" />
+              @if (isInvalid('name')) {
+                <small class="field-help">Nombre requerido.</small>
+              }
+              @if (!isInvalid('name')) {
+                <small class="field-help field-help--placeholder" aria-hidden="true"
+                  >&nbsp;</small
                 >
-                  {{ brand.active ? "Activa" : "Inactiva" }}
-                </span>
-              </td>
-              <td class="cell-date">{{ formatDateTime(brand.updatedAt) }}</td>
-              <td class="actions">
+              }
+            </label>
+
+            <label class="field">
+              <span>Slug</span>
+              <input type="text" formControlName="slug" maxlength="180" />
+              <small class="field-help">Opcional. Se generará automáticamente si lo dejas vacío.</small>
+            </label>
+
+            <label class="field field--full">
+              <span>Descripción</span>
+              <textarea formControlName="description" rows="3" maxlength="800"></textarea>
+            </label>
+
+            <div class="form-actions">
+              <button
+                type="submit"
+                class="ui-button ui-button--primary"
+                [disabled]="saving"
+              >
+                {{ editingId ? "Guardar cambios" : "Crear marca" }}
+              </button>
+              <button
+                type="button"
+                class="ui-button ui-button--secondary"
+                (click)="cancelForm()"
+                [disabled]="saving"
+              >
+                Cancelar
+              </button>
+            </div>
+          </form>
+        </section>
+      }
+
+      @if (!canManage && canView) {
+        <p class="ui-alert ui-alert--info">
+          Modo revisión: SUPERVISOR puede consultar, pero solo ADMIN puede crear, editar o cambiar estado.
+        </p>
+      }
+
+      @if (!loading && canView) {
+        <div class="ui-table-wrapper">
+          @if (brands.length > 0) {
+            <table class="ui-table brands-table">
+              <thead>
+                <tr>
+                  <th>ID</th>
+                  <th>Nombre</th>
+                  <th>Slug</th>
+                  <th>Descripción</th>
+                  <th>Estado</th>
+                  <th>Actualizado</th>
+                  <th>Acciones</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (brand of brands; track brand) {
+                  <tr>
+                    <td class="cell-code">#{{ brand.id }}</td>
+                    <td>{{ brand.name }}</td>
+                    <td class="cell-code">{{ brand.slug }}</td>
+                    <td class="cell-description">{{ brand.description || "-" }}</td>
+                    <td>
+                      <span
+                        class="ui-badge"
+                        [class.ui-badge--success]="brand.active"
+                        [class.ui-badge--danger]="!brand.active"
+                      >
+                        {{ brand.active ? "Activa" : "Inactiva" }}
+                      </span>
+                    </td>
+                    <td class="cell-date">{{ formatDateTime(brand.updatedAt) }}</td>
+                    <td class="actions">
+                      <button
+                        type="button"
+                        class="ui-button ui-button--secondary"
+                        (click)="edit(brand)"
+                        [disabled]="!canManage || saving || loading"
+                      >
+                        Editar
+                      </button>
+                      <button
+                        type="button"
+                        class="ui-button"
+                        [class.ui-button--danger]="brand.active"
+                        [class.ui-button--secondary]="!brand.active"
+                        (click)="toggleStatus(brand)"
+                        [disabled]="!canManage || saving || loading"
+                      >
+                        {{ brand.active ? "Desactivar" : "Activar" }}
+                      </button>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          }
+
+          @if (brands.length === 0) {
+            <div class="ui-empty-state">
+              <p class="empty-state-title">Aún no hay marcas ecommerce</p>
+              <p class="ui-muted">Las marcas permiten identificar el fabricante o línea de productos en los perfiles online.</p>
+              @if (canManage) {
                 <button
                   type="button"
-                  class="ui-button ui-button--secondary"
-                  (click)="edit(brand)"
-                  [disabled]="!canManage || saving || loading"
+                  class="ui-button ui-button--primary"
+                  (click)="openCreateForm()"
+                  [disabled]="loading"
                 >
-                  Editar
+                  Nueva marca
                 </button>
-                <button
-                  type="button"
-                  class="ui-button"
-                  [class.ui-button--danger]="brand.active"
-                  [class.ui-button--secondary]="!brand.active"
-                  (click)="toggleStatus(brand)"
-                  [disabled]="!canManage || saving || loading"
-                >
-                  {{ brand.active ? "Desactivar" : "Activar" }}
-                </button>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-
-        <div class="ui-empty-state" *ngIf="brands.length === 0">
-          <p class="empty-state-title">Aún no hay marcas ecommerce</p>
-          <p class="ui-muted">Las marcas permiten identificar el fabricante o línea de productos en los perfiles online.</p>
-          <button
-            *ngIf="canManage"
-            type="button"
-            class="ui-button ui-button--primary"
-            (click)="openCreateForm()"
-            [disabled]="loading"
-          >
-            Nueva marca
-          </button>
+              }
+            </div>
+          }
         </div>
-      </div>
+      }
     </section>
   `,
     styles: [
