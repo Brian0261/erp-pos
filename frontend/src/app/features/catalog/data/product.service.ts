@@ -61,6 +61,7 @@ export class ProductService {
     query: string,
     active = true,
     limit = 10,
+    context?: HttpContext,
   ): Observable<ProductLookupResponse[]> {
     let params = new HttpParams()
       .set("q", query)
@@ -68,7 +69,7 @@ export class ProductService {
       .set("limit", String(limit));
 
     return this.http.get<ProductLookupResponse[]>(`${this.endpoint}/lookup`, {
-      params,
+      params, context,
     });
   }
 

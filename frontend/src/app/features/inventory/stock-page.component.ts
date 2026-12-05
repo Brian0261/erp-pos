@@ -1,9 +1,11 @@
 import { CommonModule } from "@angular/common";
-import { Component, OnDestroy, OnInit, ViewChild } from "@angular/core";
+import { Component, DoCheck, ElementRef, HostListener, OnDestroy, OnInit, ViewChild } from "@angular/core";
 import { FormBuilder, ReactiveFormsModule } from "@angular/forms";
-import { forkJoin, of, Subject } from "rxjs";
-import { catchError, distinctUntilChanged, takeUntil } from "rxjs/operators";
+import { catchError, forkJoin, of, Subscription, throwError } from "rxjs";
 
+import { AuthService } from "../../core/auth/auth.service";
+import { BoundAuthSessionError } from "../../core/auth/bound-auth-context";
+import { CatalogReadOwner } from "../catalog/data/catalog-read-owner";
 import { Product, ProductLookupResponse } from "../catalog/data/catalog.models";
 import { ProductService } from "../catalog/data/product.service";
 import { ProductAutocompleteComponent } from "../../shared/components/product-autocomplete/product-autocomplete.component";
@@ -25,15 +27,25 @@ type ProductCacheItem = Pick<
       <header class="ui-page-head">
         <div>
           <p class="ui-page-kicker">Inventario InkToy</p>
-          <h1 class="ui-page-title">Stock</h1>
+          <h1 #viewHeading tabindex="-1" class="ui-page-title">Stock</h1>
           <p class="ui-page-description">
             Consulta existencias por producto y almacen, con foco en niveles
             criticos.
           </p>
         </div>
       </header>
+      <div class="inventory-live" role="status" aria-atomic="true" data-status="inventory" [class.inventory-live-empty]="!statusMessage">
+        <p class="ui-alert ui-alert--info" *ngIf="statusMessage">{{ statusMessage }}</p>
+      </div>
+      <div role="alert" aria-atomic="true" [class.inventory-live-empty]="!errorMessage">
+        <p class="ui-alert ui-alert--error" *ngIf="errorMessage">{{ errorMessage }}</p>
+      </div>
+      <div role="status" aria-atomic="true" [class.inventory-live-empty]="!warehouseMessage">
+        <p class="ui-alert ui-alert--info" *ngIf="warehouseMessage">{{ warehouseMessage }}</p>
+      </div>
 
       <form
+        *ngIf="canView"
         [formGroup]="filtersForm"
         (ngSubmit)="applyFilters()"
         class="filters-grid"
@@ -51,10 +63,14 @@ type ProductCacheItem = Pick<
               [showSelectedCard]="false"
               [filterMode]="true"
               [selectedProduct]="selectedProduct"
+              [lookupContext]="lookupContext"
+              (lookupSessionInvalidated)="retireSession()"
               [disabled]="loading"
               (productSelected)="selectProduct($event)"
+              (cleared)="onProductCleared()"
               (queryChange)="onProductQueryChange($event)"
             ></app-product-autocomplete>
+            <small *ngIf="selectedProduct && selectedProductQuery !== selectedProductLabel">Producto seleccionado: {{ selectedProductLabel }}</small>
           </div>
 
           <div class="filters-right">
@@ -93,7 +109,7 @@ type ProductCacheItem = Pick<
 
       </form>
 
-      <section class="stock-summary" *ngIf="!loading && stocks.length > 0">
+      <section class="stock-summary" *ngIf="hasResult && stocks.length > 0">
         <span class="ui-badge">{{ totalElements }} registros</span>
         <span class="ui-badge ui-badge--danger" *ngIf="criticalCount > 0"
           >{{ criticalCount }} criticos</span
@@ -103,12 +119,7 @@ type ProductCacheItem = Pick<
         >
       </section>
 
-      <p class="ui-alert ui-alert--error" *ngIf="errorMessage">
-        {{ errorMessage }}
-      </p>
-      <p class="ui-alert ui-alert--info" *ngIf="loading">Cargando stock...</p>
-
-      <div class="ui-table-wrapper" *ngIf="!loading">
+      <div class="ui-table-wrapper" *ngIf="hasResult">
         <table class="ui-table stock-table">
           <thead>
             <tr>
@@ -155,8 +166,8 @@ type ProductCacheItem = Pick<
         </table>
       </div>
 
-      <footer class="pagination">
-        <p class="ui-muted pagination-copy">
+      <footer class="pagination" *ngIf="canView">
+        <p class="ui-muted pagination-copy" *ngIf="hasResult">
           Pagina {{ page + 1 }} de {{ totalPages }} -
           {{ totalElements }} registros
         </p>
@@ -166,7 +177,7 @@ type ProductCacheItem = Pick<
             type="button"
             class="ui-button ui-button--secondary"
             (click)="previousPage()"
-            [disabled]="page === 0 || loading"
+            [disabled]="!hasResult || page === 0 || loading"
           >
             Anterior
           </button>
@@ -174,7 +185,7 @@ type ProductCacheItem = Pick<
             type="button"
             class="ui-button ui-button--secondary"
             (click)="nextPage()"
-            [disabled]="page + 1 >= totalPages || loading"
+            [disabled]="!hasResult || page + 1 >= totalPages || loading"
           >
             Siguiente
           </button>
@@ -184,6 +195,8 @@ type ProductCacheItem = Pick<
   `,
     styles: [
         `
+      .inventory-live-empty { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
       .inventory-page {
         padding: var(--space-5);
         display: grid;
@@ -503,7 +516,7 @@ type ProductCacheItem = Pick<
     `,
     ]
 })
-  export class StockPageComponent implements OnInit, OnDestroy {
+  export class StockPageComponent implements OnInit, DoCheck, OnDestroy {
   readonly filtersForm = this.formBuilder.group({
     productId: [null as number | null],
     warehouseId: [null as number | null],
@@ -520,30 +533,74 @@ type ProductCacheItem = Pick<
   totalPages = 1;
   totalElements = 0;
 
-  loading = true;
+  loading = false;
+  canView = false;
+  hasResult = false;
+  statusMessage = "";
+  warehouseMessage = "";
   errorMessage = "";
 
-  private readonly destroy$ = new Subject<void>();
-  private stockRequestId = 0;
+  @ViewChild("viewHeading", { static: true }) private heading?: ElementRef<HTMLHeadingElement>;
+  private readonly owner = new CatalogReadOwner(this.authService, () => this.retireView());
+  private queryRead = new Subscription();
+  private destroyed = false;
+  readonly lookupContext = () => this.canView ? this.owner.contextForCurrent() : null;
 
   @ViewChild(ProductAutocompleteComponent)
   private readonly productAutocomplete?: ProductAutocompleteComponent;
 
   constructor(
     private readonly formBuilder: FormBuilder,
+    private readonly authService: AuthService,
     private readonly productService: ProductService,
     private readonly warehouseService: WarehouseService,
     private readonly inventoryService: InventoryService,
   ) {}
 
   ngOnInit(): void {
-    this.watchWarehouseFilter();
-    this.loadWarehousesAndStock();
+    this.statusMessage = "Validando permisos…";
+    if (!this.owner.open()) return;
+
+    this.owner.read(context => this.authService.me(context), user => {
+      if (!user.roles.some(role => ["ADMIN", "SUPERVISOR", "ALMACENERO", "CAJERO"].includes(role))) {
+        this.owner.retire();
+        this.statusMessage = "No tienes permisos para consultar Stock.";
+        return;
+      }
+      this.loadWarehousesAndStock();
+    }, () => {
+      this.statusMessage = "";
+      this.errorMessage = "No se pudieron validar los permisos de Stock.";
+    });
   }
 
+  ngDoCheck(): void { this.owner.current(); }
+
+  @HostListener("window:storage", ["$event"])
+  @HostListener("window:focus")
+  checkSession(event?: StorageEvent): void { this.owner.storage(event); }
+
   ngOnDestroy(): void {
-    this.destroy$.next();
-    this.destroy$.complete();
+    this.destroyed = true;
+    this.owner.retire();
+  }
+
+  retireSession(): void { this.owner.retire(); }
+
+  private retireView(): void {
+    const heading = this.heading?.nativeElement;
+    const moveFocus = !this.destroyed && heading?.closest("section")?.contains(heading.ownerDocument.activeElement);
+    this.canView = false;
+    this.invalidateResults();
+    this.warehouseMessage = "";
+    this.warehouses = [];
+    this.selectedProduct = null;
+    this.selectedProductQuery = "";
+    this.filtersForm.reset({ productId: null, warehouseId: null }, { emitEvent: false });
+    this.page = 0;
+    if (moveFocus) heading?.focus();
+    if (!this.destroyed) this.productAutocomplete?.clear();
+    this.statusMessage = "La sesión cambió. Vuelve a abrir Stock.";
   }
 
   applyFilters(): void {
@@ -552,11 +609,11 @@ type ProductCacheItem = Pick<
   }
 
   clearFilters(): void {
-    this.filtersForm.reset({
-      productId: null,
-      warehouseId: null,
-    });
-    this.clearProductSelection();
+    if (!this.canView || !this.owner.current()) return;
+    this.filtersForm.reset({ productId: null, warehouseId: null }, { emitEvent: false });
+    this.productAutocomplete?.clear();
+    this.selectedProduct = null;
+    this.selectedProductQuery = "";
     this.page = 0;
     this.loadStock();
   }
@@ -572,25 +629,22 @@ type ProductCacheItem = Pick<
   }
 
   selectProduct(product: ProductLookupResponse): void {
-    this.filtersForm.patchValue({
-      productId: product.id,
-    });
-    this.productCache.set(product.id, product);
+    if (!this.canView || !this.owner.current()) return;
+    this.filtersForm.patchValue({ productId: product.id });
     this.selectedProduct = product;
     this.selectedProductQuery = this.getProductLookupLabel(product);
+    this.markDraft();
   }
 
-  clearProductSelection(): void {
-    this.filtersForm.patchValue({
-      productId: null,
-    });
+  onProductCleared(): void {
+    if (!this.canView || !this.owner.current() || this.selectedProduct === null) return;
     this.selectedProduct = null;
-    this.selectedProductQuery = "";
-    this.productAutocomplete?.clear();
+    this.filtersForm.patchValue({ productId: null });
+    this.markDraft();
   }
 
   onProductQueryChange(query: string): void {
-    this.selectedProductQuery = query;
+    if (this.canView && this.owner.current()) this.selectedProductQuery = query;
   }
 
   getProductLookupLabel(product: ProductLookupResponse): string {
@@ -672,130 +726,86 @@ type ProductCacheItem = Pick<
     return "Estable";
   }
 
-  private watchWarehouseFilter(): void {
-    this.filtersForm.controls.warehouseId.valueChanges
-      .pipe(
-        takeUntil(this.destroy$),
-        distinctUntilChanged(),
-      )
-      .subscribe(() => {
-        this.page = 0;
-        this.loadStock();
-      });
+  private invalidateResults(): void {
+    this.queryRead.unsubscribe();
+    this.stocks = [];
+    this.productCache.clear();
+    this.totalPages = 1;
+    this.totalElements = 0;
+    this.loading = false;
+    this.hasResult = false;
+    this.errorMessage = "";
+  }
+
+  private markDraft(): void {
+    this.invalidateResults();
+    this.statusMessage = "Pulsa Buscar para aplicar el producto seleccionado.";
   }
 
   private loadWarehousesAndStock(): void {
-    this.loading = true;
-    this.errorMessage = "";
+    this.statusMessage = "Cargando almacenes…";
+    this.owner.read(context => this.warehouseService.list(true, context), warehouses => {
+      this.warehouses = warehouses;
+      this.enableFilters();
+      this.loadStock();
+    }, error => {
+      this.enableFilters();
+      this.statusMessage = "";
+      this.warehouseMessage = toHttpErrorMessage(error, "No se pudieron cargar almacenes para filtros.");
+    });
+  }
 
-    this.warehouseService
-      .list(true)
-      .pipe(takeUntil(this.destroy$))
-      .subscribe({
-        next: (warehouses) => {
-          this.warehouses = warehouses;
-          this.loadStock();
-        },
-        error: (error: unknown) => {
-          this.loading = false;
-          this.errorMessage = toHttpErrorMessage(
-            error,
-            "No se pudieron cargar almacenes para filtros.",
-          );
-        },
-      });
+  private enableFilters(): void {
+    this.canView = true;
+    this.owner.subscriptions.add(this.filtersForm.controls.warehouseId.valueChanges.subscribe(() => {
+      this.page = 0;
+      this.loadStock();
+    }));
   }
 
   private loadStock(): void {
-    const value = this.filtersForm.getRawValue();
-    const requestId = ++this.stockRequestId;
-
+    if (!this.canView || !this.owner.current()) return;
+    this.invalidateResults();
+    const read = this.queryRead = new Subscription();
+    this.owner.subscriptions.add(read);
     this.loading = true;
-    this.errorMessage = "";
+    this.statusMessage = "Cargando stock…";
+    const value = this.filtersForm.getRawValue();
+    const filters = { page: this.page, size: this.pageSize, productId: value.productId ?? undefined, warehouseId: value.warehouseId ?? undefined };
+    const selected = this.selectedProduct;
+    if (selected && selected.id === filters.productId) this.productCache.set(selected.id, selected);
 
-    this.inventoryService
-      .listStocks({
-        page: this.page,
-        size: this.pageSize,
-        productId: value.productId ?? undefined,
-        warehouseId: value.warehouseId ?? undefined,
-      })
-      .pipe(takeUntil(this.destroy$))
-      .subscribe({
-        next: (response) => {
-          if (requestId !== this.stockRequestId) {
-            return;
-          }
-
-          this.stocks = response.content;
-          this.page = response.number;
-          this.totalElements = response.totalElements;
-          this.totalPages = Math.max(response.totalPages, 1);
-          this.loadVisibleProductDetails(response.content, requestId, () => {
-            this.loading = false;
-          });
-        },
-        error: (error: unknown) => {
-          if (requestId !== this.stockRequestId) {
-            return;
-          }
-
-          this.loading = false;
-          this.errorMessage = toHttpErrorMessage(
-            error,
-            "No se pudo consultar el stock.",
-          );
-        },
-      });
+    this.owner.read(context => this.inventoryService.listStocks(filters, context), response => {
+      this.stocks = response.content;
+      this.page = response.number;
+      this.totalElements = response.totalElements;
+      this.totalPages = Math.max(response.totalPages, 1);
+      this.loadVisibleProductDetails(response.content, read);
+    }, error => {
+      this.loading = false;
+      this.statusMessage = "";
+      this.errorMessage = toHttpErrorMessage(error, "No se pudo consultar el stock.");
+    }, read);
   }
 
-  private loadVisibleProductDetails(
-    stocks: StockResponse[],
-    requestId: number,
-    done: () => void,
-  ): void {
-    const missingIds = Array.from(
-      new Set(
-        stocks
-          .map((stock) => stock.productId)
-          .filter((productId) => !this.productCache.has(productId)),
-      ),
-    );
-
-    if (missingIds.length === 0) {
+  private loadVisibleProductDetails(stocks: StockResponse[], read: Subscription): void {
+    const ids = [...new Set(stocks.map(stock => stock.productId))].filter(id => !this.productCache.has(id));
+    const done = () => {
+      this.loading = false;
+      this.hasResult = true;
+      this.statusMessage = "";
+    };
+    if (!ids.length) {
       done();
       return;
     }
-
-    forkJoin(
-      missingIds.map((productId) =>
-        this.productService.getById(productId).pipe(
-          catchError(() => of(null)),
-        ),
-      ),
-    )
-      .pipe(takeUntil(this.destroy$))
-      .subscribe({
-        next: (products) => {
-          if (requestId !== this.stockRequestId) {
-            return;
-          }
-
-          products.forEach((product) => {
-            if (product) {
-              this.productCache.set(product.id, product);
-            }
-          });
-          done();
-        },
-        error: () => {
-          if (requestId !== this.stockRequestId) {
-            return;
-          }
-
-          done();
-        },
-      });
+    const fallback = (error: unknown) => error instanceof BoundAuthSessionError ? throwError(() => error) : of(null);
+    this.owner.read(context => forkJoin(ids.map(id => this.productService.getById(id, context).pipe(catchError(fallback)))),
+      products => {
+        products.forEach((product, index) => {
+          if (product?.id === ids[index]) this.productCache.set(product.id, product);
+        });
+        done();
+      }, done, read);
   }
-
 }
