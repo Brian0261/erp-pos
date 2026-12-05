@@ -1,10 +1,11 @@
 import { CommonModule } from "@angular/common";
-import { Component, OnDestroy, OnInit } from "@angular/core";
+import { Component, DoCheck, ElementRef, HostListener, OnDestroy, OnInit, ViewChild } from "@angular/core";
 import { FormBuilder, ReactiveFormsModule } from "@angular/forms";
 import { RouterLink } from "@angular/router";
-import { debounceTime, distinctUntilChanged, forkJoin, Subject, takeUntil } from "rxjs";
+import { forkJoin, Subscription, timer } from "rxjs";
 
 import { AuthService } from "../../core/auth/auth.service";
+import { CatalogReadOwner } from "../catalog/data/catalog-read-owner";
 import {
   EcommerceAdminBrandResponse,
   EcommerceAdminOnlineCategoryResponse,
@@ -29,7 +30,7 @@ const NONE_VALUE = "__NONE__";
       <header class="ui-page-head">
         <div>
           <p class="ui-page-kicker">Catálogo online</p>
-          <h1 class="ui-page-title">Perfiles online</h1>
+          <h1 #viewHeading class="ui-page-title" tabindex="-1">Perfiles online</h1>
           <p class="ui-page-description">
             Revisa estado de publicación, SEO y consistencia de perfiles online.
           </p>
@@ -60,15 +61,16 @@ const NONE_VALUE = "__NONE__";
           <button
             type="button"
             class="ui-button ui-button--secondary"
+            *ngIf="canView"
             (click)="reloadProfiles()"
-            [disabled]="loading || !canView"
+            [disabled]="loading"
           >
             Actualizar
           </button>
         </div>
       </header>
 
-      <p class="ui-alert ui-alert--error" *ngIf="permissionMessage">
+      <p class="ui-alert ui-alert--error" role="alert" *ngIf="permissionMessage">
         {{ permissionMessage }}
       </p>
 
@@ -144,15 +146,20 @@ const NONE_VALUE = "__NONE__";
         </div>
       </form>
 
-      <p class="ui-alert ui-alert--error" *ngIf="errorMessage">
+      <div role="status" aria-atomic="true" data-status="options" [class.ui-live-empty]="!optionsMessage">
+        <p class="ui-alert ui-alert--info" *ngIf="optionsMessage">{{ optionsMessage }}</p>
+      </div>
+      <p class="ui-alert ui-alert--error" role="alert" *ngIf="errorMessage">
         {{ errorMessage }}
       </p>
       <p class="ui-alert ui-alert--success" *ngIf="successMessage">
         {{ successMessage }}
       </p>
-      <p class="ui-alert ui-alert--info" *ngIf="loading">Cargando perfiles online...</p>
+      <div role="status" aria-atomic="true" data-status="view" [class.ui-live-empty]="!loading && !statusMessage">
+        <p class="ui-alert ui-alert--info" *ngIf="loading || statusMessage">{{ statusMessage || "Cargando perfiles online…" }}</p>
+      </div>
 
-      <div class="ui-table-wrapper" *ngIf="!loading && canView">
+      <div class="ui-table-wrapper" *ngIf="!loading && canView && !waiting && !errorMessage">
         <table class="ui-table ecommerce-table" *ngIf="profiles.length > 0">
           <thead>
             <tr>
@@ -224,7 +231,7 @@ const NONE_VALUE = "__NONE__";
         </div>
       </div>
 
-      <footer class="pagination" *ngIf="!loading && canView">
+      <footer class="pagination" *ngIf="!loading && canView && !waiting && !errorMessage">
         <p class="ui-muted pagination-copy">
           Página {{ page + 1 }} de {{ totalPages }} - {{ totalItems }} resultados
         </p>
@@ -252,6 +259,8 @@ const NONE_VALUE = "__NONE__";
   `,
     styles: [
         `
+      .ui-live-empty { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
       .ecommerce-page {
         padding: var(--space-5);
         display: grid;
@@ -438,7 +447,7 @@ const NONE_VALUE = "__NONE__";
     `,
     ]
 })
-export class OnlineProfilesPageComponent implements OnInit, OnDestroy {
+export class OnlineProfilesPageComponent implements OnInit, DoCheck, OnDestroy {
   readonly noneValue = NONE_VALUE;
 
   readonly publicationStatuses: OnlinePublicationStatus[] = [
@@ -483,7 +492,14 @@ export class OnlineProfilesPageComponent implements OnInit, OnDestroy {
   errorMessage = "";
   successMessage = "";
 
-  private readonly destroy$ = new Subject<void>();
+  statusMessage = "";
+  optionsMessage = "";
+  waiting = false;
+  @ViewChild("viewHeading", { static: true }) private viewHeading?: ElementRef<HTMLHeadingElement>;
+  private destroyed = false;
+  private readonly owner = new CatalogReadOwner(this.authService, () => this.retireRows());
+  private listRead = new Subscription();
+  private debounce = new Subscription();
 
   constructor(
     private readonly formBuilder: FormBuilder,
@@ -499,28 +515,62 @@ export class OnlineProfilesPageComponent implements OnInit, OnDestroy {
   }
 
   ngOnInit(): void {
-    this.authService.me().subscribe({
-      next: (user) => {
-        this.canManage = user.roles.includes("ADMIN");
-        this.canView = user.roles.some((role) => role === "ADMIN" || role === "SUPERVISOR");
-        if (!this.canView) {
-          this.permissionMessage =
-            "No tienes permisos para revisar perfiles online en esta pantalla.";
-          return;
-        }
-        this.loadFilterOptions();
-        this.loadProfiles();
-        this.setupFilterSubscriptions();
-      },
-      error: () => {
-        this.permissionMessage = "No se pudo validar permisos del usuario.";
-      },
+    this.statusMessage = "Validando permisos…";
+    if (!this.owner.open()) return;
+    this.owner.read(context => this.authService.me(context), user => {
+      this.statusMessage = "";
+      this.canManage = user.roles.includes("ADMIN");
+      this.canView = user.roles.some(role => role === "ADMIN" || role === "SUPERVISOR");
+      if (!this.canView) {
+        this.owner.retire();
+        this.permissionMessage = "No tienes permisos para revisar perfiles online en esta pantalla.";
+        return;
+      }
+      this.loadFilterOptions();
+      this.setupFilterSubscriptions();
+      this.loadProfiles();
+    }, () => {
+      this.statusMessage = "";
+      this.permissionMessage = "No se pudo validar permisos del usuario.";
     });
   }
 
+  ngDoCheck(): void { this.owner.current(); }
+  @HostListener("window:storage", ["$event"])
+  @HostListener("window:focus")
+  checkSession(event?: StorageEvent): void { this.owner.storage(event); }
   ngOnDestroy(): void {
-    this.destroy$.next();
-    this.destroy$.complete();
+    this.destroyed = true;
+    this.owner.retire();
+  }
+
+  private invalidateList(): void {
+    this.listRead.unsubscribe();
+    this.profiles = [];
+    this.totalItems = 0;
+    this.totalPages = 1;
+    this.loading = false;
+    this.errorMessage = "";
+    this.successMessage = "";
+  }
+
+  private retireRows(): void {
+    const heading = this.viewHeading?.nativeElement;
+    const restoreFocus = !this.destroyed && heading?.closest("section")?.contains(heading.ownerDocument.activeElement);
+    this.debounce.unsubscribe();
+    this.invalidateList();
+    this.canView = false;
+    this.canManage = false;
+    this.brands = [];
+    this.onlineCategories = [];
+    this.page = 0;
+    this.size = 20;
+    this.waiting = false;
+    this.optionsMessage = "";
+    this.permissionMessage = "";
+    this.filtersForm.reset(undefined, { emitEvent: false });
+    this.statusMessage = "La sesión cambió. Vuelve a abrir Perfiles online.";
+    if (restoreFocus) heading?.focus();
   }
 
   clearFilters(): void {
@@ -530,7 +580,7 @@ export class OnlineProfilesPageComponent implements OnInit, OnDestroy {
       readinessStatus: "ALL",
       brandId: "",
       onlineCategoryId: "",
-    });
+    }, { emitEvent: false });
     this.page = 0;
     this.loadProfiles();
   }
@@ -691,93 +741,60 @@ export class OnlineProfilesPageComponent implements OnInit, OnDestroy {
   }
 
   private setupFilterSubscriptions(): void {
-    this.filtersForm.controls.query.valueChanges
-      .pipe(
-        takeUntil(this.destroy$),
-        debounceTime(450),
-        distinctUntilChanged(),
-      )
-      .subscribe(() => {
+    this.owner.subscriptions.add(this.filtersForm.controls.query.valueChanges.subscribe(() => {
+      if (!this.owner.current()) return;
+      this.page = 0;
+      this.invalidateList();
+      this.debounce.unsubscribe();
+      this.waiting = true;
+      this.statusMessage = "Preparando búsqueda…";
+      this.debounce = timer(450).subscribe(() => this.loadProfiles());
+      this.owner.subscriptions.add(this.debounce);
+    }));
+    const { status, readinessStatus, brandId, onlineCategoryId } = this.filtersForm.controls;
+    for (const control of [status, readinessStatus, brandId, onlineCategoryId]) {
+      this.owner.subscriptions.add(control.valueChanges.subscribe(() => {
         this.page = 0;
         this.loadProfiles();
-      });
-
-    this.filtersForm.controls.status.valueChanges
-      .pipe(takeUntil(this.destroy$), distinctUntilChanged())
-      .subscribe(() => {
-        this.page = 0;
-        this.loadProfiles();
-      });
-
-    this.filtersForm.controls.readinessStatus.valueChanges
-      .pipe(takeUntil(this.destroy$), distinctUntilChanged())
-      .subscribe(() => {
-        this.page = 0;
-        this.loadProfiles();
-      });
-
-    this.filtersForm.controls.brandId.valueChanges
-      .pipe(takeUntil(this.destroy$), distinctUntilChanged())
-      .subscribe(() => {
-        this.page = 0;
-        this.loadProfiles();
-      });
-
-    this.filtersForm.controls.onlineCategoryId.valueChanges
-      .pipe(takeUntil(this.destroy$), distinctUntilChanged())
-      .subscribe(() => {
-        this.page = 0;
-        this.loadProfiles();
-      });
+      }));
+    }
   }
 
   private loadProfiles(showSuccess = false): void {
-    if (!this.canView) {
-      return;
-    }
-
+    if (!this.canView || !this.owner.current()) return;
+    this.debounce.unsubscribe();
+    this.waiting = false;
+    this.statusMessage = "";
+    this.invalidateList();
     this.loading = true;
-    this.errorMessage = "";
-    if (!showSuccess) {
-      this.successMessage = "";
-    }
-
-    this.ecommerceAdminService.listOnlineProfiles(this.page, this.size, this.currentFilters()).subscribe({
-      next: (response) => {
-        this.loading = false;
-        this.profiles = response.items;
-        this.totalItems = response.totalItems;
-        this.totalPages = Math.max(response.totalPages || 1, 1);
-        this.page = response.page;
-        this.size = response.size;
-
-        if (showSuccess) {
-          this.successMessage = "Listado actualizado correctamente.";
-        }
-      },
-      error: (error: unknown) => {
-        this.loading = false;
-        this.errorMessage = toHttpErrorMessage(
-          error,
-          "No se pudo cargar el listado de perfiles online.",
-        );
-      },
-    });
+    const read = new Subscription();
+    this.listRead = read;
+    this.owner.subscriptions.add(read);
+    const { page, size } = this;
+    const filters = Object.freeze(this.currentFilters());
+    this.owner.read(context => this.ecommerceAdminService.listOnlineProfiles(page, size, filters, undefined, context), response => {
+      this.loading = false;
+      this.profiles = response.items;
+      this.totalItems = response.totalItems;
+      this.totalPages = Math.max(response.totalPages || 1, 1);
+      this.page = response.page;
+      this.size = response.size;
+      if (showSuccess) this.successMessage = "Listado actualizado correctamente.";
+    }, error => {
+      this.loading = false;
+      this.errorMessage = toHttpErrorMessage(error, "No se pudo cargar el listado de perfiles online.");
+    }, read);
   }
 
   private loadFilterOptions(): void {
-    forkJoin({
-      brands: this.ecommerceAdminService.listBrands(),
-      onlineCategories: this.ecommerceAdminService.listOnlineCategories(),
-    }).subscribe({
-      next: ({ brands, onlineCategories }) => {
-        this.brands = brands;
-        this.onlineCategories = onlineCategories;
-      },
-      error: () => {
-        this.brands = [];
-        this.onlineCategories = [];
-      },
+    this.owner.read(context => forkJoin({
+      brands: this.ecommerceAdminService.listBrands(context),
+      onlineCategories: this.ecommerceAdminService.listOnlineCategories(context),
+    }), ({ brands, onlineCategories }) => {
+      this.brands = brands;
+      this.onlineCategories = onlineCategories;
+    }, () => {
+      this.optionsMessage = "No se pudieron cargar las opciones de filtro.";
     });
   }
 

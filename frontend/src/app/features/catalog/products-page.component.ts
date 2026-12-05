@@ -1,12 +1,13 @@
 import { CommonModule } from "@angular/common";
-import { HttpErrorResponse } from "@angular/common/http";
-import { Component, OnInit } from "@angular/core";
+import { HttpContext, HttpErrorResponse } from "@angular/common/http";
+import { Component, DoCheck, ElementRef, HostListener, OnDestroy, OnInit, ViewChild } from "@angular/core";
 import { FormBuilder, ReactiveFormsModule } from "@angular/forms";
 import { Router, RouterLink } from "@angular/router";
-import { catchError, forkJoin, of } from "rxjs";
+import { catchError, forkJoin, map, Observable, of, Subscription, take, throwError, timeout } from "rxjs";
 
 import { AuthService } from "../../core/auth/auth.service";
-import { ConfirmDialogService } from "../../shared/dialogs/confirm-dialog.service";
+import { BoundAuthSessionError } from "../../core/auth/bound-auth-context";
+import { ConfirmDialogService, ConfirmDialogState } from "../../shared/dialogs/confirm-dialog.service";
 import {
   EcommerceAdminOnlineProfileStatusResponse,
   OnlinePublicationStatus,
@@ -14,9 +15,29 @@ import {
 import { EcommerceAdminService } from "../ecommerce-admin/data/ecommerce-admin.service";
 import { Category, Product, Unit } from "./data/catalog.models";
 import { CategoryService } from "./data/category.service";
+import { CatalogReadOwner } from "./data/catalog-read-owner";
 import { ProductListFilters, ProductService } from "./data/product.service";
 import { toHttpErrorMessage } from "./data/http-error-message";
 import { UnitService } from "./data/unit.service";
+
+type CatalogActionKind = "deactivate" | "create-profile";
+type ActionIntent = Readonly<{
+  kind: CatalogActionKind;
+  id: number;
+  row: Product;
+  onlineStatus: EcommerceAdminOnlineProfileStatusResponse | undefined;
+  list: Subscription;
+  context: HttpContext;
+}>;
+type CatalogAction = {
+  intent: ActionIntent;
+  phase: "prepared" | "confirming" | "checking" | "sent" | "uncertain" | "conflict";
+  dialog?: ConfirmDialogState;
+  check?: Subscription;
+};
+
+const ACTION_TIMEOUT_MS = 15_000;
+const UNCERTAIN_ACTION = "No se pudo confirmar el resultado. Verifica el estado actual antes de volver a actuar.";
 
 @Component({
     selector: "app-products-page",
@@ -25,7 +46,7 @@ import { UnitService } from "./data/unit.service";
     <section class="ui-card catalog-page">
       <header class="ui-page-head">
         <div class="page-copy">
-          <h1 class="ui-page-title">Productos</h1>
+          <h1 #viewHeading class="ui-page-title" tabindex="-1">Productos</h1>
         </div>
         <div class="header-actions">
           <a
@@ -35,6 +56,7 @@ import { UnitService } from "./data/unit.service";
             >Importar productos</a
           >
           <a
+            *ngIf="canView"
             routerLink="/catalogo/productos/nuevo"
             class="ui-button ui-button--primary"
             >Crear producto</a
@@ -42,7 +64,7 @@ import { UnitService } from "./data/unit.service";
         </div>
       </header>
 
-      <form [formGroup]="searchForm" (ngSubmit)="onSearch()" class="search-panel">
+      <form *ngIf="canView" [formGroup]="searchForm" (ngSubmit)="onSearch()" class="search-panel">
         <div class="search-panel__primary">
           <label class="search-field search-field--query">
             <span>Busqueda rapida</span>
@@ -98,23 +120,35 @@ import { UnitService } from "./data/unit.service";
         </div>
       </form>
 
-      <p class="ui-alert ui-alert--error" *ngIf="errorMessage">
-        {{ errorMessage }}
-      </p>
-      <p class="ui-alert ui-alert--success" *ngIf="successMessage">
-        {{ successMessage }}
-      </p>
+      <div role="status" aria-atomic="true" data-status="view" [class.ui-live-empty]="!loading && !statusMessage">
+        <p class="ui-alert ui-alert--info" *ngIf="loading || statusMessage">{{ statusMessage || "Cargando productos…" }}</p>
+      </div>
+      <div role="status" aria-atomic="true" data-status="references" [class.ui-live-empty]="!referenceMessage">
+        <p class="ui-alert ui-alert--info" *ngIf="referenceMessage">{{ referenceMessage }}</p>
+      </div>
+      <div role="status" aria-atomic="true" data-status="action" [class.ui-live-empty]="!actionNotice">
+        <p class="ui-alert" [class.ui-alert--info]="actionPending" [class.ui-alert--success]="!actionPending" *ngIf="actionNotice">{{ actionNotice }}</p>
+      </div>
+      <div role="alert" aria-atomic="true" [class.ui-live-empty]="!actionError">
+        <p class="ui-alert ui-alert--error" *ngIf="actionError">{{ actionError }}</p>
+      </div>
+      <div *ngIf="actionUncertain">
+        <button type="button" class="ui-button ui-button--secondary" [disabled]="checkingOutcome" data-verify-catalog-action (click)="verifyActionOutcome()">
+          Verificar estado
+        </button>
+      </div>
+      <p *ngIf="actionPending && !actionUncertain" class="ui-muted">Acción de catálogo en curso.</p>
+      <div role="alert" aria-atomic="true" data-alert="read" [class.ui-live-empty]="!errorMessage">
+        <p class="ui-alert ui-alert--error" *ngIf="errorMessage">{{ errorMessage }}</p>
+      </div>
       <p class="ui-alert ui-alert--info" *ngIf="reviewOnlineProfileProductId">
         El producto ya tiene un perfil online.
         <a [routerLink]="['/ecommerce-admin/perfiles', reviewOnlineProfileProductId]">
           Revisar perfil online
         </a>
       </p>
-      <p class="ui-alert ui-alert--info" *ngIf="loading">
-        Cargando productos...
-      </p>
 
-      <div class="ui-table-wrapper table-scroll" *ngIf="!loading">
+      <div class="ui-table-wrapper table-scroll" *ngIf="canView && !loading && !dirtySearch && !listFailed">
         <table class="ui-table catalog-table">
           <colgroup>
             <col class="col-sku" />
@@ -187,7 +221,7 @@ import { UnitService } from "./data/unit.service";
                    *ngIf="canCreateOnlineProfile(product.id)"
                    type="button"
                    class="ui-button ui-button--secondary"
-                    [disabled]="loading || loadingOnlineStatuses"
+                    [disabled]="loading || loadingOnlineStatuses" [attr.aria-disabled]="actionPending || null"
                     (click)="createOnlineProfile(product)"
                     title="Crear perfil online"
                   >
@@ -196,7 +230,7 @@ import { UnitService } from "./data/unit.service";
                 <button
                    type="button"
                    class="ui-button ui-button--secondary action-deactivate"
-                   [disabled]="loading || !product.active || !isAdmin"
+                   [disabled]="loading || !product.active || !isAdmin" [attr.aria-disabled]="actionPending || null"
                    (click)="deactivate(product)"
                  >
                   Desactivar
@@ -212,7 +246,7 @@ import { UnitService } from "./data/unit.service";
         </table>
       </div>
 
-      <footer class="pagination" *ngIf="!loading">
+      <footer class="pagination" *ngIf="canView && !loading && !dirtySearch && !listFailed">
         <p class="ui-muted pagination-copy">
           Pagina {{ page + 1 }} de {{ totalPages }} -
           {{ totalElements }} resultados
@@ -265,6 +299,8 @@ import { UnitService } from "./data/unit.service";
   `,
     styles: [
         `
+      .ui-live-empty { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
       .catalog-page {
         padding: var(--space-5) var(--space-5) 0.55rem;
         display: grid;
@@ -632,7 +668,7 @@ import { UnitService } from "./data/unit.service";
     `,
     ]
 })
-export class ProductsPageComponent implements OnInit {
+export class ProductsPageComponent implements OnInit, DoCheck, OnDestroy {
   readonly searchForm = this.formBuilder.nonNullable.group({
     q: "",
     categoryId: "",
@@ -649,7 +685,6 @@ export class ProductsPageComponent implements OnInit {
   loading = false;
   loadingOnlineStatuses = false;
   errorMessage = "";
-  successMessage = "";
   isAdmin = false;
   pageJumpValue = "";
   reviewOnlineProfileProductId: number | null = null;
@@ -657,7 +692,23 @@ export class ProductsPageComponent implements OnInit {
   private readonly categoriesById = new Map<number, Category>();
   private readonly unitsById = new Map<number, Unit>();
   private readonly onlineProfileStatusesByProductId = new Map<number, EcommerceAdminOnlineProfileStatusResponse>();
-  private latestOnlineStatusRequestKey = "";
+  canView = false;
+  dirtySearch = false;
+  statusMessage = "";
+  referenceMessage = "";
+  listFailed = false;
+  private canViewOnline = false;
+  @ViewChild("viewHeading", { static: true }) private viewHeading?: ElementRef<HTMLHeadingElement>;
+  private destroyed = false;
+  private readonly owner = new CatalogReadOwner(this.authService, () => this.retireRows());
+  private listRead = new Subscription();
+  private action: CatalogAction | null = null;
+  actionNotice = "";
+  actionError = "";
+
+  get actionPending(): boolean { return this.action !== null; }
+  get actionUncertain(): boolean { return this.action?.phase === "uncertain" || this.action?.phase === "conflict"; }
+  get checkingOutcome(): boolean { return this.action?.check !== undefined; }
 
   constructor(
     private readonly formBuilder: FormBuilder,
@@ -671,8 +722,76 @@ export class ProductsPageComponent implements OnInit {
   ) {}
 
   ngOnInit(): void {
-    this.resolveCurrentRole();
-    this.loadReferenceData();
+    this.statusMessage = "Validando permisos…";
+    if (!this.owner.open()) return;
+    this.owner.read(context => this.authService.me(context), user => {
+      const roles = user.roles;
+      if (!roles.some(role => ["ADMIN", "SUPERVISOR", "ALMACENERO"].includes(role))) {
+        this.owner.retire();
+        this.statusMessage = "No tienes permisos para consultar Catálogo.";
+        return;
+      }
+      this.isAdmin = roles.includes("ADMIN");
+      this.canViewOnline = this.isAdmin || roles.includes("SUPERVISOR");
+      this.loadReferenceData();
+    }, () => {
+      this.statusMessage = "";
+      this.errorMessage = "No se pudo validar permisos del usuario.";
+    });
+  }
+
+  ngDoCheck(): void { this.owner.current(); }
+  @HostListener("window:storage", ["$event"])
+  @HostListener("window:focus")
+  checkSession(event?: StorageEvent): void { this.owner.storage(event); }
+  ngOnDestroy(): void {
+    this.destroyed = true;
+    this.owner.retire();
+  }
+
+  private invalidateList(): void {
+    this.listRead.unsubscribe();
+    const action = this.action;
+    if (action?.phase === "sent") {
+      this.actionNotice = "Hay una acción de catálogo pendiente de verificación.";
+    } else if (action && this.actionUncertain) {
+      action.check?.unsubscribe();
+      action.check = undefined;
+    } else if (action) {
+      this.releaseAction(action, true);
+      this.actionNotice = "La acción ya no corresponde al listado. Selecciona el producto actual.";
+    }
+    this.products = [];
+    this.totalElements = 0;
+    this.totalPages = 1;
+    this.loading = false;
+    this.loadingOnlineStatuses = false;
+    this.listFailed = false;
+    this.onlineProfileStatusesByProductId.clear();
+    this.reviewOnlineProfileProductId = null;
+    this.errorMessage = "";
+  }
+
+  private retireRows(): void {
+    const heading = this.viewHeading?.nativeElement;
+    const restoreFocus = !this.destroyed && heading?.closest("section")?.contains(heading.ownerDocument.activeElement);
+    if (this.action) this.releaseAction(this.action, !this.destroyed);
+    this.actionNotice = "";
+    this.actionError = "";
+    this.invalidateList();
+    this.canView = false;
+    this.isAdmin = false;
+    this.canViewOnline = false;
+    this.dirtySearch = false;
+    this.referenceMessage = "";
+    this.categories = [];
+    this.categoriesById.clear();
+    this.unitsById.clear();
+    this.page = 0;
+    this.pageJumpValue = "";
+    this.searchForm.reset(undefined, { emitEvent: false });
+    this.statusMessage = "La sesión cambió. Vuelve a abrir Catálogo.";
+    if (restoreFocus) heading?.focus();
   }
 
   onSearch(): void {
@@ -691,7 +810,7 @@ export class ProductsPageComponent implements OnInit {
       categoryId: "",
       active: "",
       barcodeStatus: "",
-    });
+    }, { emitEvent: false });
     this.page = 0;
     this.pageJumpValue = "";
     this.loadProducts();
@@ -778,16 +897,15 @@ export class ProductsPageComponent implements OnInit {
   }
 
   async deactivate(product: Product): Promise<void> {
-    if (!this.isAdmin) {
-      this.errorMessage = "Solo ADMIN puede desactivar productos.";
+    const action = this.prepareAction("deactivate", product);
+    if (!action) return;
+    if (this.confirmDialog.currentState || !this.intentCurrent(action)) {
+      this.releaseAction(action);
       return;
     }
 
-    if (this.loading) {
-      return;
-    }
-
-    const accepted = await this.confirmDialog.confirm({
+    action.phase = "confirming";
+    const confirmation = this.confirmDialog.confirm({
       title: "Desactivar producto",
       description: "El producto se marcará como inactivo. Podrás conservar su historial, pero dejará de estar disponible para nuevas operaciones donde aplique.",
       highlightText: product.name,
@@ -795,65 +913,217 @@ export class ProductsPageComponent implements OnInit {
       cancelText: "Cancelar",
       variant: "warning",
     });
-
-    if (!accepted) {
+    action.dialog = this.confirmDialog.currentState ?? undefined;
+    if (!this.intentCurrent(action)) {
+      if (this.action === action) this.releaseAction(action, true);
+      else this.closeOwnedDialog(action, true);
       return;
     }
 
-    this.loading = true;
-    this.errorMessage = "";
-    this.successMessage = "";
-
-    this.productService.deactivate(product.id).subscribe({
-      next: () => {
-        this.loading = false;
-        this.successMessage = "Producto desactivado correctamente.";
-        this.loadProducts();
-      },
-      error: (error: unknown) => {
-        this.loading = false;
-        this.errorMessage = toHttpErrorMessage(
-          error,
-          "No se pudo desactivar el producto.",
-        );
-      },
-    });
+    const accepted = await confirmation;
+    if (!accepted || !this.intentCurrent(action)) {
+      this.releaseAction(action);
+      return;
+    }
+    action.dialog = undefined;
+    this.revalidateAdmin(action);
   }
 
   createOnlineProfile(product: Product): void {
-    if (!this.isAdmin) {
-      this.errorMessage = "Solo ADMIN puede crear perfiles online.";
-      return;
-    }
+    const action = this.prepareAction("create-profile", product);
+    if (action) this.revalidateAdmin(action);
+  }
 
-    if (this.loading) {
-      return;
-    }
+  private prepareAction(kind: CatalogActionKind, row: Product): CatalogAction | null {
+    if (!this.owner.current() || !this.isAdmin || !this.canView || this.action || this.loading || this.listRead.closed
+        || !this.products.includes(row)) return null;
+    const onlineStatus = this.onlineProfileStatusesByProductId.get(row.id);
+    if (kind === "deactivate" ? !row.active : !onlineStatus || onlineStatus.hasOnlineProfile) return null;
 
-    this.loading = true;
-    this.errorMessage = "";
-    this.successMessage = "";
+    const context = this.owner.contextForCurrent();
+    if (!context) return null;
+    const intent = Object.freeze({ kind, id: row.id, row, onlineStatus, list: this.listRead, context });
+    this.actionNotice = "";
+    this.actionError = "";
     this.reviewOnlineProfileProductId = null;
+    const action: CatalogAction = { intent, phase: "prepared" };
+    this.action = action;
+    return action;
+  }
 
-    this.ecommerceAdminService.createOnlineProfile(product.id).subscribe({
-      next: () => {
-        this.loading = false;
-        void this.router.navigate(["/ecommerce-admin/perfiles", product.id]);
-      },
-      error: (error: unknown) => {
-        this.loading = false;
-        if (error instanceof HttpErrorResponse && error.status === 409) {
-          this.errorMessage = "Este producto ya tiene un perfil online. Revisa el perfil existente antes de crear otro.";
-          this.reviewOnlineProfileProductId = product.id;
+  private ownsAction(action: CatalogAction): boolean {
+    return this.action === action && this.owner.current();
+  }
+
+  private intentCurrent(action: CatalogAction): boolean {
+    if (!this.ownsAction(action) || !this.isAdmin) return false;
+    const intent = action.intent;
+    return this.listRead === intent.list && !intent.list.closed
+      && this.products.includes(intent.row) && intent.row.id === intent.id
+      && (intent.kind === "deactivate" ? intent.row.active
+        : this.onlineProfileStatusesByProductId.get(intent.id) === intent.onlineStatus && !intent.onlineStatus?.hasOnlineProfile);
+  }
+
+  private revalidateAdmin(action: CatalogAction): void {
+    if (!this.intentCurrent(action)) return;
+    action.phase = "checking";
+    const check = action.check = new Subscription();
+    check.add(this.authService.me(action.intent.context).pipe(timeout(ACTION_TIMEOUT_MS), take(1)).subscribe({
+      next: user => {
+        if (!this.intentCurrent(action)) return;
+        if (!user.roles.includes("ADMIN")) {
+          this.releaseAction(action);
+          this.isAdmin = false;
+          if (user.roles.includes("SUPERVISOR")) {
+            this.actionError = "Ya no tienes permisos para esta acción.";
+          } else {
+            // An ALMACENERO can reopen Catalog, but cannot keep the previous ecommerce data.
+            this.owner.retire();
+            this.statusMessage = "Tus permisos cambiaron. Vuelve a abrir Catálogo.";
+          }
           return;
         }
-
-        this.errorMessage = toHttpErrorMessage(
-          error,
-          "No se pudo crear el perfil online.",
-        );
+        action.check = undefined;
+        this.sendAction(action);
       },
+      error: (error: unknown) => {
+        if (!this.ownsAction(action)) return;
+        if (error instanceof BoundAuthSessionError) this.owner.retire();
+        else {
+          this.releaseAction(action);
+          this.actionError = this.actionRejection(error, "No se pudieron verificar los permisos. La acción no se envió.");
+        }
+      },
+    }));
+  }
+
+  private sendAction(action: CatalogAction): void {
+    if (!this.intentCurrent(action)) return;
+    action.phase = "sent";
+    const { kind, id, context } = action.intent;
+    const request: Observable<unknown> = kind === "deactivate"
+      ? this.productService.deactivate(id, context)
+      : this.ecommerceAdminService.createOnlineProfile(id, context);
+    // El timeout acota la espera local. Una solicitud ya enviada puede completarse en el servidor.
+    request.pipe(timeout(ACTION_TIMEOUT_MS), take(1)).subscribe({
+      next: () => {
+        if (!this.ownsAction(action)) return;
+        if (!this.intentCurrent(action)) {
+          this.markActionUncertain(action);
+          return;
+        }
+        this.releaseAction(action);
+        if (kind === "deactivate") {
+          this.actionNotice = "Producto desactivado correctamente.";
+          this.focusBeforeReload();
+          this.loadProducts();
+        } else {
+          void this.router.navigate(["/ecommerce-admin/perfiles", id]);
+        }
+      },
+      error: (error: unknown) => this.handleActionError(action, error),
     });
+  }
+
+  private handleActionError(action: CatalogAction, error: unknown): void {
+    if (!this.ownsAction(action)) return;
+    if (error instanceof BoundAuthSessionError) {
+      this.owner.retire();
+      return;
+    }
+    if (!this.intentCurrent(action) || !(error instanceof HttpErrorResponse)) {
+      this.markActionUncertain(action);
+      return;
+    }
+    if (error.status === 409 && action.intent.kind === "create-profile") {
+      action.phase = "conflict";
+      this.actionError = "Se recibió un conflicto al crear el perfil. Verifica si ya existe.";
+      return;
+    }
+    if (error.status === 401 || error.status === 403 || (action.intent.kind === "deactivate" && error.status === 404)) {
+      this.releaseAction(action);
+      this.actionError = this.actionRejection(error, "El producto ya no está disponible. Actualiza el listado.");
+      return;
+    }
+    // El POST persiste el borrador antes de construir el DTO. Un error del DTO puede llegar después de guardar.
+    this.markActionUncertain(action);
+  }
+
+  verifyActionOutcome(): void {
+    const action = this.action;
+    if (!action || !this.actionUncertain || action.check || !this.ownsAction(action) || !this.isAdmin) return;
+    const { kind, id, context } = action.intent;
+    const check = action.check = new Subscription();
+    const current = kind === "deactivate"
+      ? this.productService.getById(id, context).pipe(map(product => product.id === id && !product.active))
+      : this.ecommerceAdminService.listOnlineProfileStatuses([id], context).pipe(
+        map(statuses => statuses.some(status => status.productId === id && status.hasOnlineProfile)),
+      );
+    const finish = (found: boolean) => {
+      if (!this.ownsAction(action) || action.check !== check || check.closed) return;
+      action.check = undefined;
+      if (!found) {
+        this.actionError = UNCERTAIN_ACTION;
+        return;
+      }
+      const heading = this.viewHeading?.nativeElement;
+      if (heading?.ownerDocument.activeElement?.matches("[data-verify-catalog-action]")) heading.focus();
+      this.releaseAction(action);
+      this.actionError = "";
+      this.actionNotice = kind === "deactivate"
+        ? "El producto figura inactivo." : "El perfil online existe.";
+      this.focusBeforeReload();
+      this.loadProducts();
+      if (kind === "create-profile" && this.owner.current()) this.reviewOnlineProfileProductId = id;
+    };
+    check.add(current.pipe(timeout(ACTION_TIMEOUT_MS), take(1)).subscribe({
+      next: finish,
+      error: error => {
+        if (error instanceof BoundAuthSessionError && this.ownsAction(action)) this.owner.retire();
+        else finish(false);
+      },
+    }));
+  }
+
+  private focusBeforeReload(): void {
+    const heading = this.viewHeading?.nativeElement;
+    const focus = heading?.ownerDocument.activeElement;
+    const disappearing = focus?.closest(".ui-table-wrapper, .pagination");
+    if (disappearing && heading?.closest("section")?.contains(disappearing)) heading?.focus();
+  }
+
+  private markActionUncertain(action: CatalogAction): void {
+    action.phase = "uncertain";
+    this.action = action;
+    this.actionNotice = "";
+    this.actionError = UNCERTAIN_ACTION;
+  }
+
+  private releaseAction(action: CatalogAction, moveFocus = false): void {
+    if (this.action !== action) return;
+    this.action = null;
+    action.check?.unsubscribe();
+    this.closeOwnedDialog(action, moveFocus);
+  }
+
+  private closeOwnedDialog(action: CatalogAction, moveFocus: boolean): void {
+    if (!action.dialog || this.confirmDialog.currentState !== action.dialog) return;
+    const heading = this.viewHeading?.nativeElement;
+    const focusWasInDialog = heading?.ownerDocument.activeElement?.closest("app-confirm-dialog");
+    this.confirmDialog.cancel();
+    if (moveFocus && focusWasInDialog) {
+      queueMicrotask(() => {
+        if (!this.destroyed && !this.confirmDialog.currentState) heading?.focus();
+      });
+    }
+  }
+
+  private actionRejection(error: unknown, fallback: string): string {
+    if (error instanceof HttpErrorResponse) {
+      if (error.status === 401) return "La sesión expiró. Inicia sesión y vuelve a abrir Catálogo.";
+      if (error.status === 403) return "No tienes permisos para esta acción.";
+    }
+    return fallback;
   }
 
   hasOnlineProfile(productId: number): boolean {
@@ -939,77 +1209,57 @@ export class ProductsPageComponent implements OnInit {
     return unit.code?.trim() || unit.name || `Unidad #${unitId}`;
   }
 
-  private resolveCurrentRole(): void {
-    this.authService.me().subscribe({
-      next: (user) => {
-        this.isAdmin = user.roles.includes("ADMIN");
-      },
-      error: () => {
-        this.isAdmin = false;
-      },
-    });
-  }
-
   private loadReferenceData(): void {
-    this.loading = true;
-    this.errorMessage = "";
-
-    forkJoin({
-      categories: this.categoryService.list().pipe(catchError(() => of([] as Category[]))),
-      units: this.unitService.list().pipe(catchError(() => of([] as Unit[]))),
-    }).subscribe({
-      next: ({ categories, units }) => {
-        this.categories = categories;
-        this.categoriesById.clear();
-        categories.forEach((category) => {
-          this.categoriesById.set(category.id, category);
-        });
-
-        this.unitsById.clear();
-        units.forEach((unit) => {
-          this.unitsById.set(unit.id, unit);
-        });
-
-        this.loadProducts();
-      },
-      error: () => {
-        this.loadProducts();
-      },
-    });
+    this.statusMessage = "Cargando categorías y unidades…";
+    const optionalReference = (error: unknown) => error instanceof BoundAuthSessionError
+      ? throwError(() => error)
+      : of(null);
+    this.owner.read(context => forkJoin({
+      categories: this.categoryService.list(undefined, context).pipe(catchError(optionalReference)),
+      units: this.unitService.list(context).pipe(catchError(optionalReference)),
+    }), ({ categories, units }) => {
+      this.categories = categories ?? [];
+      this.categories.forEach(category => this.categoriesById.set(category.id, category));
+      units?.forEach(unit => this.unitsById.set(unit.id, unit));
+      if (categories === null || units === null) {
+        this.referenceMessage = "No se pudieron cargar todas las opciones de categorías y unidades.";
+      }
+      this.statusMessage = "";
+      this.canView = true;
+      this.owner.subscriptions.add(this.searchForm.controls.q.valueChanges.subscribe(() => {
+        if (!this.owner.current()) return;
+        this.invalidateList();
+        this.dirtySearch = true;
+        this.statusMessage = "Pulsa Buscar para aplicar el texto.";
+      }));
+      this.loadProducts();
+    }, () => { this.statusMessage = "No se pudieron cargar las opciones."; });
   }
 
   private loadProducts(): void {
+    if (!this.canView || !this.owner.current()) return;
+    this.invalidateList();
+    const read = new Subscription();
+    this.listRead = read;
+    this.owner.subscriptions.add(read);
     this.loading = true;
-    this.loadingOnlineStatuses = false;
-    this.errorMessage = "";
-    this.successMessage = "";
-    this.reviewOnlineProfileProductId = null;
-    this.onlineProfileStatusesByProductId.clear();
-    this.latestOnlineStatusRequestKey = "";
-
-    this.productService.list(
-      this.page,
-      this.pageSize,
-      this.currentFilters(),
-    ).subscribe({
-      next: (response) => {
-        this.loading = false;
-        this.products = response.content;
-        this.page = response.number;
-        this.totalElements = response.totalElements;
-        this.totalPages = Math.max(response.totalPages, 1);
-        this.pageJumpValue = String(this.page + 1);
-        this.loadOnlineProfileStatuses(response.content);
-      },
-      error: (error: unknown) => {
-        this.loading = false;
-        this.loadingOnlineStatuses = false;
-        this.errorMessage = toHttpErrorMessage(
-          error,
-          "No se pudo cargar productos.",
-        );
-      },
-    });
+    this.dirtySearch = false;
+    this.statusMessage = "";
+    const page = this.page;
+    const filters = Object.freeze(this.currentFilters());
+    this.owner.read(context => this.productService.list(page, this.pageSize, filters, context), response => {
+      this.loading = false;
+      this.products = response.content;
+      this.page = response.number;
+      this.totalElements = response.totalElements;
+      this.totalPages = Math.max(response.totalPages, 1);
+      this.pageJumpValue = String(this.page + 1);
+      if (this.canViewOnline) this.loadOnlineProfileStatuses(response.content, read);
+    }, error => {
+      this.loading = false;
+      this.listFailed = true;
+      this.errorMessage = toHttpErrorMessage(error, "No se pudo cargar productos.");
+    }, read);
   }
 
   private currentFilters(): ProductListFilters {
@@ -1028,37 +1278,16 @@ export class ProductsPageComponent implements OnInit {
     };
   }
 
-  private loadOnlineProfileStatuses(products: Product[]): void {
-    const productIds = products.map((product) => product.id).filter((id) => Number.isFinite(id));
-    if (productIds.length === 0) {
-      return;
-    }
-
-    const requestKey = productIds.join(",");
-    this.latestOnlineStatusRequestKey = requestKey;
+  private loadOnlineProfileStatuses(products: Product[], read: Subscription): void {
+    const productIds = products.map(product => product.id).filter(Number.isFinite);
+    if (!productIds.length) return;
     this.loadingOnlineStatuses = true;
-
-    this.ecommerceAdminService.listOnlineProfileStatuses(productIds).subscribe({
-      next: (statuses) => {
-        if (this.latestOnlineStatusRequestKey !== requestKey) {
-          return;
-        }
-
-        this.onlineProfileStatusesByProductId.clear();
-        statuses.forEach((status) => {
-          this.onlineProfileStatusesByProductId.set(status.productId, status);
-        });
-        this.loadingOnlineStatuses = false;
-      },
-      error: () => {
-        if (this.latestOnlineStatusRequestKey !== requestKey) {
-          return;
-        }
-
-        this.onlineProfileStatusesByProductId.clear();
-        this.loadingOnlineStatuses = false;
-      },
-    });
+    this.owner.read(context => this.ecommerceAdminService.listOnlineProfileStatuses(productIds, context), statuses => {
+      for (const status of statuses) {
+        if (productIds.includes(status.productId)) this.onlineProfileStatusesByProductId.set(status.productId, status);
+      }
+      this.loadingOnlineStatuses = false;
+    }, () => { this.loadingOnlineStatuses = false; }, read);
   }
 
   private onlinePublicationStatusLabel(status: OnlinePublicationStatus | null): string {

@@ -1,4 +1,4 @@
-import { HttpClient } from "@angular/common/http";
+import { HttpClient, HttpContext } from "@angular/common/http";
 import { Injectable } from "@angular/core";
 import { map, Observable } from "rxjs";
 
@@ -16,8 +16,8 @@ export class UnitService {
 
   constructor(private readonly http: HttpClient) {}
 
-  list(): Observable<Unit[]> {
-    return this.http.get<Unit[]>(this.endpoint);
+  list(context?: HttpContext): Observable<Unit[]> {
+    return this.http.get<Unit[]>(this.endpoint, { context });
   }
 
   listActive(): Observable<Unit[]> {
