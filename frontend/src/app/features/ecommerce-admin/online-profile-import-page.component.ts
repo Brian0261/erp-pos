@@ -77,172 +77,200 @@ import { toHttpErrorMessage } from "./data/http-error-message";
           </button>
         </div>
 
-        <div class="selected-file" *ngIf="selectedFile">
-          <p class="ui-muted selected-file__name">
-            Archivo seleccionado: <span [attr.title]="selectedFile.name">{{ selectedFile.name }}</span>
-          </p>
+        @if (selectedFile) {
+          <div class="selected-file">
+            <p class="ui-muted selected-file__name">
+              Archivo seleccionado: <span [attr.title]="selectedFile.name">{{ selectedFile.name }}</span>
+            </p>
+            <button
+              type="button"
+              class="ui-button ui-button--secondary selected-file__clear"
+              (click)="clearSelectedFile()"
+              [disabled]="previewLoading || confirmLoading"
+            >
+              Quitar archivo
+            </button>
+          </div>
+        }
+      </section>
+
+      @if (errorMessage) {
+        <p class="ui-alert ui-alert--error">{{ errorMessage }}</p>
+      }
+      @if (successMessage) {
+        <p class="ui-alert ui-alert--success">{{ successMessage }}</p>
+      }
+      @if (downloadingTemplate) {
+        <p class="ui-alert ui-alert--info">Preparando plantilla...</p>
+      }
+
+      @if (preview && previewBannerMessage) {
+        <p
+          class="ui-alert"
+          [class.ui-alert--success]="previewBannerKind === 'success'"
+          [class.ui-alert--warning]="previewBannerKind === 'warning'"
+          [class.ui-alert--error]="previewBannerKind === 'error'"
+        >
+          {{ previewBannerMessage }}
+        </p>
+      }
+
+      @if (preview) {
+        <section class="summary-grid">
+          <article class="summary-card">
+            <span>Total filas</span>
+            <strong>{{ preview.totalRows }}</strong>
+          </article>
+          <article class="summary-card summary-card--success">
+            <span>Crear</span>
+            <strong>{{ preview.createRows }}</strong>
+          </article>
+          <article class="summary-card summary-card--warning">
+            <span>Actualizar</span>
+            <strong>{{ preview.updateRows }}</strong>
+          </article>
+          <article class="summary-card">
+            <span>Sin cambios</span>
+            <strong>{{ preview.unchangedRows }}</strong>
+          </article>
+          <article class="summary-card summary-card--danger">
+            <span>Rechazadas</span>
+            <strong>{{ preview.rejectedRows }}</strong>
+          </article>
+        </section>
+      }
+
+      @if (preview && preview.rejectedRows > 0) {
+        <section class="ui-card error-summary">
+          <div>
+            <h2>Filas rechazadas</h2>
+            <p class="ui-muted">
+              Corrige estas filas en el Excel o confirma solo las filas validas restantes.
+            </p>
+          </div>
           <button
             type="button"
-            class="ui-button ui-button--secondary selected-file__clear"
-            (click)="clearSelectedFile()"
-            [disabled]="previewLoading || confirmLoading"
+            class="ui-button ui-button--secondary"
+            (click)="downloadErrorRowsCsv()"
+            [disabled]="downloadingErrorCsv"
           >
-            Quitar archivo
+            {{ downloadingErrorCsv ? "Preparando CSV..." : "Descargar filas con error" }}
           </button>
-        </div>
-      </section>
-
-      <p class="ui-alert ui-alert--error" *ngIf="errorMessage">{{ errorMessage }}</p>
-      <p class="ui-alert ui-alert--success" *ngIf="successMessage">{{ successMessage }}</p>
-      <p class="ui-alert ui-alert--info" *ngIf="downloadingTemplate">Preparando plantilla...</p>
-
-      <p
-        class="ui-alert"
-        *ngIf="preview && previewBannerMessage"
-        [class.ui-alert--success]="previewBannerKind === 'success'"
-        [class.ui-alert--warning]="previewBannerKind === 'warning'"
-        [class.ui-alert--error]="previewBannerKind === 'error'"
-      >
-        {{ previewBannerMessage }}
-      </p>
-
-      <section class="summary-grid" *ngIf="preview">
-        <article class="summary-card">
-          <span>Total filas</span>
-          <strong>{{ preview.totalRows }}</strong>
-        </article>
-        <article class="summary-card summary-card--success">
-          <span>Crear</span>
-          <strong>{{ preview.createRows }}</strong>
-        </article>
-        <article class="summary-card summary-card--warning">
-          <span>Actualizar</span>
-          <strong>{{ preview.updateRows }}</strong>
-        </article>
-        <article class="summary-card">
-          <span>Sin cambios</span>
-          <strong>{{ preview.unchangedRows }}</strong>
-        </article>
-        <article class="summary-card summary-card--danger">
-          <span>Rechazadas</span>
-          <strong>{{ preview.rejectedRows }}</strong>
-        </article>
-      </section>
-
-      <section class="ui-card error-summary" *ngIf="preview && preview.rejectedRows > 0">
-        <div>
-          <h2>Filas rechazadas</h2>
-          <p class="ui-muted">
-            Corrige estas filas en el Excel o confirma solo las filas validas restantes.
-          </p>
-        </div>
-        <button
-          type="button"
-          class="ui-button ui-button--secondary"
-          (click)="downloadErrorRowsCsv()"
-          [disabled]="downloadingErrorCsv"
-        >
-          {{ downloadingErrorCsv ? "Preparando CSV..." : "Descargar filas con error" }}
-        </button>
-      </section>
-
-      <section class="ui-card result-card" *ngIf="confirmResult">
-        <h2>Resultado de importacion</h2>
-        <div class="result-grid">
-          <p><strong>Total:</strong> {{ confirmResult.totalRows }}</p>
-          <p><strong>Creados:</strong> {{ confirmResult.createdRows }}</p>
-          <p><strong>Actualizados:</strong> {{ confirmResult.updatedRows }}</p>
-          <p><strong>Sin cambios:</strong> {{ confirmResult.unchangedRows }}</p>
-          <p><strong>Rechazados:</strong> {{ confirmResult.rejectedRows }}</p>
-        </div>
-      </section>
-
-      <section class="preview-toolbar" *ngIf="preview">
-        <p class="ui-muted preview-counter">{{ previewCounterText }}</p>
-
-        <div class="preview-filters" role="group" aria-label="Filtro de preview">
-          <button type="button" class="ui-button ui-button--secondary filter-button" [class.filter-button--active]="previewFilter === 'all'" (click)="setPreviewFilter('all')">
-            Todas
-          </button>
-          <button type="button" class="ui-button ui-button--secondary filter-button" [class.filter-button--active]="previewFilter === 'valid'" (click)="setPreviewFilter('valid')">
-            Validas
-          </button>
-          <button type="button" class="ui-button ui-button--secondary filter-button" [class.filter-button--active]="previewFilter === 'error'" (click)="setPreviewFilter('error')">
-            Con error
-          </button>
-        </div>
-
-        <div class="preview-pagination" *ngIf="filteredPreviewRows.length > previewPageSize">
-          <button type="button" class="ui-button ui-button--secondary" (click)="goToPreviousPreviewPage()" [disabled]="previewPage === 1 || previewLoading || confirmLoading">
-            Anterior
-          </button>
-          <button type="button" class="ui-button ui-button--secondary" (click)="goToNextPreviewPage()" [disabled]="previewPage === totalPreviewPages || previewLoading || confirmLoading">
-            Siguiente
-          </button>
-        </div>
-      </section>
-
-      <section class="ui-table-wrapper" *ngIf="preview && visiblePreviewRows.length > 0; else emptyPreviewState">
-        <table class="ui-table import-table">
-          <colgroup>
-            <col class="col-row" />
-            <col class="col-sku" />
-            <col class="col-product" />
-            <col class="col-action" />
-            <col class="col-online-name" />
-            <col class="col-slug" />
-            <col class="col-category" />
-            <col class="col-brand" />
-            <col class="col-generated" />
-            <col class="col-result" />
-          </colgroup>
-          <thead>
-            <tr>
-              <th>Fila</th>
-              <th>SKU</th>
-              <th>Producto ERP</th>
-              <th>Accion</th>
-              <th>Nombre online</th>
-              <th>Slug</th>
-              <th>Categoria online</th>
-              <th>Marca / politica</th>
-              <th>Autogenerado</th>
-              <th>Resultado</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr *ngFor="let row of visiblePreviewRows; trackBy: trackPreviewRow">
-              <td class="cell-compact">{{ row.rowNumber }}</td>
-              <td class="cell-code cell-truncate" [attr.title]="row.sku || '-'">{{ row.sku || "-" }}</td>
-              <td class="cell-truncate" [attr.title]="row.productName || '-'">{{ row.productName || "-" }}</td>
-              <td>
-                <span class="ui-badge" [ngClass]="actionBadgeClass(row.action)">{{ actionLabel(row.action) }}</span>
-              </td>
-              <td class="cell-truncate" [attr.title]="row.onlineName || '-'">{{ row.onlineName || "-" }}</td>
-              <td class="cell-code cell-truncate" [attr.title]="row.slug || '-'">{{ row.slug || "-" }}</td>
-              <td class="cell-code cell-truncate" [attr.title]="row.onlineCategorySlug || 'Sin categoria'">{{ row.onlineCategorySlug || "Sin categoria" }}</td>
-              <td class="cell-code cell-truncate" [attr.title]="brandSummary(row)">{{ brandSummary(row) }}</td>
-              <td class="cell-truncate" [attr.title]="generatedFieldsLabel(row.generatedFields)">{{ generatedFieldsLabel(row.generatedFields) }}</td>
-              <td class="cell-result">
-                <span class="ui-badge" [class.ui-badge--success]="row.valid" [class.ui-badge--danger]="!row.valid">
-                  {{ row.valid ? "Valida" : "Con error" }}
-                </span>
-                <ul class="row-errors" *ngIf="row.errors.length > 0">
-                  <li *ngFor="let error of row.errors">{{ translateError(error) }}</li>
-                </ul>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </section>
-
-      <ng-template #emptyPreviewState>
-        <section class="ui-card empty-preview" *ngIf="preview">
-          <p class="ui-muted">{{ previewEmptyMessage }}</p>
         </section>
-      </ng-template>
+      }
+
+      @if (confirmResult) {
+        <section class="ui-card result-card">
+          <h2>Resultado de importacion</h2>
+          <div class="result-grid">
+            <p><strong>Total:</strong> {{ confirmResult.totalRows }}</p>
+            <p><strong>Creados:</strong> {{ confirmResult.createdRows }}</p>
+            <p><strong>Actualizados:</strong> {{ confirmResult.updatedRows }}</p>
+            <p><strong>Sin cambios:</strong> {{ confirmResult.unchangedRows }}</p>
+            <p><strong>Rechazados:</strong> {{ confirmResult.rejectedRows }}</p>
+          </div>
+        </section>
+      }
+
+      @if (preview) {
+        <section class="preview-toolbar">
+          <p class="ui-muted preview-counter">{{ previewCounterText }}</p>
+
+          <div class="preview-filters" role="group" aria-label="Filtro de preview">
+            <button type="button" class="ui-button ui-button--secondary filter-button" [class.filter-button--active]="previewFilter === 'all'" (click)="setPreviewFilter('all')">
+              Todas
+            </button>
+            <button type="button" class="ui-button ui-button--secondary filter-button" [class.filter-button--active]="previewFilter === 'valid'" (click)="setPreviewFilter('valid')">
+              Validas
+            </button>
+            <button type="button" class="ui-button ui-button--secondary filter-button" [class.filter-button--active]="previewFilter === 'error'" (click)="setPreviewFilter('error')">
+              Con error
+            </button>
+          </div>
+
+          @if (filteredPreviewRows.length > previewPageSize) {
+            <div class="preview-pagination">
+              <button type="button" class="ui-button ui-button--secondary" (click)="goToPreviousPreviewPage()" [disabled]="previewPage === 1 || previewLoading || confirmLoading">
+                Anterior
+              </button>
+              <button type="button" class="ui-button ui-button--secondary" (click)="goToNextPreviewPage()" [disabled]="previewPage === totalPreviewPages || previewLoading || confirmLoading">
+                Siguiente
+              </button>
+            </div>
+          }
+        </section>
+      }
+
+      @if (preview && visiblePreviewRows.length > 0) {
+        <section class="ui-table-wrapper">
+          <table class="ui-table import-table">
+            <colgroup>
+              <col class="col-row" />
+              <col class="col-sku" />
+              <col class="col-product" />
+              <col class="col-action" />
+              <col class="col-online-name" />
+              <col class="col-slug" />
+              <col class="col-category" />
+              <col class="col-brand" />
+              <col class="col-generated" />
+              <col class="col-result" />
+            </colgroup>
+            <thead>
+              <tr>
+                <th>Fila</th>
+                <th>SKU</th>
+                <th>Producto ERP</th>
+                <th>Accion</th>
+                <th>Nombre online</th>
+                <th>Slug</th>
+                <th>Categoria online</th>
+                <th>Marca / politica</th>
+                <th>Autogenerado</th>
+                <th>Resultado</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (row of visiblePreviewRows; track trackPreviewRow($index, row)) {
+                <tr>
+                  <td class="cell-compact">{{ row.rowNumber }}</td>
+                  <td class="cell-code cell-truncate" [attr.title]="row.sku || '-'">{{ row.sku || "-" }}</td>
+                  <td class="cell-truncate" [attr.title]="row.productName || '-'">{{ row.productName || "-" }}</td>
+                  <td>
+                    <span class="ui-badge" [ngClass]="actionBadgeClass(row.action)">{{ actionLabel(row.action) }}</span>
+                  </td>
+                  <td class="cell-truncate" [attr.title]="row.onlineName || '-'">{{ row.onlineName || "-" }}</td>
+                  <td class="cell-code cell-truncate" [attr.title]="row.slug || '-'">{{ row.slug || "-" }}</td>
+                  <td class="cell-code cell-truncate" [attr.title]="row.onlineCategorySlug || 'Sin categoria'">{{ row.onlineCategorySlug || "Sin categoria" }}</td>
+                  <td class="cell-code cell-truncate" [attr.title]="brandSummary(row)">{{ brandSummary(row) }}</td>
+                  <td class="cell-truncate" [attr.title]="generatedFieldsLabel(row.generatedFields)">{{ generatedFieldsLabel(row.generatedFields) }}</td>
+                  <td class="cell-result">
+                    <span class="ui-badge" [class.ui-badge--success]="row.valid" [class.ui-badge--danger]="!row.valid">
+                      {{ row.valid ? "Valida" : "Con error" }}
+                    </span>
+                    @if (row.errors.length > 0) {
+                      <ul class="row-errors">
+                        @for (error of row.errors; track $index) {
+                          <li>{{ translateError(error) }}</li>
+                        }
+                      </ul>
+                    }
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </section>
+      } @else {
+        @if (preview) {
+          <section class="ui-card empty-preview">
+            <p class="ui-muted">{{ previewEmptyMessage }}</p>
+          </section>
+        }
+      }
+
     </section>
-  `,
+`,
     styles: [
         `
       .import-page {

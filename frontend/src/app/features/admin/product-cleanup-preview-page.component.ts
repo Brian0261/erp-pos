@@ -69,448 +69,534 @@ type DetailTabId =
         <p class="ui-muted criteria-help">
           Ingresa SKUs o IDs separados por coma, espacio o salto de linea.
         </p>
-        <p class="ui-alert ui-alert--warning criteria-warning" *ngIf="preview?.purgeable">
-          La purga elimina datos permanentemente y requiere escribir ELIMINAR PRUEBAS.
-        </p>
-        <p class="ui-alert ui-alert--warning criteria-warning" *ngIf="previewStale">
-          Los criterios cambiaron despues del ultimo analisis. Vuelve a analizar antes de ejecutar.
-        </p>
+        @if (preview?.purgeable) {
+          <p class="ui-alert ui-alert--warning criteria-warning">
+            La purga elimina datos permanentemente y requiere escribir ELIMINAR PRUEBAS.
+          </p>
+        }
+        @if (previewStale) {
+          <p class="ui-alert ui-alert--warning criteria-warning">
+            Los criterios cambiaron despues del ultimo analisis. Vuelve a analizar antes de ejecutar.
+          </p>
+        }
       </form>
 
-      <p class="ui-alert ui-alert--info" *ngIf="loading">
-        Consultando impacto en ventas, stock, compras y documentos relacionados...
-      </p>
-      <p class="ui-alert ui-alert--info" *ngIf="executing">
-        Ejecutando purga segura. No cierres esta pantalla hasta recibir respuesta del servidor...
-      </p>
-      <p class="ui-alert ui-alert--success" *ngIf="successMessage">{{ successMessage }}</p>
-      <p class="ui-alert ui-alert--error" *ngIf="errorMessage">{{ errorMessage }}</p>
-
-      <section class="ui-card execution-result-card" *ngIf="executionResult as result">
-        <div class="detail-head">
-          <div>
-            <h2>Resultado de la purga</h2>
-            <p class="ui-muted">
-              El backend confirmo la eliminacion transaccional de los datos de prueba seleccionados.
-            </p>
-          </div>
-          <span class="ui-badge ui-badge--success">Purga completada</span>
-        </div>
-
-        <section class="summary-grid">
-          <article class="summary-card summary-card--success" *ngFor="let item of executeSummaryCards(result)">
-            <span class="summary-label">{{ item.label }}</span>
-            <strong>{{ item.value }}</strong>
-          </article>
-        </section>
-      </section>
-
-      <section class="ui-card outcome-card" *ngIf="preview as result">
-        <section
-          class="decision-card"
-          [class.decision-card--success]="result.purgeable"
-          [class.decision-card--danger]="!result.purgeable"
-        >
-          <div class="decision-card__head">
-            <div>
-              <p class="decision-card__eyebrow">Decision del preview</p>
-              <h2>
-                {{
-                  result.purgeable
-                    ? "Este conjunto parece purgable"
-                    : "No se puede purgar"
-                }}
-              </h2>
-            </div>
-
-            <span
-              class="ui-badge decision-card__badge"
-              [class.ui-badge--success]="result.purgeable"
-              [class.ui-badge--danger]="!result.purgeable"
-            >
-              Puede purgarse: {{ result.purgeable ? "Sí" : "No" }}
-            </span>
-          </div>
-
-          <p class="decision-card__text">
-            {{
-              result.purgeable
-                ? "El preview no encontro bloqueos, pero la ejecucion destructiva aun no esta habilitada hasta que confirmes la purga."
-                : "Este conjunto tiene bloqueos o riesgos que impiden una eliminacion segura."
-            }}
-          </p>
-
-          <div class="decision-card__reasons">
-            <span class="decision-pill" *ngFor="let reason of decisionReasons(result)">
-              {{ reason }}
-            </span>
-          </div>
-
-          <div class="decision-card__actions">
-            <button
-              *ngIf="preview"
-              type="button"
-              class="ui-button ui-button--secondary"
-              (click)="downloadPreviewEvidence()"
-              [disabled]="loading || executing"
-              title="Descarga una copia del analisis antes de ejecutar cambios."
-            >
-              Descargar preview
-            </button>
-            <button
-              *ngIf="result.purgeable"
-              type="button"
-              class="ui-button ui-button--danger"
-              (click)="openExecuteDialog()"
-              [disabled]="!canExecute()"
-            >
-              {{ executing ? "Ejecutando..." : "Ejecutar purga" }}
-            </button>
-            <p class="ui-muted decision-card__hint" *ngIf="result.purgeable && !canExecute()">
-              {{ executeAvailabilityMessage() }}
-            </p>
-            <p class="ui-muted decision-card__hint" *ngIf="!result.purgeable">
-              La purga queda bloqueada hasta resolver los bloqueos detectados.
-            </p>
-          </div>
-        </section>
-
-        <p class="ui-alert ui-alert--info cleanup-education">
-          Solo se eliminaran ventas, ordenes o recepciones que incluyan unicamente los productos seleccionados.
-          Si tambien incluyen otros productos, bloquearan la purga.
+      @if (loading) {
+        <p class="ui-alert ui-alert--info">
+          Consultando impacto en ventas, stock, compras y documentos relacionados...
         </p>
+      }
+      @if (executing) {
+        <p class="ui-alert ui-alert--info">
+          Ejecutando purga segura. No cierres esta pantalla hasta recibir respuesta del servidor...
+        </p>
+      }
+      @if (successMessage) {
+        <p class="ui-alert ui-alert--success">{{ successMessage }}</p>
+      }
+      @if (errorMessage) {
+        <p class="ui-alert ui-alert--error">{{ errorMessage }}</p>
+      }
 
-        <section class="summary-groups">
-          <article class="summary-group-card" *ngFor="let group of summaryGroups(result)">
-            <div class="summary-group-head">
-              <h2>{{ group.title }}</h2>
+      @if (executionResult; as result) {
+        <section class="ui-card execution-result-card">
+          <div class="detail-head">
+            <div>
+              <h2>Resultado de la purga</h2>
+              <p class="ui-muted">
+                El backend confirmo la eliminacion transaccional de los datos de prueba seleccionados.
+              </p>
             </div>
-            <div class="summary-group-metrics">
-              <div class="summary-metric" *ngFor="let item of group.items">
-                <span>{{ item.label }}</span>
-                <strong>{{ item.value }}</strong>
-              </div>
-            </div>
-          </article>
-        </section>
-
-        <section class="message-grid" *ngIf="result.blockers.length > 0">
-          <article class="message-card message-card--danger message-card--full">
-            <h2>Bloqueos</h2>
-            <ul>
-              <li *ngFor="let blocker of result.blockers">
-                {{ translateRiskMessage(blocker) }}
-              </li>
-            </ul>
-          </article>
-        </section>
-
-        <section class="message-grid" *ngIf="result.warnings.length > 0">
-          <article class="message-card message-card--warning message-card--full">
-            <h2>Advertencias</h2>
-            <ul>
-              <li *ngFor="let warning of result.warnings">
-                {{ translateRiskMessage(warning) }}
-              </li>
-            </ul>
-          </article>
-        </section>
-
-        <section class="detail-tabs-card">
-          <div class="detail-tabs" role="tablist" aria-label="Detalle del preview">
-            <button
-              type="button"
-              class="detail-tab"
-              *ngFor="let tab of detailTabs(result)"
-              [class.is-active]="activeDetailTab === tab.id"
-              [class.is-alert]="tab.alert"
-              (click)="setActiveDetailTab(tab.id)"
-            >
-              <span>{{ tab.label }}</span>
-              <span class="ui-badge">{{ tab.count }}</span>
-            </button>
+            <span class="ui-badge ui-badge--success">Purga completada</span>
           </div>
 
-          <article class="detail-card detail-card--active" *ngIf="activeDetailTab === 'products'">
-            <div class="detail-head">
+          <section class="summary-grid">
+            @for (item of executeSummaryCards(result); track item.label) {
+              <article class="summary-card summary-card--success">
+                <span class="summary-label">{{ item.label }}</span>
+                <strong>{{ item.value }}</strong>
+              </article>
+            }
+          </section>
+        </section>
+      }
+
+      @if (preview; as result) {
+        <section class="ui-card outcome-card">
+          <section
+            class="decision-card"
+            [class.decision-card--success]="result.purgeable"
+            [class.decision-card--danger]="!result.purgeable"
+          >
+            <div class="decision-card__head">
               <div>
-                <h2>Productos encontrados</h2>
-                <p class="ui-muted">
-                  Se muestran los productos que el backend pudo resolver con los criterios ingresados.
+                <p class="decision-card__eyebrow">Decision del preview</p>
+                <h2>
+                  {{
+                    result.purgeable
+                      ? "Este conjunto parece purgable"
+                      : "No se puede purgar"
+                  }}
+                </h2>
+              </div>
+
+              <span
+                class="ui-badge decision-card__badge"
+                [class.ui-badge--success]="result.purgeable"
+                [class.ui-badge--danger]="!result.purgeable"
+              >
+                Puede purgarse: {{ result.purgeable ? "Sí" : "No" }}
+              </span>
+            </div>
+
+            <p class="decision-card__text">
+              {{
+                result.purgeable
+                  ? "El preview no encontro bloqueos, pero la ejecucion destructiva aun no esta habilitada hasta que confirmes la purga."
+                  : "Este conjunto tiene bloqueos o riesgos que impiden una eliminacion segura."
+              }}
+            </p>
+
+            <div class="decision-card__reasons">
+              @for (reason of decisionReasons(result); track reason) {
+                <span class="decision-pill">
+                  {{ reason }}
+                </span>
+              }
+            </div>
+
+            <div class="decision-card__actions">
+              @if (preview) {
+                <button
+                  type="button"
+                  class="ui-button ui-button--secondary"
+                  (click)="downloadPreviewEvidence()"
+                  [disabled]="loading || executing"
+                  title="Descarga una copia del analisis antes de ejecutar cambios."
+                >
+                  Descargar preview
+                </button>
+              }
+              @if (result.purgeable) {
+                <button
+                  type="button"
+                  class="ui-button ui-button--danger"
+                  (click)="openExecuteDialog()"
+                  [disabled]="!canExecute()"
+                >
+                  {{ executing ? "Ejecutando..." : "Ejecutar purga" }}
+                </button>
+              }
+              @if (result.purgeable && !canExecute()) {
+                <p class="ui-muted decision-card__hint">
+                  {{ executeAvailabilityMessage() }}
                 </p>
-              </div>
-              <span class="ui-badge">{{ result.foundProducts.length }} encontrados</span>
-            </div>
-
-            <div class="ui-table-wrapper" *ngIf="result.foundProducts.length > 0; else noProductsFound">
-              <table class="ui-table compact-table compact-table--products">
-                <thead>
-                  <tr>
-                    <th>ID</th>
-                    <th>SKU</th>
-                    <th>Nombre</th>
-                    <th>Activo</th>
-                    <th>Estado</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr *ngFor="let product of result.foundProducts">
-                    <td>{{ product.productId }}</td>
-                    <td class="cell-code">{{ product.sku || "-" }}</td>
-                    <td class="cell-name">{{ product.name }}</td>
-                    <td>{{ product.active ? "Sí" : "No" }}</td>
-                    <td>
-                      <span
-                        class="ui-badge"
-                        [class.ui-badge--success]="product.purgeCandidate"
-                        [class.ui-badge--danger]="!product.purgeCandidate"
-                      >
-                        {{ product.purgeCandidate ? "Candidato" : "Bloqueado" }}
-                      </span>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-            <ng-template #noProductsFound>
-              <p class="ui-muted">No se encontraron productos para los criterios enviados.</p>
-            </ng-template>
-
-            <div class="not-found-grid" *ngIf="result.notFoundProductIds.length > 0 || result.notFoundSkus.length > 0">
-              <div class="not-found-card" *ngIf="result.notFoundSkus.length > 0">
-                <h3>SKUs no encontrados</h3>
-                <p>{{ result.notFoundSkus.join(", ") }}</p>
-              </div>
-              <div class="not-found-card" *ngIf="result.notFoundProductIds.length > 0">
-                <h3>IDs no encontrados</h3>
-                <p>{{ result.notFoundProductIds.join(", ") }}</p>
-              </div>
-            </div>
-          </article>
-
-          <article class="detail-card detail-card--active" *ngIf="activeDetailTab === 'sales'">
-            <div class="detail-head">
-              <div>
-                <h2>Ventas relacionadas</h2>
-                <p class="ui-muted">
-                  El preview diferencia ventas completas y mezcladas para evitar borrados riesgosos.
+              }
+              @if (!result.purgeable) {
+                <p class="ui-muted decision-card__hint">
+                  La purga queda bloqueada hasta resolver los bloqueos detectados.
                 </p>
-              </div>
-              <div class="split-pills">
-                <span class="ui-badge ui-badge--success">Completas: {{ pureSales(result).length }}</span>
-                <span class="ui-badge ui-badge--warning">Mezcladas: {{ mixedSales(result).length }}</span>
-              </div>
+              }
+            </div>
+          </section>
+
+          <p class="ui-alert ui-alert--info cleanup-education">
+            Solo se eliminaran ventas, ordenes o recepciones que incluyan unicamente los productos seleccionados.
+            Si tambien incluyen otros productos, bloquearan la purga.
+          </p>
+
+          <section class="summary-groups">
+            @for (group of summaryGroups(result); track group.title) {
+              <article class="summary-group-card">
+                <div class="summary-group-head">
+                  <h2>{{ group.title }}</h2>
+                </div>
+                <div class="summary-group-metrics">
+                  @for (item of group.items; track item.label) {
+                    <div class="summary-metric">
+                      <span>{{ item.label }}</span>
+                      <strong>{{ item.value }}</strong>
+                    </div>
+                  }
+                </div>
+              </article>
+            }
+          </section>
+
+          @if (result.blockers.length > 0) {
+            <section class="message-grid">
+              <article class="message-card message-card--danger message-card--full">
+                <h2>Bloqueos</h2>
+                <ul>
+                  @for (blocker of result.blockers; track $index) {
+                    <li>
+                      {{ translateRiskMessage(blocker) }}
+                    </li>
+                  }
+                </ul>
+              </article>
+            </section>
+          }
+
+          @if (result.warnings.length > 0) {
+            <section class="message-grid">
+              <article class="message-card message-card--warning message-card--full">
+                <h2>Advertencias</h2>
+                <ul>
+                  @for (warning of result.warnings; track $index) {
+                    <li>
+                      {{ translateRiskMessage(warning) }}
+                    </li>
+                  }
+                </ul>
+              </article>
+            </section>
+          }
+
+          <section class="detail-tabs-card">
+            <div class="detail-tabs" role="tablist" aria-label="Detalle del preview">
+              @for (tab of detailTabs(result); track tab.id) {
+                <button
+                  type="button"
+                  class="detail-tab"
+                  [class.is-active]="activeDetailTab === tab.id"
+                  [class.is-alert]="tab.alert"
+                  (click)="setActiveDetailTab(tab.id)"
+                >
+                  <span>{{ tab.label }}</span>
+                  <span class="ui-badge">{{ tab.count }}</span>
+                </button>
+              }
             </div>
 
-            <div class="ui-table-wrapper" *ngIf="result.relatedSales.length > 0; else noSales">
-              <table class="ui-table compact-table">
-                <thead>
-                  <tr>
-                    <th>Venta</th>
-                    <th>Estado</th>
-                    <th>Total</th>
-                    <th>Items sel.</th>
-                    <th>Tipo</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr *ngFor="let sale of result.relatedSales">
-                    <td>{{ sale.saleNumber }}</td>
-                    <td>{{ translateSaleStatus(sale.status) }}</td>
-                    <td>{{ formatAmount(sale.totalAmount) }}</td>
-                    <td>{{ sale.selectedItemCount }}/{{ sale.itemCount }}</td>
-                    <td>
-                      <span
-                        class="ui-badge"
-                        [class.ui-badge--success]="sale.pureSale"
-                        [class.ui-badge--warning]="sale.mixedSale"
-                      >
-                        {{ saleTypeLabel(sale) }}
-                      </span>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-            <ng-template #noSales><p class="ui-muted">No hay ventas relacionadas.</p></ng-template>
-          </article>
+            @if (activeDetailTab === 'products') {
+              <article class="detail-card detail-card--active">
+                <div class="detail-head">
+                  <div>
+                    <h2>Productos encontrados</h2>
+                    <p class="ui-muted">
+                      Se muestran los productos que el backend pudo resolver con los criterios ingresados.
+                    </p>
+                  </div>
+                  <span class="ui-badge">{{ result.foundProducts.length }} encontrados</span>
+                </div>
 
-          <article class="detail-card detail-card--active" *ngIf="activeDetailTab === 'purchaseOrders'">
-            <div class="detail-head">
-              <div>
-                <h2>Ordenes de compra relacionadas</h2>
-                <p class="ui-muted">
-                  Las ordenes completas se eliminan enteras; las mezcladas bloquean la purga.
-                </p>
-              </div>
-              <div class="split-pills">
-                <span class="ui-badge ui-badge--success">Completas: {{ purePurchaseOrders(result).length }}</span>
-                <span class="ui-badge ui-badge--warning">Mezcladas: {{ mixedPurchaseOrders(result).length }}</span>
-              </div>
-            </div>
+                @if (result.foundProducts.length > 0) {
+                  <div class="ui-table-wrapper">
+                    <table class="ui-table compact-table compact-table--products">
+                      <thead>
+                        <tr>
+                          <th>ID</th>
+                          <th>SKU</th>
+                          <th>Nombre</th>
+                          <th>Activo</th>
+                          <th>Estado</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        @for (product of result.foundProducts; track product.productId) {
+                          <tr>
+                            <td>{{ product.productId }}</td>
+                            <td class="cell-code">{{ product.sku || "-" }}</td>
+                            <td class="cell-name">{{ product.name }}</td>
+                            <td>{{ product.active ? "Sí" : "No" }}</td>
+                            <td>
+                              <span
+                                class="ui-badge"
+                                [class.ui-badge--success]="product.purgeCandidate"
+                                [class.ui-badge--danger]="!product.purgeCandidate"
+                              >
+                                {{ product.purgeCandidate ? "Candidato" : "Bloqueado" }}
+                              </span>
+                            </td>
+                          </tr>
+                        }
+                      </tbody>
+                    </table>
+                  </div>
+                } @else {
+                  <p class="ui-muted">No se encontraron productos para los criterios enviados.</p>
+                }
 
-            <div class="ui-table-wrapper" *ngIf="result.purchaseOrders.length > 0; else noPurchaseOrders">
-              <table class="ui-table compact-table">
-                <thead>
-                  <tr>
-                    <th>Orden</th>
-                    <th>Estado</th>
-                    <th>Items</th>
-                    <th>Tipo</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr *ngFor="let order of result.purchaseOrders">
-                    <td>{{ order.purchaseOrderId }}</td>
-                    <td>{{ translatePurchaseStatus(order.status) }}</td>
-                    <td>{{ order.selectedItemCount }}/{{ order.itemCount }}</td>
-                    <td>
-                      <span
-                        class="ui-badge"
-                        [class.ui-badge--success]="order.purePurchaseOrder"
-                        [class.ui-badge--warning]="order.mixedPurchaseOrder"
-                      >
-                        {{ purchaseOrderTypeLabel(order) }}
-                      </span>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-            <ng-template #noPurchaseOrders><p class="ui-muted">No hay ordenes de compra relacionadas.</p></ng-template>
-          </article>
+                @if (result.notFoundProductIds.length > 0 || result.notFoundSkus.length > 0) {
+                  <div class="not-found-grid">
+                    @if (result.notFoundSkus.length > 0) {
+                      <div class="not-found-card">
+                        <h3>SKUs no encontrados</h3>
+                        <p>{{ result.notFoundSkus.join(", ") }}</p>
+                      </div>
+                    }
+                    @if (result.notFoundProductIds.length > 0) {
+                      <div class="not-found-card">
+                        <h3>IDs no encontrados</h3>
+                        <p>{{ result.notFoundProductIds.join(", ") }}</p>
+                      </div>
+                    }
+                  </div>
+                }
+              </article>
+            }
 
-          <article class="detail-card detail-card--active" *ngIf="activeDetailTab === 'purchaseReceipts'">
-            <div class="detail-head">
-              <div>
-                <h2>Recepciones de compra relacionadas</h2>
-                <p class="ui-muted">
-                  Las recepciones completas se eliminan enteras; las mezcladas bloquean la purga.
-                </p>
-              </div>
-              <div class="split-pills">
-                <span class="ui-badge ui-badge--success">Completas: {{ purePurchaseReceipts(result).length }}</span>
-                <span class="ui-badge ui-badge--warning">Mezcladas: {{ mixedPurchaseReceipts(result).length }}</span>
-              </div>
-            </div>
+            @if (activeDetailTab === 'sales') {
+              <article class="detail-card detail-card--active">
+                <div class="detail-head">
+                  <div>
+                    <h2>Ventas relacionadas</h2>
+                    <p class="ui-muted">
+                      El preview diferencia ventas completas y mezcladas para evitar borrados riesgosos.
+                    </p>
+                  </div>
+                  <div class="split-pills">
+                    <span class="ui-badge ui-badge--success">Completas: {{ pureSales(result).length }}</span>
+                    <span class="ui-badge ui-badge--warning">Mezcladas: {{ mixedSales(result).length }}</span>
+                  </div>
+                </div>
 
-            <div class="ui-table-wrapper" *ngIf="result.purchaseReceipts.length > 0; else noPurchaseReceipts">
-              <table class="ui-table compact-table">
-                <thead>
-                  <tr>
-                    <th>Recepcion</th>
-                    <th>Orden</th>
-                    <th>Items</th>
-                    <th>Tipo</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr *ngFor="let receipt of result.purchaseReceipts">
-                    <td>{{ receipt.purchaseReceiptId }}</td>
-                    <td>{{ receipt.purchaseOrderId }}</td>
-                    <td>{{ receipt.selectedItemCount }}/{{ receipt.itemCount }}</td>
-                    <td>
-                      <span
-                        class="ui-badge"
-                        [class.ui-badge--success]="receipt.purePurchaseReceipt"
-                        [class.ui-badge--warning]="receipt.mixedPurchaseReceipt"
-                      >
-                        {{ purchaseReceiptTypeLabel(receipt) }}
-                      </span>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-            <ng-template #noPurchaseReceipts><p class="ui-muted">No hay recepciones de compra relacionadas.</p></ng-template>
-          </article>
+                @if (result.relatedSales.length > 0) {
+                  <div class="ui-table-wrapper">
+                    <table class="ui-table compact-table">
+                      <thead>
+                        <tr>
+                          <th>Venta</th>
+                          <th>Estado</th>
+                          <th>Total</th>
+                          <th>Items sel.</th>
+                          <th>Tipo</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        @for (sale of result.relatedSales; track sale.saleId) {
+                          <tr>
+                            <td>{{ sale.saleNumber }}</td>
+                            <td>{{ translateSaleStatus(sale.status) }}</td>
+                            <td>{{ formatAmount(sale.totalAmount) }}</td>
+                            <td>{{ sale.selectedItemCount }}/{{ sale.itemCount }}</td>
+                            <td>
+                              <span
+                                class="ui-badge"
+                                [class.ui-badge--success]="sale.pureSale"
+                                [class.ui-badge--warning]="sale.mixedSale"
+                              >
+                                {{ saleTypeLabel(sale) }}
+                              </span>
+                            </td>
+                          </tr>
+                        }
+                      </tbody>
+                    </table>
+                  </div>
+                } @else {
+                  <p class="ui-muted">No hay ventas relacionadas.</p>
+                }
 
-          <article class="detail-card detail-card--active" *ngIf="activeDetailTab === 'inventory'">
-            <div class="detail-head">
-              <div>
-                <h2>Stock y movimientos relacionados</h2>
-                <p class="ui-muted">Se listan movimientos, saldos, transferencias y documentos detectados.</p>
-              </div>
-              <div class="impact-tags">
-                <span class="ui-badge">Saldos: {{ result.stockBalances.length }}</span>
-                <span class="ui-badge">Movimientos: {{ result.inventoryMovements.length }}</span>
-                <span class="ui-badge">Transferencias: {{ result.stockTransferItems.length }}</span>
-                <span class="ui-badge ui-badge--danger">Documentos: {{ result.electronicDocumentItems.length }}</span>
-              </div>
-            </div>
+              </article>
+            }
 
-            <div class="ui-table-wrapper" *ngIf="inventoryRows(result).length > 0; else noInventoryRows">
-              <table class="ui-table compact-table">
-                <thead>
-                  <tr>
-                    <th>ID</th>
-                    <th>Producto</th>
-                    <th>Tipo</th>
-                    <th>Referencia</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr *ngFor="let row of inventoryRows(result)">
-                    <td>{{ row.id }}</td>
-                    <td>{{ row.productId }}</td>
-                    <td>{{ row.type }}</td>
-                    <td class="cell-name">{{ row.reference }}</td>
-                  </tr>
-                </tbody>
-              </table>
-            </div>
-            <ng-template #noInventoryRows><p class="ui-muted">No hay referencias de inventario o documentos relacionadas.</p></ng-template>
+            @if (activeDetailTab === 'purchaseOrders') {
+              <article class="detail-card detail-card--active">
+                <div class="detail-head">
+                  <div>
+                    <h2>Ordenes de compra relacionadas</h2>
+                    <p class="ui-muted">
+                      Las ordenes completas se eliminan enteras; las mezcladas bloquean la purga.
+                    </p>
+                  </div>
+                  <div class="split-pills">
+                    <span class="ui-badge ui-badge--success">Completas: {{ purePurchaseOrders(result).length }}</span>
+                    <span class="ui-badge ui-badge--warning">Mezcladas: {{ mixedPurchaseOrders(result).length }}</span>
+                  </div>
+                </div>
+
+                @if (result.purchaseOrders.length > 0) {
+                  <div class="ui-table-wrapper">
+                    <table class="ui-table compact-table">
+                      <thead>
+                        <tr>
+                          <th>Orden</th>
+                          <th>Estado</th>
+                          <th>Items</th>
+                          <th>Tipo</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        @for (order of result.purchaseOrders; track order.purchaseOrderId) {
+                          <tr>
+                            <td>{{ order.purchaseOrderId }}</td>
+                            <td>{{ translatePurchaseStatus(order.status) }}</td>
+                            <td>{{ order.selectedItemCount }}/{{ order.itemCount }}</td>
+                            <td>
+                              <span
+                                class="ui-badge"
+                                [class.ui-badge--success]="order.purePurchaseOrder"
+                                [class.ui-badge--warning]="order.mixedPurchaseOrder"
+                              >
+                                {{ purchaseOrderTypeLabel(order) }}
+                              </span>
+                            </td>
+                          </tr>
+                        }
+                      </tbody>
+                    </table>
+                  </div>
+                } @else {
+                  <p class="ui-muted">No hay ordenes de compra relacionadas.</p>
+                }
+
+              </article>
+            }
+
+            @if (activeDetailTab === 'purchaseReceipts') {
+              <article class="detail-card detail-card--active">
+                <div class="detail-head">
+                  <div>
+                    <h2>Recepciones de compra relacionadas</h2>
+                    <p class="ui-muted">
+                      Las recepciones completas se eliminan enteras; las mezcladas bloquean la purga.
+                    </p>
+                  </div>
+                  <div class="split-pills">
+                    <span class="ui-badge ui-badge--success">Completas: {{ purePurchaseReceipts(result).length }}</span>
+                    <span class="ui-badge ui-badge--warning">Mezcladas: {{ mixedPurchaseReceipts(result).length }}</span>
+                  </div>
+                </div>
+
+                @if (result.purchaseReceipts.length > 0) {
+                  <div class="ui-table-wrapper">
+                    <table class="ui-table compact-table">
+                      <thead>
+                        <tr>
+                          <th>Recepcion</th>
+                          <th>Orden</th>
+                          <th>Items</th>
+                          <th>Tipo</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        @for (receipt of result.purchaseReceipts; track receipt.purchaseReceiptId) {
+                          <tr>
+                            <td>{{ receipt.purchaseReceiptId }}</td>
+                            <td>{{ receipt.purchaseOrderId }}</td>
+                            <td>{{ receipt.selectedItemCount }}/{{ receipt.itemCount }}</td>
+                            <td>
+                              <span
+                                class="ui-badge"
+                                [class.ui-badge--success]="receipt.purePurchaseReceipt"
+                                [class.ui-badge--warning]="receipt.mixedPurchaseReceipt"
+                              >
+                                {{ purchaseReceiptTypeLabel(receipt) }}
+                              </span>
+                            </td>
+                          </tr>
+                        }
+                      </tbody>
+                    </table>
+                  </div>
+                } @else {
+                  <p class="ui-muted">No hay recepciones de compra relacionadas.</p>
+                }
+
+              </article>
+            }
+
+            @if (activeDetailTab === 'inventory') {
+              <article class="detail-card detail-card--active">
+                <div class="detail-head">
+                  <div>
+                    <h2>Stock y movimientos relacionados</h2>
+                    <p class="ui-muted">Se listan movimientos, saldos, transferencias y documentos detectados.</p>
+                  </div>
+                  <div class="impact-tags">
+                    <span class="ui-badge">Saldos: {{ result.stockBalances.length }}</span>
+                    <span class="ui-badge">Movimientos: {{ result.inventoryMovements.length }}</span>
+                    <span class="ui-badge">Transferencias: {{ result.stockTransferItems.length }}</span>
+                    <span class="ui-badge ui-badge--danger">Documentos: {{ result.electronicDocumentItems.length }}</span>
+                  </div>
+                </div>
+
+                @if (inventoryRows(result).length > 0) {
+                  <div class="ui-table-wrapper">
+                    <table class="ui-table compact-table">
+                      <thead>
+                        <tr>
+                          <th>ID</th>
+                          <th>Producto</th>
+                          <th>Tipo</th>
+                          <th>Referencia</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        @for (row of inventoryRows(result); track row.id) {
+                          <tr>
+                            <td>{{ row.id }}</td>
+                            <td>{{ row.productId }}</td>
+                            <td>{{ row.type }}</td>
+                            <td class="cell-name">{{ row.reference }}</td>
+                          </tr>
+                        }
+                      </tbody>
+                    </table>
+                  </div>
+                } @else {
+                  <p class="ui-muted">No hay referencias de inventario o documentos relacionadas.</p>
+                }
+
+              </article>
+            }
+          </section>
+        </section>
+      }
+
+      @if (executeDialogOpen) {
+        <section class="execute-modal-backdrop" (click)="cancelExecuteDialog()">
+          <article class="ui-card execute-modal" (click)="$event.stopPropagation()">
+            <header class="execute-modal__head">
+              <span class="ui-chip ui-chip--danger">Accion destructiva</span>
+              <h2>Confirmar purga permanente</h2>
+            </header>
+
+            <p class="execute-modal__text">
+              Esta accion elimina datos de prueba de forma permanente. Para continuar, escribe exactamente:
+            </p>
+            <strong class="execute-modal__highlight">ELIMINAR PRUEBAS</strong>
+
+            <label class="criteria-field">
+              <span>Texto de confirmacion</span>
+              <input
+                type="text"
+                [value]="executeConfirmationText"
+                (input)="onExecuteConfirmationInput($event)"
+                [disabled]="executing"
+                placeholder="ELIMINAR PRUEBAS"
+              />
+            </label>
+
+            @if (executeDialogError) {
+              <p class="ui-alert ui-alert--error">{{ executeDialogError }}</p>
+            }
+
+            <footer class="execute-modal__actions">
+              <button
+                type="button"
+                class="ui-button ui-button--secondary"
+                (click)="cancelExecuteDialog()"
+                [disabled]="executing"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                class="ui-button ui-button--danger"
+                (click)="confirmExecute()"
+                [disabled]="executing"
+              >
+                {{ executing ? "Ejecutando..." : "Confirmar y ejecutar purga" }}
+              </button>
+            </footer>
           </article>
         </section>
-      </section>
-
-      <section class="execute-modal-backdrop" *ngIf="executeDialogOpen" (click)="cancelExecuteDialog()">
-        <article class="ui-card execute-modal" (click)="$event.stopPropagation()">
-          <header class="execute-modal__head">
-            <span class="ui-chip ui-chip--danger">Accion destructiva</span>
-            <h2>Confirmar purga permanente</h2>
-          </header>
-
-          <p class="execute-modal__text">
-            Esta accion elimina datos de prueba de forma permanente. Para continuar, escribe exactamente:
-          </p>
-          <strong class="execute-modal__highlight">ELIMINAR PRUEBAS</strong>
-
-          <label class="criteria-field">
-            <span>Texto de confirmacion</span>
-            <input
-              type="text"
-              [value]="executeConfirmationText"
-              (input)="onExecuteConfirmationInput($event)"
-              [disabled]="executing"
-              placeholder="ELIMINAR PRUEBAS"
-            />
-          </label>
-
-          <p class="ui-alert ui-alert--error" *ngIf="executeDialogError">{{ executeDialogError }}</p>
-
-          <footer class="execute-modal__actions">
-            <button
-              type="button"
-              class="ui-button ui-button--secondary"
-              (click)="cancelExecuteDialog()"
-              [disabled]="executing"
-            >
-              Cancelar
-            </button>
-            <button
-              type="button"
-              class="ui-button ui-button--danger"
-              (click)="confirmExecute()"
-              [disabled]="executing"
-            >
-              {{ executing ? "Ejecutando..." : "Confirmar y ejecutar purga" }}
-            </button>
-          </footer>
-        </article>
-      </section>
+      }
     </section>
-  `,
+`,
     styles: [
         `
       .cleanup-page {

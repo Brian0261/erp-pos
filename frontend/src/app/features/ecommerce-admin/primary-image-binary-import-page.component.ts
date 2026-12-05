@@ -87,288 +87,334 @@ type PreviewFilter = "all" | "valid" | "error" | "warning";
             {{ previewLoading ? "Validando..." : "Preview" }}
           </button>
 
-          <button
-            *ngIf="!confirmResult"
-            type="button"
-            class="ui-button ui-button--primary"
-            (click)="confirmImport()"
-            [disabled]="!canConfirm()"
-          >
-            {{ confirmButtonLabel }}
-          </button>
+          @if (!confirmResult) {
+            <button
+              type="button"
+              class="ui-button ui-button--primary"
+              (click)="confirmImport()"
+              [disabled]="!canConfirm()"
+            >
+              {{ confirmButtonLabel }}
+            </button>
+          }
 
-          <button
-            *ngIf="confirmResult"
-            type="button"
-            class="ui-button ui-button--primary"
-            (click)="startNewImport()"
-            [disabled]="previewLoading || confirmLoading"
-          >
-            Nueva importación
-          </button>
+          @if (confirmResult) {
+            <button
+              type="button"
+              class="ui-button ui-button--primary"
+              (click)="startNewImport()"
+              [disabled]="previewLoading || confirmLoading"
+            >
+              Nueva importación
+            </button>
+          }
         </div>
 
-        <div class="selected-files" *ngIf="selectedWorkbook || selectedArchive">
-          <p class="ui-muted" *ngIf="selectedWorkbook">
-            Excel: <span [attr.title]="selectedWorkbook.name">{{ selectedWorkbook.name }}</span>
-          </p>
-          <p class="ui-muted" *ngIf="selectedArchive">
-            ZIP: <span [attr.title]="selectedArchive.name">{{ selectedArchive.name }}</span>
-          </p>
-          <button
-            type="button"
-            class="ui-button ui-button--secondary"
-            (click)="clearSelectedFiles()"
-            [disabled]="previewLoading || confirmLoading || !!confirmResult"
-          >
-            Quitar archivos
-          </button>
-        </div>
-      </section>
-
-      <p class="ui-alert ui-alert--error" *ngIf="errorMessage">{{ errorMessage }}</p>
-      <p class="ui-alert ui-alert--info" *ngIf="downloadingTemplate">Preparando plantilla...</p>
-
-      <p
-        class="ui-alert"
-        *ngIf="preview && !confirmResult && previewBannerMessage"
-        [class.ui-alert--success]="previewBannerKind === 'success'"
-        [class.ui-alert--warning]="previewBannerKind === 'warning'"
-        [class.ui-alert--error]="previewBannerKind === 'error'"
-      >
-        {{ previewBannerMessage }}
-      </p>
-
-      <section class="summary-grid" *ngIf="preview">
-        <article class="summary-card">
-          <span>Total filas</span>
-          <strong>{{ preview.totalRows }}</strong>
-        </article>
-        <article class="summary-card summary-card--success">
-          <span>Se crearán</span>
-          <strong>{{ preview.createRows }}</strong>
-        </article>
-        <article class="summary-card summary-card--warning">
-          <span>Se actualizarán</span>
-          <strong>{{ preview.updateRows }}</strong>
-        </article>
-        <article class="summary-card">
-          <span>Sin cambios</span>
-          <strong>{{ preview.unchangedRows }}</strong>
-        </article>
-        <article class="summary-card summary-card--notice">
-          <span>Advertencias</span>
-          <strong>{{ preview.warningRows }}</strong>
-        </article>
-        <article class="summary-card summary-card--danger">
-          <span>Rechazadas</span>
-          <strong>{{ preview.rejectedRows }}</strong>
-        </article>
-      </section>
-
-      <section class="ui-card result-card" *ngIf="confirmResult">
-        <div class="result-card__head">
-          <div>
-            <p class="overview-kicker">Resultado de importación</p>
-            <h2>{{ importResultTitle }}</h2>
+        @if (selectedWorkbook || selectedArchive) {
+          <div class="selected-files">
+            @if (selectedWorkbook) {
+              <p class="ui-muted">
+                Excel: <span [attr.title]="selectedWorkbook.name">{{ selectedWorkbook.name }}</span>
+              </p>
+            }
+            @if (selectedArchive) {
+              <p class="ui-muted">
+                ZIP: <span [attr.title]="selectedArchive.name">{{ selectedArchive.name }}</span>
+              </p>
+            }
+            <button
+              type="button"
+              class="ui-button ui-button--secondary"
+              (click)="clearSelectedFiles()"
+              [disabled]="previewLoading || confirmLoading || !!confirmResult"
+            >
+              Quitar archivos
+            </button>
           </div>
-          <button type="button" class="ui-button ui-button--secondary" (click)="startNewImport()">
-            Nueva importación
-          </button>
-        </div>
+        }
+      </section>
+
+      @if (errorMessage) {
+        <p class="ui-alert ui-alert--error">{{ errorMessage }}</p>
+      }
+      @if (downloadingTemplate) {
+        <p class="ui-alert ui-alert--info">Preparando plantilla...</p>
+      }
+
+      @if (preview && !confirmResult && previewBannerMessage) {
         <p
           class="ui-alert"
-          [class.ui-alert--success]="importResultKind === 'success'"
-          [class.ui-alert--warning]="importResultKind === 'warning'"
-          [class.ui-alert--error]="importResultKind === 'error'"
+          [class.ui-alert--success]="previewBannerKind === 'success'"
+          [class.ui-alert--warning]="previewBannerKind === 'warning'"
+          [class.ui-alert--error]="previewBannerKind === 'error'"
         >
-          {{ importResultMessage }}
+          {{ previewBannerMessage }}
         </p>
-        <div class="result-grid">
-          <p><strong>Total:</strong> {{ confirmResult.totalRows }}</p>
-          <p><strong>Creados:</strong> {{ confirmResult.createdRows }}</p>
-          <p><strong>Actualizados:</strong> {{ confirmResult.updatedRows }}</p>
-          <p><strong>Sin cambios:</strong> {{ confirmResult.unchangedRows }}</p>
-          <p><strong>Advertencias:</strong> {{ confirmResult.warningRows }}</p>
-          <p><strong>Rechazados:</strong> {{ confirmResult.rejectedRows }}</p>
-        </div>
-      </section>
+      }
 
-      <section class="preview-toolbar" *ngIf="preview">
-        <div class="preview-title">
-          <p class="overview-kicker">{{ previewModeLabel }}</p>
-          <p class="ui-muted preview-counter">{{ previewCounterText }}</p>
-        </div>
-
-        <div class="preview-filters" role="group" aria-label="Filtro de preview">
-          <button type="button" class="ui-button ui-button--secondary filter-button" [class.filter-button--active]="previewFilter === 'all'" (click)="setPreviewFilter('all')">
-            Todas
-          </button>
-          <button type="button" class="ui-button ui-button--secondary filter-button" [class.filter-button--active]="previewFilter === 'valid'" (click)="setPreviewFilter('valid')">
-            Válidas
-          </button>
-          <button type="button" class="ui-button ui-button--secondary filter-button" [class.filter-button--active]="previewFilter === 'error'" (click)="setPreviewFilter('error')">
-            Con error
-          </button>
-          <button type="button" class="ui-button ui-button--secondary filter-button" [class.filter-button--active]="previewFilter === 'warning'" (click)="setPreviewFilter('warning')">
-            Con advertencias
-          </button>
-        </div>
-
-        <div class="preview-pagination" *ngIf="filteredPreviewRows.length > previewPageSize">
-          <button type="button" class="ui-button ui-button--secondary" (click)="goToPreviousPreviewPage()" [disabled]="previewPage === 1 || previewLoading || confirmLoading">
-            Anterior
-          </button>
-          <button type="button" class="ui-button ui-button--secondary" (click)="goToNextPreviewPage()" [disabled]="previewPage === totalPreviewPages || previewLoading || confirmLoading">
-            Siguiente
-          </button>
-        </div>
-      </section>
-
-      <section class="preview-layout" *ngIf="preview">
-        <div class="ui-table-wrapper preview-table-card">
-          <table class="ui-table import-table" *ngIf="visiblePreviewRows.length > 0; else emptyPreviewState">
-            <thead>
-              <tr>
-                <th>Fila</th>
-                <th>SKU</th>
-                <th>Producto</th>
-                <th>Estado</th>
-                <th>Acción</th>
-                <th>imageFile</th>
-                <th>Archivo</th>
-                <th>Resultado</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr
-                *ngFor="let row of visiblePreviewRows; trackBy: trackPreviewRow"
-                class="preview-row"
-                [class.preview-row--selected]="selectedPreviewRowNumber === row.rowNumber"
-                (click)="selectPreviewRow(row)"
-              >
-                <td>{{ row.rowNumber }}</td>
-                <td class="cell-code cell-truncate">{{ row.sku || "-" }}</td>
-                <td class="cell-product cell-truncate">{{ row.productName || "-" }}</td>
-                <td><span class="ui-badge" [ngClass]="publicationBadgeClass(row.publicationStatus)">{{ publicationLabel(row.publicationStatus) }}</span></td>
-                <td><span class="ui-badge" [ngClass]="actionBadgeClass(row.action)">{{ actionLabel(row.action) }}</span></td>
-                <td class="cell-code cell-truncate">{{ row.imageFile || "-" }}</td>
-                <td class="cell-code">{{ fileSummary(row) }}</td>
-                <td class="cell-result-compact">
-                  <span class="ui-badge" [ngClass]="resultBadgeClass(row)">{{ resultLabel(row) }}</span>
-                  <span class="result-note" *ngIf="rowSummaryIssue(row) as issue">{{ issue }}</span>
-                  <button type="button" class="detail-link" (click)="$event.stopPropagation(); selectPreviewRow(row)">
-                    Ver detalle
-                  </button>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-
-        <aside class="detail-panel" *ngIf="selectedPreviewRow as selectedRow; else noSelectedRow">
-          <header class="detail-panel__head">
-            <div>
-              <p class="overview-kicker">Detalle de fila</p>
-              <h2>Fila {{ selectedRow.rowNumber }}</h2>
-              <p class="ui-muted">SKU: {{ selectedRow.sku || "-" }}</p>
-            </div>
-            <span class="ui-badge" [ngClass]="actionBadgeClass(selectedRow.action)">{{ actionLabel(selectedRow.action) }}</span>
-          </header>
-
-          <section class="detail-section detail-section--error" *ngIf="selectedRow.errors.length > 0">
-            <h3>Errores bloqueantes</h3>
-            <ul>
-              <li *ngFor="let error of selectedRow.errors">{{ translateIssue(error) }}</li>
-            </ul>
-          </section>
-
-          <section class="detail-section detail-section--warning" *ngIf="selectedRow.warnings.length > 0">
-            <h3>Advertencias</h3>
-            <ul>
-              <li *ngFor="let warning of selectedRow.warnings">{{ translateWarning(warning) }}</li>
-            </ul>
-          </section>
-
-          <section class="detail-section">
-            <h3>Imagen ZIP</h3>
-            <dl class="detail-grid">
-              <dt>Imagen actual</dt>
-              <dd class="detail-url">{{ selectedRow.currentAssetUrl || "-" }}</dd>
-              <dt>imageFile</dt>
-              <dd class="detail-url">{{ selectedRow.imageFile || "-" }}</dd>
-              <dt>Tipo MIME</dt>
-              <dd>{{ selectedRow.mimeType || "-" }}</dd>
-              <dt>Dimensiones</dt>
-              <dd>{{ dimensionsLabel(selectedRow) }}</dd>
-              <dt>Peso</dt>
-              <dd>{{ sizeLabel(selectedRow.sizeBytes) }}</dd>
-              <dt>Checksum SHA-256</dt>
-              <dd class="detail-url">{{ selectedRow.checksumSha256 || "-" }}</dd>
-            </dl>
-          </section>
-
-          <section class="detail-section">
-            <h3>Metadata ecommerce</h3>
-            <dl class="detail-grid">
-              <dt>Texto alternativo</dt>
-              <dd>{{ selectedRow.altText || "-" }}</dd>
-              <dt>Fuente</dt>
-              <dd>{{ sourceLabel(selectedRow.source) }}</dd>
-              <dt>Derechos confirmados</dt>
-              <dd>{{ booleanLabel(selectedRow.rightsConfirmed) }}</dd>
-              <dt>Orden de visualización</dt>
-              <dd>{{ selectedRow.displayOrder ?? 0 }}</dd>
-              <dt>Producto</dt>
-              <dd>{{ selectedRow.productName || "-" }}</dd>
-              <dt>Estado</dt>
-              <dd>{{ publicationLabel(selectedRow.publicationStatus) }}</dd>
-            </dl>
-          </section>
-
-          <section class="detail-section" *ngIf="confirmRowFor(selectedRow) as confirmRow">
-            <h3>Resultado de confirmación</h3>
-            <dl class="detail-grid">
-              <dt>Aplicada</dt>
-              <dd>{{ booleanLabel(confirmRow.applied) }}</dd>
-              <dt>URL generada</dt>
-              <dd class="detail-url">{{ confirmRow.assetUrl || "-" }}</dd>
-              <dt>Storage key</dt>
-              <dd class="detail-url">{{ confirmRow.storageKey || "-" }}</dd>
-            </dl>
-            <ul *ngIf="confirmRow.errors.length > 0">
-              <li *ngFor="let error of confirmRow.errors">{{ translateIssue(error) }}</li>
-            </ul>
-            <ul *ngIf="confirmRow.warnings.length > 0">
-              <li *ngFor="let warning of confirmRow.warnings">{{ translateWarning(warning) }}</li>
-            </ul>
-          </section>
-
-          <details class="detail-section technical-trace">
-            <summary>Trazabilidad técnica</summary>
-            <dl class="detail-grid detail-grid--technical">
-              <dt>productId</dt>
-              <dd>{{ selectedRow.productId || "-" }}</dd>
-              <dt>profileId</dt>
-              <dd>{{ selectedRow.profileId || "-" }}</dd>
-            </dl>
-          </details>
-        </aside>
-
-        <ng-template #noSelectedRow>
-          <aside class="detail-panel detail-panel--empty">
-            <p class="ui-muted">Selecciona una fila para ver el detalle.</p>
-          </aside>
-        </ng-template>
-      </section>
-
-      <ng-template #emptyPreviewState>
-        <section class="ui-card empty-preview">
-          <p class="ui-muted">{{ previewEmptyMessage }}</p>
+      @if (preview) {
+        <section class="summary-grid">
+          <article class="summary-card">
+            <span>Total filas</span>
+            <strong>{{ preview.totalRows }}</strong>
+          </article>
+          <article class="summary-card summary-card--success">
+            <span>Se crearán</span>
+            <strong>{{ preview.createRows }}</strong>
+          </article>
+          <article class="summary-card summary-card--warning">
+            <span>Se actualizarán</span>
+            <strong>{{ preview.updateRows }}</strong>
+          </article>
+          <article class="summary-card">
+            <span>Sin cambios</span>
+            <strong>{{ preview.unchangedRows }}</strong>
+          </article>
+          <article class="summary-card summary-card--notice">
+            <span>Advertencias</span>
+            <strong>{{ preview.warningRows }}</strong>
+          </article>
+          <article class="summary-card summary-card--danger">
+            <span>Rechazadas</span>
+            <strong>{{ preview.rejectedRows }}</strong>
+          </article>
         </section>
-      </ng-template>
+      }
+
+      @if (confirmResult) {
+        <section class="ui-card result-card">
+          <div class="result-card__head">
+            <div>
+              <p class="overview-kicker">Resultado de importación</p>
+              <h2>{{ importResultTitle }}</h2>
+            </div>
+            <button type="button" class="ui-button ui-button--secondary" (click)="startNewImport()">
+              Nueva importación
+            </button>
+          </div>
+          <p
+            class="ui-alert"
+            [class.ui-alert--success]="importResultKind === 'success'"
+            [class.ui-alert--warning]="importResultKind === 'warning'"
+            [class.ui-alert--error]="importResultKind === 'error'"
+          >
+            {{ importResultMessage }}
+          </p>
+          <div class="result-grid">
+            <p><strong>Total:</strong> {{ confirmResult.totalRows }}</p>
+            <p><strong>Creados:</strong> {{ confirmResult.createdRows }}</p>
+            <p><strong>Actualizados:</strong> {{ confirmResult.updatedRows }}</p>
+            <p><strong>Sin cambios:</strong> {{ confirmResult.unchangedRows }}</p>
+            <p><strong>Advertencias:</strong> {{ confirmResult.warningRows }}</p>
+            <p><strong>Rechazados:</strong> {{ confirmResult.rejectedRows }}</p>
+          </div>
+        </section>
+      }
+
+      @if (preview) {
+        <section class="preview-toolbar">
+          <div class="preview-title">
+            <p class="overview-kicker">{{ previewModeLabel }}</p>
+            <p class="ui-muted preview-counter">{{ previewCounterText }}</p>
+          </div>
+
+          <div class="preview-filters" role="group" aria-label="Filtro de preview">
+            <button type="button" class="ui-button ui-button--secondary filter-button" [class.filter-button--active]="previewFilter === 'all'" (click)="setPreviewFilter('all')">
+              Todas
+            </button>
+            <button type="button" class="ui-button ui-button--secondary filter-button" [class.filter-button--active]="previewFilter === 'valid'" (click)="setPreviewFilter('valid')">
+              Válidas
+            </button>
+            <button type="button" class="ui-button ui-button--secondary filter-button" [class.filter-button--active]="previewFilter === 'error'" (click)="setPreviewFilter('error')">
+              Con error
+            </button>
+            <button type="button" class="ui-button ui-button--secondary filter-button" [class.filter-button--active]="previewFilter === 'warning'" (click)="setPreviewFilter('warning')">
+              Con advertencias
+            </button>
+          </div>
+
+          @if (filteredPreviewRows.length > previewPageSize) {
+            <div class="preview-pagination">
+              <button type="button" class="ui-button ui-button--secondary" (click)="goToPreviousPreviewPage()" [disabled]="previewPage === 1 || previewLoading || confirmLoading">
+                Anterior
+              </button>
+              <button type="button" class="ui-button ui-button--secondary" (click)="goToNextPreviewPage()" [disabled]="previewPage === totalPreviewPages || previewLoading || confirmLoading">
+                Siguiente
+              </button>
+            </div>
+          }
+        </section>
+      }
+
+      @if (preview) {
+        <section class="preview-layout">
+          <div class="ui-table-wrapper preview-table-card">
+            @if (visiblePreviewRows.length > 0) {
+              <table class="ui-table import-table">
+                <thead>
+                  <tr>
+                    <th>Fila</th>
+                    <th>SKU</th>
+                    <th>Producto</th>
+                    <th>Estado</th>
+                    <th>Acción</th>
+                    <th>imageFile</th>
+                    <th>Archivo</th>
+                    <th>Resultado</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (row of visiblePreviewRows; track trackPreviewRow($index, row)) {
+                    <tr
+                      class="preview-row"
+                      [class.preview-row--selected]="selectedPreviewRowNumber === row.rowNumber"
+                      (click)="selectPreviewRow(row)"
+                    >
+                      <td>{{ row.rowNumber }}</td>
+                      <td class="cell-code cell-truncate">{{ row.sku || "-" }}</td>
+                      <td class="cell-product cell-truncate">{{ row.productName || "-" }}</td>
+                      <td><span class="ui-badge" [ngClass]="publicationBadgeClass(row.publicationStatus)">{{ publicationLabel(row.publicationStatus) }}</span></td>
+                      <td><span class="ui-badge" [ngClass]="actionBadgeClass(row.action)">{{ actionLabel(row.action) }}</span></td>
+                      <td class="cell-code cell-truncate">{{ row.imageFile || "-" }}</td>
+                      <td class="cell-code">{{ fileSummary(row) }}</td>
+                      <td class="cell-result-compact">
+                        <span class="ui-badge" [ngClass]="resultBadgeClass(row)">{{ resultLabel(row) }}</span>
+                        @if (rowSummaryIssue(row); as issue) {
+                          <span class="result-note">{{ issue }}</span>
+                        }
+                        <button type="button" class="detail-link" (click)="$event.stopPropagation(); selectPreviewRow(row)">
+                          Ver detalle
+                        </button>
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            } @else {
+              <section class="ui-card empty-preview">
+                <p class="ui-muted">{{ previewEmptyMessage }}</p>
+              </section>
+            }
+          </div>
+
+          @if (selectedPreviewRow; as selectedRow) {
+            <aside class="detail-panel">
+              <header class="detail-panel__head">
+                <div>
+                  <p class="overview-kicker">Detalle de fila</p>
+                  <h2>Fila {{ selectedRow.rowNumber }}</h2>
+                  <p class="ui-muted">SKU: {{ selectedRow.sku || "-" }}</p>
+                </div>
+                <span class="ui-badge" [ngClass]="actionBadgeClass(selectedRow.action)">{{ actionLabel(selectedRow.action) }}</span>
+              </header>
+
+              @if (selectedRow.errors.length > 0) {
+                <section class="detail-section detail-section--error">
+                  <h3>Errores bloqueantes</h3>
+                  <ul>
+                    @for (error of selectedRow.errors; track $index) {
+                      <li>{{ translateIssue(error) }}</li>
+                    }
+                  </ul>
+                </section>
+              }
+
+              @if (selectedRow.warnings.length > 0) {
+                <section class="detail-section detail-section--warning">
+                  <h3>Advertencias</h3>
+                  <ul>
+                    @for (warning of selectedRow.warnings; track $index) {
+                      <li>{{ translateWarning(warning) }}</li>
+                    }
+                  </ul>
+                </section>
+              }
+
+              <section class="detail-section">
+                <h3>Imagen ZIP</h3>
+                <dl class="detail-grid">
+                  <dt>Imagen actual</dt>
+                  <dd class="detail-url">{{ selectedRow.currentAssetUrl || "-" }}</dd>
+                  <dt>imageFile</dt>
+                  <dd class="detail-url">{{ selectedRow.imageFile || "-" }}</dd>
+                  <dt>Tipo MIME</dt>
+                  <dd>{{ selectedRow.mimeType || "-" }}</dd>
+                  <dt>Dimensiones</dt>
+                  <dd>{{ dimensionsLabel(selectedRow) }}</dd>
+                  <dt>Peso</dt>
+                  <dd>{{ sizeLabel(selectedRow.sizeBytes) }}</dd>
+                  <dt>Checksum SHA-256</dt>
+                  <dd class="detail-url">{{ selectedRow.checksumSha256 || "-" }}</dd>
+                </dl>
+              </section>
+
+              <section class="detail-section">
+                <h3>Metadata ecommerce</h3>
+                <dl class="detail-grid">
+                  <dt>Texto alternativo</dt>
+                  <dd>{{ selectedRow.altText || "-" }}</dd>
+                  <dt>Fuente</dt>
+                  <dd>{{ sourceLabel(selectedRow.source) }}</dd>
+                  <dt>Derechos confirmados</dt>
+                  <dd>{{ booleanLabel(selectedRow.rightsConfirmed) }}</dd>
+                  <dt>Orden de visualización</dt>
+                  <dd>{{ selectedRow.displayOrder ?? 0 }}</dd>
+                  <dt>Producto</dt>
+                  <dd>{{ selectedRow.productName || "-" }}</dd>
+                  <dt>Estado</dt>
+                  <dd>{{ publicationLabel(selectedRow.publicationStatus) }}</dd>
+                </dl>
+              </section>
+
+              @if (confirmRowFor(selectedRow); as confirmRow) {
+                <section class="detail-section">
+                  <h3>Resultado de confirmación</h3>
+                  <dl class="detail-grid">
+                    <dt>Aplicada</dt>
+                    <dd>{{ booleanLabel(confirmRow.applied) }}</dd>
+                    <dt>URL generada</dt>
+                    <dd class="detail-url">{{ confirmRow.assetUrl || "-" }}</dd>
+                    <dt>Storage key</dt>
+                    <dd class="detail-url">{{ confirmRow.storageKey || "-" }}</dd>
+                  </dl>
+                  @if (confirmRow.errors.length > 0) {
+                    <ul>
+                      @for (error of confirmRow.errors; track $index) {
+                        <li>{{ translateIssue(error) }}</li>
+                      }
+                    </ul>
+                  }
+                  @if (confirmRow.warnings.length > 0) {
+                    <ul>
+                      @for (warning of confirmRow.warnings; track $index) {
+                        <li>{{ translateWarning(warning) }}</li>
+                      }
+                    </ul>
+                  }
+                </section>
+              }
+
+              <details class="detail-section technical-trace">
+                <summary>Trazabilidad técnica</summary>
+                <dl class="detail-grid detail-grid--technical">
+                  <dt>productId</dt>
+                  <dd>{{ selectedRow.productId || "-" }}</dd>
+                  <dt>profileId</dt>
+                  <dd>{{ selectedRow.profileId || "-" }}</dd>
+                </dl>
+              </details>
+            </aside>
+          } @else {
+            <aside class="detail-panel detail-panel--empty">
+              <p class="ui-muted">Selecciona una fila para ver el detalle.</p>
+            </aside>
+          }
+
+        </section>
+      }
+
     </section>
-  `,
+`,
     styles: [
         `
       .import-page {
