@@ -1,14 +1,15 @@
 import { CommonModule } from "@angular/common";
-import { Component, OnDestroy, OnInit, ViewChild } from "@angular/core";
+import { Component, DoCheck, ElementRef, HostListener, OnDestroy, OnInit, ViewChild } from "@angular/core";
 import {
   FormBuilder,
   ReactiveFormsModule,
   ValidationErrors,
   ValidatorFn,
 } from "@angular/forms";
-import { Subject } from "rxjs";
-import { takeUntil } from "rxjs/operators";
+import { Subscription } from "rxjs";
 
+import { AuthService } from "../../core/auth/auth.service";
+import { CatalogReadOwner } from "../catalog/data/catalog-read-owner";
 import { ProductLookupResponse } from "../catalog/data/catalog.models";
 import { ProductAutocompleteComponent } from "../../shared/components/product-autocomplete/product-autocomplete.component";
 import { toHttpErrorMessage } from "./data/http-error-message";
@@ -37,16 +38,24 @@ type MovementKind =
       <header class="ui-page-head">
         <div>
           <p class="ui-page-kicker">Inventario InkToy</p>
-          <h1 class="ui-page-title">Kardex</h1>
+          <h1 #viewHeading tabindex="-1" class="ui-page-title">Kardex</h1>
           <p class="ui-page-description">
             Consulta movimientos por producto, almacen y fechas con trazabilidad clara.
           </p>
         </div>
       </header>
 
-      <p class="ui-alert ui-alert--error" *ngIf="errorMessage">{{ errorMessage }}</p>
+      <div class="inventory-live" role="status" aria-atomic="true" data-status="inventory" [class.inventory-live-empty]="!statusMessage">
+        <p class="ui-alert ui-alert--info" *ngIf="statusMessage">{{ statusMessage }}</p>
+      </div>
+      <div role="alert" aria-atomic="true" [class.inventory-live-empty]="!errorMessage">
+        <p class="ui-alert ui-alert--error" *ngIf="errorMessage">{{ errorMessage }}</p>
+      </div>
+      <div role="status" aria-atomic="true" [class.inventory-live-empty]="!warehouseMessage">
+        <p class="ui-alert ui-alert--info" *ngIf="warehouseMessage">{{ warehouseMessage }}</p>
+      </div>
 
-      <section class="ui-module-section">
+      <section class="ui-module-section" *ngIf="canView">
         <header class="ui-module-section__head">
           <h2 class="ui-module-section__title">Filtros de consulta</h2>
         </header>
@@ -63,7 +72,10 @@ type MovementKind =
               [allowClear]="false"
               [showSelectedCard]="false"
               [selectedProduct]="selectedProduct"
+              [lookupContext]="lookupContext"
+              (lookupSessionInvalidated)="retireSession()"
               (productSelected)="onProductSelected($event)"
+              (input)="onProductInput($event)"
               (cleared)="clearProductSelection()"
             ></app-product-autocomplete>
           </div>
@@ -118,13 +130,11 @@ type MovementKind =
         </form>
       </section>
 
-      <section class="ui-module-section">
+      <section class="ui-module-section" *ngIf="hasResult">
         <header class="ui-module-section__head">
           <h2 class="ui-module-section__title">Detalle de movimientos</h2>
           <span class="ui-chip ui-chip--neutral">{{ totalElements }} registros</span>
         </header>
-
-        <p class="ui-alert ui-alert--info" *ngIf="loading">Consultando movimientos...</p>
 
         <div class="ui-table-wrapper kardex-table-wrapper" *ngIf="!loading">
           <table class="ui-table kardex-table">
@@ -269,6 +279,8 @@ type MovementKind =
   `,
     styles: [
         `
+      .inventory-live-empty { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+
       .kardex-filters {
         display: grid;
         gap: var(--space-3);
@@ -472,7 +484,7 @@ type MovementKind =
     `,
     ]
 })
-export class KardexPageComponent implements OnInit, OnDestroy {
+export class KardexPageComponent implements OnInit, DoCheck, OnDestroy {
   readonly filtersForm = this.formBuilder.group(
     {
       productId: [null as number | null],
@@ -486,7 +498,11 @@ export class KardexPageComponent implements OnInit, OnDestroy {
   @ViewChild(ProductAutocompleteComponent)
   private productAutocomplete?: ProductAutocompleteComponent;
 
-  readonly destroy$ = new Subject<void>();
+  @ViewChild("viewHeading", { static: true }) private heading?: ElementRef<HTMLHeadingElement>;
+  private readonly owner = new CatalogReadOwner(this.authService, () => this.retireView());
+  private queryRead = new Subscription();
+  private destroyed = false;
+  readonly lookupContext = () => this.canView ? this.owner.contextForCurrent() : null;
 
   selectedProduct: ProductLookupResponse | null = null;
   warehouses: WarehouseResponse[] = [];
@@ -496,27 +512,77 @@ export class KardexPageComponent implements OnInit, OnDestroy {
   totalPages = 1;
   totalElements = 0;
   pageJumpValue = "";
-  loading = true;
+  loading = false;
+  canView = false;
+  hasResult = false;
+  statusMessage = "";
+  warehouseMessage = "";
   errorMessage = "";
   dateRangeErrorMessage = "";
 
   constructor(
     private readonly formBuilder: FormBuilder,
+    private readonly authService: AuthService,
     private readonly warehouseService: WarehouseService,
     private readonly inventoryService: InventoryService,
   ) {}
 
   ngOnInit(): void {
-    this.loadWarehouses();
-    this.loadMovements();
+    this.statusMessage = "Validando permisos…";
+    if (!this.owner.open()) return;
+    this.owner.read(context => this.authService.me(context), user => {
+      if (!user.roles.some(role => role === "ADMIN" || role === "SUPERVISOR")) {
+        this.owner.retire();
+        this.statusMessage = "No tienes permisos para consultar Kardex.";
+        return;
+      }
+      this.canView = true;
+      this.owner.subscriptions.add(this.filtersForm.valueChanges.subscribe(() => {
+        if (!this.owner.current()) return;
+        this.invalidateResults();
+        this.dateRangeErrorMessage = "";
+        this.statusMessage = "Pulsa Buscar para aplicar los filtros.";
+      }));
+      this.loadWarehouses();
+      this.loadMovements();
+    }, () => {
+      this.statusMessage = "";
+      this.errorMessage = "No se pudieron validar los permisos de Kardex.";
+    });
   }
 
+  ngDoCheck(): void { this.owner.current(); }
+
+  @HostListener("window:storage", ["$event"])
+  @HostListener("window:focus")
+  checkSession(event?: StorageEvent): void { this.owner.storage(event); }
+
   ngOnDestroy(): void {
-    this.destroy$.next();
-    this.destroy$.complete();
+    this.destroyed = true;
+    this.owner.retire();
+  }
+
+  retireSession(): void { this.owner.retire(); }
+
+  private retireView(): void {
+    const heading = this.heading?.nativeElement;
+    const moveFocus = !this.destroyed && heading?.closest("section")?.contains(heading.ownerDocument.activeElement);
+    this.canView = false;
+    this.invalidateResults();
+    this.warehouseMessage = "";
+    this.warehouses = [];
+    this.selectedProduct = null;
+    this.filtersForm.reset({ productId: null, warehouseId: null, from: "", to: "" }, { emitEvent: false });
+    this.dateRangeErrorMessage = "";
+    this.page = 0;
+    this.pageJumpValue = "";
+    if (moveFocus) heading?.focus();
+    if (!this.destroyed) this.productAutocomplete?.clear();
+    this.statusMessage = "La sesión cambió. Vuelve a abrir Kardex.";
   }
 
   search(): void {
+    if (!this.canView || !this.owner.current()) return;
     this.errorMessage = "";
     this.dateRangeErrorMessage = "";
 
@@ -533,12 +599,13 @@ export class KardexPageComponent implements OnInit, OnDestroy {
   }
 
   clearFilters(): void {
+    if (!this.canView || !this.owner.current()) return;
     this.filtersForm.reset({
       productId: null,
       warehouseId: null,
       from: "",
       to: "",
-    });
+    }, { emitEvent: false });
     this.selectedProduct = null;
     this.dateRangeErrorMessage = "";
     this.errorMessage = "";
@@ -629,11 +696,22 @@ export class KardexPageComponent implements OnInit, OnDestroy {
   }
 
   onProductSelected(product: ProductLookupResponse): void {
+    if (!this.canView || !this.owner.current()) return;
     this.selectedProduct = product;
     this.filtersForm.patchValue({ productId: product.id });
   }
 
+  onProductInput(event: Event): void {
+    const input = event.target;
+    const product = this.selectedProduct;
+    if (product && input instanceof HTMLInputElement && input.value.replace(/\s+/g, " ").trim() !==
+        `${product.name} (SKU: ${product.sku})`.replace(/\s+/g, " ").trim()) {
+      this.clearProductSelection();
+    }
+  }
+
   clearProductSelection(): void {
+    if (!this.canView || !this.owner.current() || this.selectedProduct === null) return;
     this.selectedProduct = null;
     this.filtersForm.patchValue({ productId: null });
   }
@@ -735,50 +813,52 @@ export class KardexPageComponent implements OnInit, OnDestroy {
     return `Almacén #${warehouseId}`;
   }
 
-  private loadMovements(): void {
-    const value = this.filtersForm.getRawValue();
-
-    this.loading = true;
+  private invalidateResults(): void {
+    this.queryRead.unsubscribe();
+    this.movements = [];
+    this.totalPages = 1;
+    this.totalElements = 0;
+    this.loading = false;
+    this.hasResult = false;
     this.errorMessage = "";
+  }
 
-    this.inventoryService
-      .kardex({
-        productId: value.productId ?? undefined,
-        warehouseId: value.warehouseId ?? undefined,
-        from: value.from ? value.from : undefined,
-        to: value.to ? value.to : undefined,
-        page: this.page,
-        size: this.pageSize,
-      })
-      .pipe(takeUntil(this.destroy$))
-      .subscribe({
-        next: (response) => {
-          this.loading = false;
-          this.movements = response.content;
-          this.page = response.number;
-          this.totalElements = response.totalElements;
-          this.totalPages = Math.max(response.totalPages, 1);
-          this.pageJumpValue = String(this.page + 1);
-        },
-        error: (error: unknown) => {
-          this.loading = false;
-          this.errorMessage = toHttpErrorMessage(error, "No se pudo consultar el kardex.");
-        },
-      });
+  private loadMovements(): void {
+    if (!this.canView || !this.owner.current() || this.filtersForm.invalid) return;
+    this.invalidateResults();
+    const read = this.queryRead = new Subscription();
+    this.owner.subscriptions.add(read);
+    this.loading = true;
+    this.statusMessage = "Consultando movimientos…";
+    const value = this.filtersForm.getRawValue();
+    const filters = {
+      productId: value.productId ?? undefined, warehouseId: value.warehouseId ?? undefined,
+      from: value.from || undefined, to: value.to || undefined, page: this.page, size: this.pageSize,
+    };
+    this.owner.read(context => this.inventoryService.kardex(filters, context), response => {
+      this.loading = false;
+      this.hasResult = true;
+      this.statusMessage = "";
+      this.movements = response.content;
+      this.page = response.number;
+      this.totalElements = response.totalElements;
+      this.totalPages = Math.max(response.totalPages, 1);
+      this.pageJumpValue = String(this.page + 1);
+    }, error => {
+      this.loading = false;
+      this.statusMessage = "";
+      this.errorMessage = toHttpErrorMessage(error, "No se pudo consultar el kardex.");
+    }, read);
   }
 
   private loadWarehouses(): void {
-    this.warehouseService
-      .list(true)
-      .pipe(takeUntil(this.destroy$))
-      .subscribe({
-        next: (warehouses) => {
-          this.warehouses = warehouses;
-        },
-        error: (error: unknown) => {
-          this.errorMessage = toHttpErrorMessage(error, "No se pudieron cargar almacenes.");
-        },
-      });
+    this.warehouseMessage = "Cargando almacenes…";
+    this.owner.read(context => this.warehouseService.list(true, context), warehouses => {
+      this.warehouses = warehouses;
+      this.warehouseMessage = "";
+    }, error => {
+      this.warehouseMessage = toHttpErrorMessage(error, "No se pudieron cargar almacenes.");
+    });
   }
 
   private dateRangeValidator(): ValidatorFn {

@@ -1,4 +1,4 @@
-import { HttpClient, HttpParams } from "@angular/common/http";
+import { HttpClient, HttpContext, HttpParams } from "@angular/common/http";
 import { Injectable } from "@angular/core";
 import { Observable } from "rxjs";
 
@@ -16,13 +16,13 @@ export class WarehouseService {
 
   constructor(private readonly http: HttpClient) {}
 
-  list(active?: boolean): Observable<WarehouseResponse[]> {
+  list(active?: boolean, context?: HttpContext): Observable<WarehouseResponse[]> {
     let params = new HttpParams();
     if (active !== undefined) {
       params = params.set("active", String(active));
     }
 
-    return this.http.get<WarehouseResponse[]>(this.endpoint, { params });
+    return this.http.get<WarehouseResponse[]>(this.endpoint, { params, context });
   }
 
   getById(id: number): Observable<WarehouseResponse> {

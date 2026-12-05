@@ -1,3 +1,4 @@
+import { HttpContext } from "@angular/common/http";
 import { CommonModule } from "@angular/common";
 import {
   Component,
@@ -16,6 +17,7 @@ import {
   catchError,
   debounceTime,
   distinctUntilChanged,
+  filter,
   finalize,
   map,
   startWith,
@@ -25,6 +27,7 @@ import {
 } from "rxjs/operators";
 
 import { ProductLookupResponse } from "../../../features/catalog/data/catalog.models";
+import { BoundAuthSessionError } from "../../../core/auth/bound-auth-context";
 import { ProductService } from "../../../features/catalog/data/product.service";
 
 let productAutocompleteUid = 0;
@@ -311,6 +314,9 @@ export class ProductAutocompleteComponent implements OnChanges, OnInit, OnDestro
   @Input() selectedProduct: ProductLookupResponse | null = null;
   @Input() syncSelectedToInput = false;
   @Input() filterMode = false;
+  @Input() lookupContext?: () => HttpContext | null;
+
+  @Output() lookupSessionInvalidated = new EventEmitter<void>();
 
   @Output() productSelected = new EventEmitter<ProductLookupResponse>();
   @Output() cleared = new EventEmitter<void>();
@@ -464,7 +470,8 @@ export class ProductAutocompleteComponent implements OnChanges, OnInit, OnDestro
           tap(() => { this.panelDismissed = false; }),
           debounceTime(250),
           map((value) => this.normalizeQuery(value)),
-          distinctUntilChanged(),
+          distinctUntilChanged((previous, next) =>
+            previous === next && (!this.lookupContext || this.lookupQuery === next)),
           tap((query) => this.queryChange.emit(query)),
           tap((query) => this.handleSelectionMismatch(query)),
           switchMap((query) => this.lookup(query)),
@@ -490,10 +497,32 @@ export class ProductAutocompleteComponent implements OnChanges, OnInit, OnDestro
       return EMPTY;
     }
 
+    const owner = this.lookupContext;
+    const context = owner?.();
+    if (owner && !context) return EMPTY;
+
     this.loading = true;
     this.panelOpen = !this.panelDismissed;
-    return this.productService.lookup(query, this.activeOnly, this.limit).pipe(
-      catchError(() => {
+    const request = context
+      ? this.productService.lookup(query, this.activeOnly, this.limit, context)
+      : this.productService.lookup(query, this.activeOnly, this.limit);
+    const currentRequest = owner ? request.pipe(
+      takeUntil(this.queryControl.valueChanges.pipe(
+        filter(value => this.normalizeQuery(value) !== query),
+        tap(() => {
+          this.lookupQuery = null;
+          this.dismissPanel();
+        }),
+      )),
+      filter(() => owner() === context),
+    ) : request;
+    return currentRequest.pipe(
+      catchError((error: unknown) => {
+        if (owner && error instanceof BoundAuthSessionError) {
+          this.lookupSessionInvalidated.emit();
+          return EMPTY;
+        }
+        if (owner && owner() !== context) return EMPTY;
         this.errorMessage = "No se pudieron cargar sugerencias de producto.";
         return of([] as ProductLookupResponse[]);
       }),

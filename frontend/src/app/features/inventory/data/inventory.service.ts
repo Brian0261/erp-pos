@@ -70,7 +70,7 @@ export class InventoryService {
     );
   }
 
-  kardex(filters: KardexFilters): Observable<PageResponse<InventoryMovementResponse>> {
+  kardex(filters: KardexFilters, context?: HttpContext): Observable<PageResponse<InventoryMovementResponse>> {
     let params = new HttpParams();
 
     if (filters.productId !== undefined) {
@@ -95,7 +95,7 @@ export class InventoryService {
     return this.http.get<PageResponse<InventoryMovementResponse>>(
       `${this.endpoint}/kardex`,
       {
-        params,
+        params, context,
       },
     );
   }
