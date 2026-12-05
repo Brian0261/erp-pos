@@ -9,6 +9,7 @@ import { immutableRequest } from "./utils/checkout-confirmation";
 
 import { AuthService } from "../../core/auth/auth.service";
 import { BOUND_AUTH_CREDENTIALS, BoundAuthSessionError, createBoundAuthContext } from "../../core/auth/bound-auth-context";
+import { CatalogReadOwner } from "../catalog/data/catalog-read-owner";
 import { WarehouseService } from "../inventory/data/warehouse.service";
 import { WarehouseResponse } from "../inventory/data/inventory.models";
 import { PosCartPanelComponent } from "./components/pos-cart-panel.component";
@@ -60,6 +61,20 @@ import {
 } from "./utils/pos-calculations";
 import { availableQuantity, decimalText, isQuantityPolicy, moneyCents, PosDecimalError, quantityHundredths,
   quantityStep, scaledNumber, stockMillis } from "./utils/pos-decimal";
+
+type CashPhase = "loading" | "open" | "closed" | "error";
+type ProductSearchKind = "lookup" | "text";
+
+interface ProductSearchScope {
+  readonly generation: number;
+  readonly kind: ProductSearchKind;
+  readonly userId: string;
+  readonly warehouseId: number;
+  readonly term: string;
+  readonly cashId: number | null;
+  readonly cashPhase: CashPhase;
+  readonly read: Subscription;
+}
 
 @Component({
     selector: "app-pos-page",
@@ -181,7 +196,7 @@ import { availableQuantity, decimalText, isQuantityPolicy, moneyCents, PosDecima
             [loading]="loadingSearch || loadingLookup"
             [searched]="hasSearched"
             [failed]="searchFailed"
-            (addProduct)="addToCart($event)"
+            (addProduct)="addSearchResult($event)"
           ></app-pos-search-results>
         </main>
 
@@ -336,7 +351,7 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
 
   warehouses: WarehouseResponse[] = [];
   currentCashSession: CashRegisterResponse | null = null;
-  cashPhase: "loading" | "open" | "closed" | "error" = "loading";
+  cashPhase: CashPhase = "loading";
   hasSearched = false;
   searchFailed = false;
   get cashStatusLabel(): string {
@@ -419,6 +434,7 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
   private recoveredResult: Readonly<{ operationId: string; saleId: number; owner: string; credential: string; detail: string }> | null = null;
   private deliveryCandidate: { operationId: string; token: string } | null = null;
   @ViewChild(PosSearchPanelComponent) private noteSearchPanel?: PosSearchPanelComponent;
+  @ViewChild(PosSearchPanelComponent, { read: ElementRef }) private searchPanelElement?: ElementRef<HTMLElement>;
   @ViewChild("recoveryResultNotice") private recoveryResultNotice?: ElementRef<HTMLElement>;
   focusNewSale(): void { this.noteSearchPanel?.focusSearch(); }
   showGoToBillingAction = false;
@@ -452,7 +468,12 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
   private cashSessionLoaded = false;
   private draftInitialized = false;
   private isHydratingDraft = false;
-  private searchRequestVersion = 0;
+  private searchGeneration = 0;
+  private activeSearch: ProductSearchScope | null = null;
+  private readonly searchOwner = new CatalogReadOwner(this.authService, () => {
+    this.invalidateSearch(true);
+    if (!this.destroyed) this.searchErrorMessage = "La sesión cambió. Vuelve a abrir el POS para buscar productos.";
+  });
 
   constructor(
     private readonly formBuilder: FormBuilder,
@@ -469,6 +490,7 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
   ) {}
 
   ngOnInit(): void {
+    this.searchOwner.open();
     this.bindDraftPersistence();
     this.loadCurrentUser();
     this.loadWarehouses();
@@ -478,13 +500,21 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
 
   ngOnDestroy(): void {
     this.destroyed = true;
+    this.searchOwner.retire();
     clearTimeout(this.cartFocusTimer);
     this.cancelCartVerification();
     this.cancelRecoverySelection();
     this.subscriptions.unsubscribe();
   }
 
+  @HostListener("window:storage", ["$event"])
+  @HostListener("window:focus")
+  checkSearchSession(event?: StorageEvent): void { this.searchOwner.storage(event); }
+
   ngDoCheck(): void {
+    if (this.searchOwner.current() && this.activeSearch && !this.matchesSearch(this.activeSearch)) {
+      this.invalidateSearch();
+    }
     if (this.recoveredResult && (this.recoveredResult.credential !== this.authService.getToken()
         || this.recoveredResult.owner !== this.currentUserId)) this.dismissRecoveryResult();
     if (this.pendingSaleRequest || this.receiptRecovery || this.pendingOwnerBlocked) return;
@@ -508,7 +538,7 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
 
     this.subscriptions.add(
       codeControl.valueChanges.subscribe((value) => {
-        if (this.isHydratingDraft) {
+        if (this.isHydratingDraft || !this.searchOwner.current()) {
           return;
         }
 
@@ -519,43 +549,41 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
 
         this.clearStockMessage();
 
-        if (code.trim().length < 2) {
-          this.clearSearchState({ clearInput: false });
-        }
+        if (!this.activeSearch || this.activeSearch.term !== code.trim()) this.invalidateSearch();
 
         this.persistDraftState();
       }),
     );
 
     this.subscriptions.add(
-      warehouseControl.valueChanges.subscribe(() => {
-        if (!this.isHydratingDraft) {
-          if (this.pendingSaleRequest || this.receiptRecovery || this.pendingOwnerBlocked) {
-            warehouseControl.setValue(this.pendingSaleRequest?.warehouseId ?? this.posStateService.load()?.warehouseId ?? null, { emitEvent: false });
-            this.preventPendingEdit();
-            return;
-          }
-          this.cart = this.cart.map(item => ({ ...item, requiresRevalidation: true }));
-          if (this.cart.length) { this.cartCheckPhase = "stale"; this.cartCheckMessage = "El almacén cambió. Comprueba la disponibilidad antes de cobrar."; }
-          this.clearStockMessage();
-          this.persistDraftState();
+      warehouseControl.valueChanges.subscribe(warehouseId => {
+        if (this.isHydratingDraft || !this.searchOwner.current()) return;
+        if (this.activeSearch?.warehouseId !== warehouseId) this.invalidateSearch();
+        if (this.pendingSaleRequest || this.receiptRecovery || this.pendingOwnerBlocked) {
+          warehouseControl.setValue(this.pendingSaleRequest?.warehouseId ?? this.posStateService.load()?.warehouseId ?? null, { emitEvent: false });
+          this.preventPendingEdit();
+          return;
         }
+        this.cart = this.cart.map(item => ({ ...item, requiresRevalidation: true }));
+        if (this.cart.length) {
+          this.cartCheckPhase = "stale";
+          this.cartCheckMessage = "El almacén cambió. Comprueba la disponibilidad antes de cobrar.";
+        }
+        this.clearStockMessage();
+        this.persistDraftState();
       }),
     );
   }
 
   private loadCurrentUser(): void {
-    this.authService.me().subscribe({
-      next: (user) => {
-        this.currentUserId = user.id;
-        this.currentUserLoaded = true;
-        this.maybeRestoreDraft();
-      },
-      error: () => {
-        this.currentUserId = null;
-        this.currentUserLoaded = true;
-        this.maybeRestoreDraft();
-      },
+    this.searchOwner.read(context => this.authService.me(context), user => {
+      this.currentUserId = user.id;
+      this.currentUserLoaded = true;
+      this.maybeRestoreDraft();
+    }, () => {
+      this.currentUserId = null;
+      this.currentUserLoaded = true;
+      this.maybeRestoreDraft();
     });
   }
 
@@ -564,7 +592,7 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
       this.draftInitialized ||
       !this.warehousesLoaded ||
       !this.currentUserLoaded ||
-      !this.cashSessionLoaded
+      !this.cashSessionLoaded || !this.searchOwner.current()
     ) {
       return;
     }
@@ -642,7 +670,7 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
       },
       { emitEvent: false },
     );
-    this.searchResults = [...draft.searchResults];
+    this.invalidateSearch();
     this.cart = draft.cart.map((item) => ({ ...item, requiresRevalidation: true }));
     this.pendingSaleRequest = draft.pendingSaleRequest ? immutableRequest(draft.pendingSaleRequest) : null;
     this.receiptRecovery = draft.receiptRecovery ? immutableReceiptRecovery(draft.receiptRecovery) : null;
@@ -751,7 +779,8 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
       return false;
     }
 
-    const currentWarehouseId = this.saleForm.value.warehouseId ?? null;
+    // This can run inside warehouseId.valueChanges before the FormGroup updates its value.
+    const currentWarehouseId = this.saleForm.controls.warehouseId.value;
     const existingDraft = this.posStateService.load();
 
     return this.posStateService.save({
@@ -768,9 +797,9 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
       cashRegisterSessionId: this.currentCashSession?.id ?? existingDraft?.cashRegisterSessionId ?? null,
       warehouseId: currentWarehouseId,
       lastWarehouseId: currentWarehouseId ?? existingDraft?.lastWarehouseId ?? null,
-      code: this.saleForm.value.code ?? "",
-      query: this.saleForm.value.query ?? this.saleForm.value.code ?? "",
-      searchResults: this.searchResults.map((item) => ({ ...item })),
+      code: this.saleForm.controls.code.value ?? "",
+      query: this.saleForm.controls.query.value ?? this.saleForm.controls.code.value ?? "",
+      searchResults: [],
       cart: this.cart.map((item) => ({ ...item })),
       payments: this.payments.map((payment) => ({ ...payment })),
       lastSaleId: this.lastSaleId,
@@ -785,6 +814,7 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
       this.warningMessage = this.receiptRecoveryMessage;
       return;
     }
+    this.invalidateSearch();
     this.receiptRecovery = null;
     this.recoveryBinding = null;
     this.pendingPreparedVerified = false;
@@ -842,11 +872,10 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
   }
 
   clearSearch(input?: HTMLInputElement): void {
-    this.clearSearchState({ clearInput: true });
-
-    if (input) {
-      setTimeout(() => input.focus(), 0);
-    }
+    if (!this.searchOwner.current()) return;
+    this.invalidateSearch(true);
+    this.persistDraftState();
+    input?.focus();
   }
 
   get subtotal(): number {
@@ -939,49 +968,7 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
   }
 
   lookupByCode(): void {
-    const code = (this.saleForm.value.code ?? "").trim();
-    if (!code) {
-      this.searchErrorMessage = "Ingresa un SKU o barcode para buscar.";
-      return;
-    }
-
-    const warehouseId = this.saleForm.value.warehouseId ?? undefined;
-    if (!warehouseId) {
-      this.searchErrorMessage = "Selecciona un almacén antes de buscar por código.";
-      return;
-    }
-
-    const requestVersion = this.bumpSearchRequestVersion();
-    this.loadingLookup = true;
-    this.searchErrorMessage = "";
-    this.clearStockMessage();
-    this.successMessage = "";
-
-    this.posService.lookup(code, warehouseId).subscribe({
-      next: (product) => {
-        if (!this.isCurrentSearchRequest(requestVersion)) {
-          return;
-        }
-
-        this.loadingLookup = false;
-        this.addToCart(product);
-        this.saleForm.patchValue({ code: "" });
-        this.clearSearchState({ clearInput: false });
-        this.persistDraftState();
-        this.noteSearchPanel?.focusSearch();
-      },
-      error: (error: unknown) => {
-        if (!this.isCurrentSearchRequest(requestVersion)) {
-          return;
-        }
-
-        this.loadingLookup = false;
-        this.searchErrorMessage = toHttpErrorMessage(
-          error,
-          "No se pudo consultar el producto por código.",
-        );
-      },
-    });
+    this.startProductRead("lookup");
   }
 
   submitUnifiedSearch(): void {
@@ -992,67 +979,133 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
     this.lookupByCode();
   }
 
-  searchUnifiedText(
-    rawQuery = this.saleForm.value.query ?? this.saleForm.value.code ?? "",
-  ): void {
-    const query = rawQuery.trim();
-    if (!query) {
-      this.clearSearchState({ clearInput: false });
-      return;
-    }
-
-    if (query.length < 2) {
-      this.clearSearchState({ clearInput: false });
-      this.searchErrorMessage =
-        "Ingresa al menos 2 caracteres para buscar por nombre o SKU.";
-      return;
-    }
-
-    const warehouseId = this.saleForm.value.warehouseId ?? undefined;
-
-    const requestVersion = this.bumpSearchRequestVersion();
-    this.loadingSearch = true;
-    this.hasSearched = true;
-    this.searchFailed = false;
-    this.searchErrorMessage = "";
-    this.clearStockMessage();
-    this.successMessage = "";
-
-    this.posService.search(query, warehouseId).subscribe({
-      next: (results) => {
-        if (!this.isCurrentSearchRequest(requestVersion)) {
-          return;
-        }
-
-        this.loadingSearch = false;
-        this.searchResults = results;
-        if (results.length === 0) {
-          this.searchErrorMessage = "No se encontraron productos para la búsqueda.";
-        }
-        this.persistDraftState();
-      },
-      error: (error: unknown) => {
-        if (!this.isCurrentSearchRequest(requestVersion)) {
-          return;
-        }
-
-        this.loadingSearch = false;
-        this.searchFailed = true;
-        this.searchErrorMessage = toHttpErrorMessage(
-          error,
-          "No se pudo realizar la búsqueda por nombre.",
-        );
-      },
-    });
+  searchUnifiedText(): void {
+    this.startProductRead("text");
   }
 
   searchByName(): void {
-    this.searchUnifiedText(this.saleForm.value.query ?? this.saleForm.value.code ?? "");
+    this.searchUnifiedText();
   }
 
   applyQuickSearch(term: string): void {
-    this.saleForm.patchValue({ code: term, query: term });
-    this.searchUnifiedText(term);
+    this.saleForm.controls.code.setValue(term);
+    this.searchUnifiedText();
+  }
+
+  private startProductRead(kind: ProductSearchKind): void {
+    if (!this.searchOwner.current() || this.preventPendingEdit() || this.searchEditBusy()) return;
+
+    this.invalidateSearch();
+    const term = this.searchTerm();
+    if (!term) {
+      if (kind === "lookup") this.searchErrorMessage = "Ingresa un SKU o barcode para buscar.";
+      return;
+    }
+    if (kind === "text" && term.length < 2) {
+      this.searchErrorMessage = "Ingresa al menos 2 caracteres para buscar por nombre o SKU.";
+      return;
+    }
+
+    const warehouseId = this.saleForm.controls.warehouseId.value;
+    if (!warehouseId) {
+      this.searchErrorMessage = kind === "lookup"
+        ? "Selecciona un almacén antes de buscar por código."
+        : "Selecciona un almacén antes de buscar.";
+      return;
+    }
+
+    const userId = this.currentUserId;
+    if (!this.draftInitialized || !userId) {
+      this.searchErrorMessage = "No se ha verificado el usuario actual del POS.";
+      return;
+    }
+
+    const scope: ProductSearchScope = {
+      generation: this.searchGeneration,
+      kind,
+      userId,
+      warehouseId,
+      term,
+      cashId: this.currentCashSession?.id ?? null,
+      cashPhase: this.cashPhase,
+      read: new Subscription(),
+    };
+    this.activeSearch = scope;
+    this.loadingLookup = kind === "lookup";
+    this.loadingSearch = kind === "text";
+    this.hasSearched = kind === "text";
+    this.successMessage = "";
+
+    if (kind === "lookup") {
+      const panel = this.searchPanelElement?.nativeElement;
+      const restoreFocus = panel?.contains(document.activeElement);
+      this.readProducts(scope, context => this.posService.lookup(term, warehouseId, context), product => {
+        this.addToCart(product);
+        if (!this.ownsSearch(scope)) return;
+        const stockNotice = this.stockMessage;
+        this.invalidateSearch(true);
+        this.stockMessage = stockNotice;
+        this.persistDraftState();
+        if (restoreFocus && (document.activeElement === document.body || panel?.contains(document.activeElement))) {
+          this.noteSearchPanel?.focusSearch();
+        }
+      });
+      return;
+    }
+
+    this.readProducts(scope, context => this.posService.search(term, warehouseId, context), results => {
+      // Each rendered result belongs to this response, even when product IDs repeat.
+      this.searchResults = results.map(row => ({ ...row }));
+      if (!results.length) this.searchErrorMessage = "No se encontraron productos para la búsqueda.";
+    });
+  }
+
+  private readProducts<T>(
+    scope: ProductSearchScope,
+    request: (context: HttpContext) => Observable<T>,
+    accept: (result: T) => void,
+  ): void {
+    this.searchOwner.read(context => defer(() => this.ownsSearch(scope) ? request(context) : EMPTY), result => {
+      if (!this.ownsSearch(scope)) return;
+      this.loadingLookup = false;
+      this.loadingSearch = false;
+      accept(result);
+    }, error => {
+      if (!this.ownsSearch(scope)) return;
+      this.loadingLookup = false;
+      this.loadingSearch = false;
+      this.searchFailed = scope.kind === "text";
+      this.searchErrorMessage = toHttpErrorMessage(error, scope.kind === "text"
+        ? "No se pudo realizar la búsqueda por nombre."
+        : "No se pudo consultar el producto por código.");
+    }, scope.read);
+  }
+
+  addSearchResult(product: PosProductResponse): void {
+    const scope = this.activeSearch;
+    if (scope?.kind !== "text" || !this.ownsSearch(scope) || !this.searchResults.includes(product)) return;
+    this.addToCart(product);
+  }
+
+  private searchTerm(): string {
+    return (this.saleForm.controls.code.value ?? "").trim();
+  }
+
+  private searchEditBusy(): boolean {
+    return this.submitting || this.confirmingSale || this.isCheckoutModalOpen
+      || this.pendingOwnerBlocked || !!this.pendingSaleRequest || !!this.receiptRecovery;
+  }
+
+  private ownsSearch(scope: ProductSearchScope): boolean {
+    return !this.destroyed && this.searchOwner.current() && this.matchesSearch(scope);
+  }
+
+  private matchesSearch(scope: ProductSearchScope): boolean {
+    return scope.generation === this.searchGeneration && !this.searchEditBusy()
+      && scope.userId === this.currentUserId
+      && scope.warehouseId === this.saleForm.controls.warehouseId.value
+      && scope.term === this.searchTerm()
+      && scope.cashId === (this.currentCashSession?.id ?? null) && scope.cashPhase === this.cashPhase;
   }
 
   private lookupUnifiedSearch(fallbackToSearch: boolean): void {
@@ -1073,26 +1126,19 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
     );
   }
 
-  private clearSearchState(options?: { clearInput?: boolean }): void {
-    const clearInput = options?.clearInput ?? false;
-
-    this.bumpSearchRequestVersion();
+  private invalidateSearch(clearInput = false): void {
+    this.searchGeneration++;
+    const retired = this.activeSearch;
+    this.activeSearch = null;
+    retired?.read.unsubscribe();
     this.loadingLookup = false;
     this.loadingSearch = false;
-    this.searchResults = [];
     this.hasSearched = false;
     this.searchFailed = false;
+    this.searchResults = [];
     this.searchErrorMessage = "";
     this.stockMessage = "";
-
-    if (clearInput) {
-      this.saleForm.patchValue(
-        { code: "", query: "" },
-        { emitEvent: false },
-      );
-    }
-
-    this.persistDraftState();
+    if (clearInput) this.saleForm.patchValue({ code: "", query: "" }, { emitEvent: false });
   }
 
   private clearStockMessage(): void {
@@ -1115,15 +1161,6 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
 
   private getProductSecondaryCode(product: PosProductResponse): string {
     return product.sku?.trim() || product.barcode?.trim() || "";
-  }
-
-  private bumpSearchRequestVersion(): number {
-    this.searchRequestVersion += 1;
-    return this.searchRequestVersion;
-  }
-
-  private isCurrentSearchRequest(version: number): boolean {
-    return version === this.searchRequestVersion;
   }
 
   openFullCart(): void {
@@ -1580,6 +1617,7 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
   }
 
   refreshCashSession(): void {
+    if (this.activeSearch) this.invalidateSearch();
     this.cashPhase = "loading";
     this.currentCashSession = null;
     this.subscriptions.add(this.cashRegisterService.current().subscribe({
@@ -1987,6 +2025,7 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
     this.receiptSeriesId = operation.receiptIntent?.payload?.billingSeriesId ? String(operation.receiptIntent.payload.billingSeriesId) : "";
     this.receiptCustomerName = operation.receiptIntent?.payload?.customerName ?? "";
     this.receiptCustomerDocument = operation.receiptIntent?.payload?.customerDocument ?? "";
+    this.invalidateSearch();
     const request = this.pendingSaleRequest;
     if (adopting && !activeId) { this.cart = []; this.payments = [{ paymentMethod: "CASH", amount: 0, reference: "" }]; this.lastSaleId = null; }
     if (request) {

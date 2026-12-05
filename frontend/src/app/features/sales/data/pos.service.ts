@@ -22,7 +22,7 @@ export class PosService {
     return forkJoin(batches).pipe(map(results => results.flat()));
   }
 
-  lookup(code: string, warehouseId?: number): Observable<PosProductResponse> {
+  lookup(code: string, warehouseId?: number, context?: HttpContext): Observable<PosProductResponse> {
     let params = new HttpParams().set("code", code);
 
     if (warehouseId !== undefined) {
@@ -31,12 +31,14 @@ export class PosService {
 
     return this.http.get<PosProductResponse>(`${this.endpoint}/lookup`, {
       params,
+      context,
     });
   }
 
   search(
     query: string,
     warehouseId?: number,
+    context?: HttpContext,
   ): Observable<PosProductResponse[]> {
     let params = new HttpParams().set("q", query);
 
@@ -46,6 +48,7 @@ export class PosService {
 
     return this.http.get<PosProductResponse[]>(`${this.endpoint}/search`, {
       params,
+      context,
     });
   }
 }

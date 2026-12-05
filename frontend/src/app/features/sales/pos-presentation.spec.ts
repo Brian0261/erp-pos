@@ -168,9 +168,10 @@ describe("UX POS workspace presentation", () => {
   });
   it("renders initial, loading, empty and failed search without showing stale results",async()=>{
     expect(page.hasSearched).toBe(false);const response=new Subject<any>();pos.search.mockReturnValue(response);
-    page.searchUnifiedText("synthetic");await settle();expect(fixture.nativeElement.textContent).toContain("Buscando productos");
+    page.saleForm.controls.code.setValue("synthetic");
+    page.searchUnifiedText();await settle();expect(fixture.nativeElement.textContent).toContain("Buscando productos");
     response.next([]);response.complete();await settle();expect(page.searchFailed).toBe(false);expect(fixture.nativeElement.textContent).toContain("Sin coincidencias");
-    pos.search.mockReturnValue(throwError(()=>new HttpErrorResponse({status:503})));page.searchUnifiedText("synthetic");await settle();
+    pos.search.mockReturnValue(throwError(()=>new HttpErrorResponse({status:503})));page.searchUnifiedText();await settle();
     expect(page.searchFailed).toBe(true);expect(fixture.nativeElement.textContent).toContain("No se pudo consultar");
   });
   it("keeps the historical confirmation reference separate when the next cart starts",()=>{
