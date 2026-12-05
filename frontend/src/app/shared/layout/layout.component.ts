@@ -73,149 +73,163 @@ const ROLES_ECOMMERCE_ADMIN: AppRole[] = ["ADMIN", "SUPERVISOR"];
     <div class="layout-shell" [class.is-sidebar-compact]="isSidebarCompact">
       <aside class="sidebar" [class.is-compact]="isSidebarCompact">
         <ng-template #sidebarIconTemplate let-icon>
-          <ng-container *ngIf="isProfessionalIcon(icon); else sidebarIconText">
-            <svg
-              *ngIf="icon === 'home'"
-              viewBox="0 0 24 24"
-              aria-hidden="true"
-              focusable="false"
-            >
-              <path d="M3.75 10.5L12 4l8.25 6.5"></path>
-              <path d="M5.25 9.75V20h13.5V9.75"></path>
-              <path d="M10 20v-5.25h4V20"></path>
-            </svg>
-            <svg
-              *ngIf="icon === 'pos'"
-              viewBox="0 0 24 24"
-              aria-hidden="true"
-              focusable="false"
-            >
-              <path d="M4.5 6.75h15v10.5h-15z"></path>
-              <path d="M7.5 17.25v2.25"></path>
-              <path d="M16.5 17.25v2.25"></path>
-              <path d="M7.5 9.75h4.5"></path>
-              <path d="M7.5 12.75h2.25"></path>
-              <circle cx="15.75" cy="11.25" r="1.5"></circle>
-            </svg>
-            <svg
-              *ngIf="icon === 'catalog'"
-              viewBox="0 0 24 24"
-              aria-hidden="true"
-              focusable="false"
-            >
-              <path d="M4.5 6.75h15v10.5h-15z"></path>
-              <path d="M12 6.75v10.5"></path>
-              <path d="M8.25 10.5h.01"></path>
-              <path d="M8.25 13.5h.01"></path>
-              <path d="M15.75 10.5h.01"></path>
-              <path d="M15.75 13.5h.01"></path>
-            </svg>
-            <svg
-              *ngIf="icon === 'online-store'"
-              viewBox="0 0 24 24"
-              aria-hidden="true"
-              focusable="false"
-            >
-              <path d="M4.5 9.75h15"></path>
-              <path d="M6 9.75l1.5-4.5h9L18 9.75"></path>
-              <path d="M5.25 9.75V18.75H18.75V9.75"></path>
-              <path d="M9 18.75v-4.5h6v4.5"></path>
-              <circle cx="18.75" cy="5.25" r="2.25"></circle>
-              <path d="M18.75 3v4.5"></path>
-              <path d="M16.5 5.25H21"></path>
-            </svg>
-            <svg
-              *ngIf="icon === 'inventory'"
-              viewBox="0 0 24 24"
-              aria-hidden="true"
-              focusable="false"
-            >
-              <path d="M4.5 8.25L12 4.5l7.5 3.75L12 12 4.5 8.25z"></path>
-              <path d="M4.5 8.25V15.75L12 19.5l7.5-3.75V8.25"></path>
-              <path d="M12 12v7.5"></path>
-            </svg>
-            <svg
-              *ngIf="icon === 'purchases'"
-              viewBox="0 0 24 24"
-              aria-hidden="true"
-              focusable="false"
-            >
-              <path d="M6 6.75h12l-1.2 6H7.2L6 6.75z"></path>
-              <path d="M7.5 6.75L9 4.5h6l1.5 2.25"></path>
-              <circle cx="9" cy="17.25" r="1.5"></circle>
-              <circle cx="15" cy="17.25" r="1.5"></circle>
-            </svg>
-            <svg
-              *ngIf="icon === 'search'"
-              viewBox="0 0 24 24"
-              aria-hidden="true"
-              focusable="false"
-            >
-              <circle cx="10.5" cy="10.5" r="5.25"></circle>
-              <path d="M14.25 14.25L19.5 19.5"></path>
-            </svg>
-            <svg
-              *ngIf="icon === 'quote'"
-              viewBox="0 0 24 24"
-              aria-hidden="true"
-              focusable="false"
-            >
-              <path d="M6 5.25h12l3 3v10.5H6z"></path>
-              <path d="M18 5.25v3h3"></path>
-              <path d="M9 11.25h6"></path>
-              <path d="M9 14.25h4.5"></path>
-            </svg>
-            <svg
-              *ngIf="icon === 'invoice'"
-              viewBox="0 0 24 24"
-              aria-hidden="true"
-              focusable="false"
-            >
-              <path d="M7.5 4.5h9v15l-2.25-1.5L12 19.5l-2.25-1.5L7.5 19.5z"></path>
-              <path d="M9.75 9h4.5"></path>
-              <path d="M9.75 12h4.5"></path>
-              <path d="M9.75 15h3"></path>
-            </svg>
-            <svg
-              *ngIf="icon === 'reports'"
-              viewBox="0 0 24 24"
-              aria-hidden="true"
-              focusable="false"
-            >
-              <path d="M5.25 19.5V10.5"></path>
-              <path d="M10.5 19.5V6.75"></path>
-              <path d="M15.75 19.5v-5.25"></path>
-              <path d="M3.75 19.5h16.5"></path>
-            </svg>
-            <svg
-              *ngIf="icon === 'integrations'"
-              viewBox="0 0 24 24"
-              aria-hidden="true"
-              focusable="false"
-            >
-              <path d="M8.25 9.75h7.5"></path>
-              <path d="M8.25 14.25h7.5"></path>
-              <path d="M15.75 9.75l2.25-2.25"></path>
-              <path d="M15.75 14.25l2.25 2.25"></path>
-              <path d="M8.25 9.75L6 7.5"></path>
-              <path d="M8.25 14.25L6 16.5"></path>
-              <circle cx="4.5" cy="6" r="1.5"></circle>
-              <circle cx="4.5" cy="18" r="1.5"></circle>
-              <circle cx="19.5" cy="6" r="1.5"></circle>
-              <circle cx="19.5" cy="18" r="1.5"></circle>
-            </svg>
-            <svg
-              *ngIf="icon === 'admin'"
-              viewBox="0 0 24 24"
-              aria-hidden="true"
-              focusable="false"
-            >
-              <path d="M12 3.75l6 2.25v5.25c0 4.05-2.58 7.83-6 9-3.42-1.17-6-4.95-6-9V6z"></path>
-              <path d="M12 9v5.25"></path>
-              <path d="M9.75 11.25H14.25"></path>
-            </svg>
-          </ng-container>
-          <ng-template #sidebarIconText>{{ icon }}</ng-template>
+          @if (isProfessionalIcon(icon)) {
+            @if (icon === 'home') {
+              <svg
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+                focusable="false"
+              >
+                <path d="M3.75 10.5L12 4l8.25 6.5"></path>
+                <path d="M5.25 9.75V20h13.5V9.75"></path>
+                <path d="M10 20v-5.25h4V20"></path>
+              </svg>
+            }
+            @if (icon === 'pos') {
+              <svg
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+                focusable="false"
+              >
+                <path d="M4.5 6.75h15v10.5h-15z"></path>
+                <path d="M7.5 17.25v2.25"></path>
+                <path d="M16.5 17.25v2.25"></path>
+                <path d="M7.5 9.75h4.5"></path>
+                <path d="M7.5 12.75h2.25"></path>
+                <circle cx="15.75" cy="11.25" r="1.5"></circle>
+              </svg>
+            }
+            @if (icon === 'catalog') {
+              <svg
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+                focusable="false"
+              >
+                <path d="M4.5 6.75h15v10.5h-15z"></path>
+                <path d="M12 6.75v10.5"></path>
+                <path d="M8.25 10.5h.01"></path>
+                <path d="M8.25 13.5h.01"></path>
+                <path d="M15.75 10.5h.01"></path>
+                <path d="M15.75 13.5h.01"></path>
+              </svg>
+            }
+            @if (icon === 'online-store') {
+              <svg
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+                focusable="false"
+              >
+                <path d="M4.5 9.75h15"></path>
+                <path d="M6 9.75l1.5-4.5h9L18 9.75"></path>
+                <path d="M5.25 9.75V18.75H18.75V9.75"></path>
+                <path d="M9 18.75v-4.5h6v4.5"></path>
+                <circle cx="18.75" cy="5.25" r="2.25"></circle>
+                <path d="M18.75 3v4.5"></path>
+                <path d="M16.5 5.25H21"></path>
+              </svg>
+            }
+            @if (icon === 'inventory') {
+              <svg
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+                focusable="false"
+              >
+                <path d="M4.5 8.25L12 4.5l7.5 3.75L12 12 4.5 8.25z"></path>
+                <path d="M4.5 8.25V15.75L12 19.5l7.5-3.75V8.25"></path>
+                <path d="M12 12v7.5"></path>
+              </svg>
+            }
+            @if (icon === 'purchases') {
+              <svg
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+                focusable="false"
+              >
+                <path d="M6 6.75h12l-1.2 6H7.2L6 6.75z"></path>
+                <path d="M7.5 6.75L9 4.5h6l1.5 2.25"></path>
+                <circle cx="9" cy="17.25" r="1.5"></circle>
+                <circle cx="15" cy="17.25" r="1.5"></circle>
+              </svg>
+            }
+            @if (icon === 'search') {
+              <svg
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+                focusable="false"
+              >
+                <circle cx="10.5" cy="10.5" r="5.25"></circle>
+                <path d="M14.25 14.25L19.5 19.5"></path>
+              </svg>
+            }
+            @if (icon === 'quote') {
+              <svg
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+                focusable="false"
+              >
+                <path d="M6 5.25h12l3 3v10.5H6z"></path>
+                <path d="M18 5.25v3h3"></path>
+                <path d="M9 11.25h6"></path>
+                <path d="M9 14.25h4.5"></path>
+              </svg>
+            }
+            @if (icon === 'invoice') {
+              <svg
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+                focusable="false"
+              >
+                <path d="M7.5 4.5h9v15l-2.25-1.5L12 19.5l-2.25-1.5L7.5 19.5z"></path>
+                <path d="M9.75 9h4.5"></path>
+                <path d="M9.75 12h4.5"></path>
+                <path d="M9.75 15h3"></path>
+              </svg>
+            }
+            @if (icon === 'reports') {
+              <svg
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+                focusable="false"
+              >
+                <path d="M5.25 19.5V10.5"></path>
+                <path d="M10.5 19.5V6.75"></path>
+                <path d="M15.75 19.5v-5.25"></path>
+                <path d="M3.75 19.5h16.5"></path>
+              </svg>
+            }
+            @if (icon === 'integrations') {
+              <svg
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+                focusable="false"
+              >
+                <path d="M8.25 9.75h7.5"></path>
+                <path d="M8.25 14.25h7.5"></path>
+                <path d="M15.75 9.75l2.25-2.25"></path>
+                <path d="M15.75 14.25l2.25 2.25"></path>
+                <path d="M8.25 9.75L6 7.5"></path>
+                <path d="M8.25 14.25L6 16.5"></path>
+                <circle cx="4.5" cy="6" r="1.5"></circle>
+                <circle cx="4.5" cy="18" r="1.5"></circle>
+                <circle cx="19.5" cy="6" r="1.5"></circle>
+                <circle cx="19.5" cy="18" r="1.5"></circle>
+              </svg>
+            }
+            @if (icon === 'admin') {
+              <svg
+                viewBox="0 0 24 24"
+                aria-hidden="true"
+                focusable="false"
+              >
+                <path d="M12 3.75l6 2.25v5.25c0 4.05-2.58 7.83-6 9-3.42-1.17-6-4.95-6-9V6z"></path>
+                <path d="M12 9v5.25"></path>
+                <path d="M9.75 11.25H14.25"></path>
+              </svg>
+            }
+          } @else {
+            {{ icon }}
+          }
+
         </ng-template>
 
         <div class="sidebar-header">
@@ -248,180 +262,184 @@ const ROLES_ECOMMERCE_ADMIN: AppRole[] = ["ADMIN", "SUPERVISOR"];
         </div>
 
         <nav class="sidebar-menu" aria-label="Menu principal">
-          <ng-container *ngIf="!isSidebarCompact; else compactRailTemplate">
-            <ng-container
-              *ngFor="let node of sidebarNodesForView; trackBy: trackByNodeId"
-            >
-              <a
-                *ngIf="node.kind === 'link'"
-                class="sidebar-link sidebar-link--standalone"
-                [routerLink]="node.route"
-                routerLinkActive="is-active"
-                [routerLinkActiveOptions]="
-                  node.route === '/dashboard'
-                    ? exactMatchOptions
-                    : inclusiveMatchOptions
-                "
-                [attr.data-tooltip]="null"
-              >
-                <span class="sidebar-icon" aria-hidden="true">
-                  <ng-container
-                    [ngTemplateOutlet]="sidebarIconTemplate"
-                    [ngTemplateOutletContext]="{ $implicit: node.icon }"
-                  ></ng-container>
-                </span>
-                <span class="sidebar-label">{{ node.label }}</span>
-              </a>
-
-              <section
-                *ngIf="node.kind === 'group'"
-                class="sidebar-group"
-                [class.is-active-group]="isGroupActive(node)"
-              >
-                <button
-                  type="button"
-                  class="sidebar-group-toggle"
-                  [class.is-active-group]="isGroupActive(node)"
-                  [attr.aria-expanded]="isGroupExpanded(node.id)"
-                  [attr.aria-controls]="getGroupItemsContainerId(node.id)"
+          @if (!isSidebarCompact) {
+            @for (node of sidebarNodesForView; track trackByNodeId($index, node)) {
+              @if (node.kind === 'link') {
+                <a
+                  class="sidebar-link sidebar-link--standalone"
+                  [routerLink]="node.route"
+                  routerLinkActive="is-active"
+                  [routerLinkActiveOptions]="
+                    node.route === '/dashboard'
+                      ? exactMatchOptions
+                      : inclusiveMatchOptions
+                  "
                   [attr.data-tooltip]="null"
-                  (click)="toggleGroup(node.id)"
                 >
-                  <span class="sidebar-group-leading">
-                    <span class="sidebar-icon" aria-hidden="true">
-                      <ng-container
-                        [ngTemplateOutlet]="sidebarIconTemplate"
-                        [ngTemplateOutletContext]="{ $implicit: node.icon }"
-                      ></ng-container>
-                    </span>
-                    <span class="sidebar-label">{{ node.label }}</span>
+                  <span class="sidebar-icon" aria-hidden="true">
+                    <ng-container
+                      [ngTemplateOutlet]="sidebarIconTemplate"
+                      [ngTemplateOutletContext]="{ $implicit: node.icon }"
+                    ></ng-container>
                   </span>
-                  <span
-                    class="sidebar-group-chevron"
-                    *ngIf="node.collapsible && !isSidebarCompact"
-                    aria-hidden="true"
-                    >{{ isGroupExpanded(node.id) ? "▾" : "▸" }}</span
-                  >
-                </button>
+                  <span class="sidebar-label">{{ node.label }}</span>
+                </a>
+              }
 
-                <div
-                  class="sidebar-group-items"
-                  [id]="getGroupItemsContainerId(node.id)"
-                  *ngIf="isGroupExpanded(node.id)"
-                >
-                  <a
-                    class="sidebar-link sidebar-link--child sidebar-link--child-text-only"
-                    *ngFor="let item of node.items; trackBy: trackByItemId"
-                    [routerLink]="item.route"
-                    routerLinkActive="is-active"
-                    [routerLinkActiveOptions]="
-                      item.route === '/dashboard'
-                        ? exactMatchOptions
-                        : inclusiveMatchOptions
-                    "
-                    [attr.data-tooltip]="null"
-                  >
-                    <span class="sidebar-label">{{ item.label }}</span>
-                  </a>
-                </div>
-              </section>
-            </ng-container>
-          </ng-container>
-
-          <ng-template #compactRailTemplate>
-            <ng-container
-              *ngFor="let node of sidebarNodesForView; trackBy: trackByNodeId"
-            >
-              <a
-                *ngIf="node.kind === 'link'"
-                class="sidebar-link sidebar-link--standalone sidebar-rail-launcher"
-                [class.is-active]="isRailNodeActive(node)"
-                [routerLink]="node.route"
-                routerLinkActive="is-active"
-                [routerLinkActiveOptions]="
-                  node.route === '/dashboard'
-                    ? exactMatchOptions
-                    : inclusiveMatchOptions
-                "
-                [attr.aria-label]="node.label"
-                [attr.title]="node.label"
-                [attr.data-tooltip]="getRailTooltip(node)"
-                (click)="closeRailFlyout()"
-              >
-                <span class="sidebar-icon" aria-hidden="true">
-                  <ng-container
-                    [ngTemplateOutlet]="sidebarIconTemplate"
-                    [ngTemplateOutletContext]="{ $implicit: node.icon }"
-                  ></ng-container>
-                </span>
-                <span class="sidebar-label">{{ node.label }}</span>
-              </a>
-
-              <section
-                *ngIf="node.kind === 'group'"
-                class="sidebar-group sidebar-rail-item"
-                [class.is-active-group]="isGroupActive(node)"
-                [class.is-open]="isRailFlyoutOpen(node.id)"
-                (mouseenter)="openRailFlyout(node.id, 'hover')"
-                (mouseleave)="closeRailFlyoutFromPointer(node.id)"
-                (focusin)="openRailFlyout(node.id, 'focus')"
-                (focusout)="onRailItemFocusOut($event, node.id)"
-              >
-                <button
-                  type="button"
-                  class="sidebar-group-toggle sidebar-rail-launcher"
+              @if (node.kind === 'group') {
+                <section
+                  class="sidebar-group"
                   [class.is-active-group]="isGroupActive(node)"
+                >
+                  <button
+                    type="button"
+                    class="sidebar-group-toggle"
+                    [class.is-active-group]="isGroupActive(node)"
+                    [attr.aria-expanded]="isGroupExpanded(node.id)"
+                    [attr.aria-controls]="getGroupItemsContainerId(node.id)"
+                    [attr.data-tooltip]="null"
+                    (click)="toggleGroup(node.id)"
+                  >
+                    <span class="sidebar-group-leading">
+                      <span class="sidebar-icon" aria-hidden="true">
+                        <ng-container
+                          [ngTemplateOutlet]="sidebarIconTemplate"
+                          [ngTemplateOutletContext]="{ $implicit: node.icon }"
+                        ></ng-container>
+                      </span>
+                      <span class="sidebar-label">{{ node.label }}</span>
+                    </span>
+                    @if (node.collapsible && !isSidebarCompact) {
+                      <span
+                        class="sidebar-group-chevron"
+                        aria-hidden="true"
+                        >{{ isGroupExpanded(node.id) ? "▾" : "▸" }}</span
+                      >
+                    }
+                  </button>
+
+                  @if (isGroupExpanded(node.id)) {
+                    <div
+                      class="sidebar-group-items"
+                      [id]="getGroupItemsContainerId(node.id)"
+                    >
+                      @for (item of node.items; track trackByItemId($index, item)) {
+                        <a
+                          class="sidebar-link sidebar-link--child sidebar-link--child-text-only"
+                          [routerLink]="item.route"
+                          routerLinkActive="is-active"
+                          [routerLinkActiveOptions]="
+                            item.route === '/dashboard'
+                              ? exactMatchOptions
+                              : inclusiveMatchOptions
+                          "
+                          [attr.data-tooltip]="null"
+                        >
+                          <span class="sidebar-label">{{ item.label }}</span>
+                        </a>
+                      }
+                    </div>
+                  }
+                </section>
+              }
+            }
+          } @else {
+            @for (node of sidebarNodesForView; track trackByNodeId($index, node)) {
+              @if (node.kind === 'link') {
+                <a
+                  class="sidebar-link sidebar-link--standalone sidebar-rail-launcher"
+                  [class.is-active]="isRailNodeActive(node)"
+                  [routerLink]="node.route"
+                  routerLinkActive="is-active"
+                  [routerLinkActiveOptions]="
+                    node.route === '/dashboard'
+                      ? exactMatchOptions
+                      : inclusiveMatchOptions
+                  "
                   [attr.aria-label]="node.label"
-                  [attr.aria-expanded]="isRailFlyoutOpen(node.id)"
-                  [attr.aria-controls]="getRailFlyoutId(node.id)"
-                  aria-haspopup="menu"
                   [attr.title]="node.label"
                   [attr.data-tooltip]="getRailTooltip(node)"
-                   (click)="toggleRailFlyout(node.id, $event)"
-                 >
-                   <span class="sidebar-group-leading">
-                     <span class="sidebar-icon" aria-hidden="true">
-                       <ng-container
-                         [ngTemplateOutlet]="sidebarIconTemplate"
-                         [ngTemplateOutletContext]="{ $implicit: node.icon }"
-                       ></ng-container>
-                     </span>
-                     <span class="sidebar-label">{{ node.label }}</span>
-                   </span>
-                 </button>
-
-                <section
-                  *ngIf="isRailFlyoutOpen(node.id)"
-                  class="sidebar-rail-flyout"
-                  [id]="getRailFlyoutId(node.id)"
-                  role="menu"
-                  [attr.aria-label]="node.label"
+                  (click)="closeRailFlyout()"
                 >
-                  <header class="sidebar-rail-flyout-header">
-                    <span class="sidebar-rail-flyout-title">{{ node.label }}</span>
-                  </header>
+                  <span class="sidebar-icon" aria-hidden="true">
+                    <ng-container
+                      [ngTemplateOutlet]="sidebarIconTemplate"
+                      [ngTemplateOutletContext]="{ $implicit: node.icon }"
+                    ></ng-container>
+                  </span>
+                  <span class="sidebar-label">{{ node.label }}</span>
+                </a>
+              }
 
-                  <div class="sidebar-rail-flyout-items">
-                    <a
-                      class="sidebar-link sidebar-link--child sidebar-link--child-text-only sidebar-rail-flyout-link"
-                      *ngFor="let item of node.items; trackBy: trackByItemId"
-                      [routerLink]="item.route"
-                      routerLinkActive="is-active"
-                      [routerLinkActiveOptions]="
-                        item.route === '/dashboard'
-                          ? exactMatchOptions
-                          : inclusiveMatchOptions
-                      "
-                      [attr.data-tooltip]="null"
-                      (click)="onRailItemNavigate()"
+              @if (node.kind === 'group') {
+                <section
+                  class="sidebar-group sidebar-rail-item"
+                  [class.is-active-group]="isGroupActive(node)"
+                  [class.is-open]="isRailFlyoutOpen(node.id)"
+                  (mouseenter)="openRailFlyout(node.id, 'hover')"
+                  (mouseleave)="closeRailFlyoutFromPointer(node.id)"
+                  (focusin)="openRailFlyout(node.id, 'focus')"
+                  (focusout)="onRailItemFocusOut($event, node.id)"
+                >
+                  <button
+                    type="button"
+                    class="sidebar-group-toggle sidebar-rail-launcher"
+                    [class.is-active-group]="isGroupActive(node)"
+                    [attr.aria-label]="node.label"
+                    [attr.aria-expanded]="isRailFlyoutOpen(node.id)"
+                    [attr.aria-controls]="getRailFlyoutId(node.id)"
+                    aria-haspopup="menu"
+                    [attr.title]="node.label"
+                    [attr.data-tooltip]="getRailTooltip(node)"
+                     (click)="toggleRailFlyout(node.id, $event)"
+                   >
+                     <span class="sidebar-group-leading">
+                       <span class="sidebar-icon" aria-hidden="true">
+                         <ng-container
+                           [ngTemplateOutlet]="sidebarIconTemplate"
+                           [ngTemplateOutletContext]="{ $implicit: node.icon }"
+                         ></ng-container>
+                       </span>
+                       <span class="sidebar-label">{{ node.label }}</span>
+                     </span>
+                   </button>
+
+                  @if (isRailFlyoutOpen(node.id)) {
+                    <section
+                      class="sidebar-rail-flyout"
+                      [id]="getRailFlyoutId(node.id)"
+                      role="menu"
+                      [attr.aria-label]="node.label"
                     >
-                      <span class="sidebar-label">{{ item.label }}</span>
-                    </a>
-                  </div>
+                      <header class="sidebar-rail-flyout-header">
+                        <span class="sidebar-rail-flyout-title">{{ node.label }}</span>
+                      </header>
+
+                      <div class="sidebar-rail-flyout-items">
+                        @for (item of node.items; track trackByItemId($index, item)) {
+                          <a
+                            class="sidebar-link sidebar-link--child sidebar-link--child-text-only sidebar-rail-flyout-link"
+                            [routerLink]="item.route"
+                            routerLinkActive="is-active"
+                            [routerLinkActiveOptions]="
+                              item.route === '/dashboard'
+                                ? exactMatchOptions
+                                : inclusiveMatchOptions
+                            "
+                            [attr.data-tooltip]="null"
+                            (click)="onRailItemNavigate()"
+                          >
+                            <span class="sidebar-label">{{ item.label }}</span>
+                          </a>
+                        }
+                      </div>
+                    </section>
+                  }
                 </section>
-              </section>
-            </ng-container>
-          </ng-template>
+              }
+            }
+          }
+
         </nav>
       </aside>
 
@@ -445,50 +463,53 @@ const ROLES_ECOMMERCE_ADMIN: AppRole[] = ["ADMIN", "SUPERVISOR"];
               <span class="topbar-user-chevron" aria-hidden="true">▾</span>
             </button>
 
-            <section
-              class="topbar-user-panel"
-              *ngIf="isUserMenuOpen"
-              role="menu"
-              aria-label="Menu de usuario"
-              (click)="$event.stopPropagation()"
-            >
-              <div class="topbar-user-panel__identity">
-                <span class="topbar-user-panel__avatar" aria-hidden="true">{{ userInitial }}</span>
-                <div class="topbar-user-panel__copy">
-                  <strong>{{ currentUser?.username || "Usuario" }}</strong>
-                  <span *ngIf="currentUser?.email">{{ currentUser?.email }}</span>
-                  <small>Rol: {{ primaryRole }}</small>
+            @if (isUserMenuOpen) {
+              <section
+                class="topbar-user-panel"
+                role="menu"
+                aria-label="Menu de usuario"
+                (click)="$event.stopPropagation()"
+              >
+                <div class="topbar-user-panel__identity">
+                  <span class="topbar-user-panel__avatar" aria-hidden="true">{{ userInitial }}</span>
+                  <div class="topbar-user-panel__copy">
+                    <strong>{{ currentUser?.username || "Usuario" }}</strong>
+                    @if (currentUser?.email) {
+                      <span>{{ currentUser?.email }}</span>
+                    }
+                    <small>Rol: {{ primaryRole }}</small>
+                  </div>
                 </div>
-              </div>
 
-              <div class="topbar-user-panel__actions">
-                <button
-                  type="button"
-                  class="topbar-user-panel__action"
-                  role="menuitem"
-                  [attr.aria-label]="themeToggleAriaLabel"
-                  [attr.title]="themeToggleAriaLabel"
-                  (click)="changeThemeFromMenu()"
-                >
-                  <span class="topbar-user-panel__action-icon" aria-hidden="true">{{
-                    isDarkTheme ? "☀" : "☾"
-                  }}</span>
-                  <span>{{ isDarkTheme ? "Cambiar a modo claro" : "Cambiar a modo oscuro" }}</span>
-                </button>
+                <div class="topbar-user-panel__actions">
+                  <button
+                    type="button"
+                    class="topbar-user-panel__action"
+                    role="menuitem"
+                    [attr.aria-label]="themeToggleAriaLabel"
+                    [attr.title]="themeToggleAriaLabel"
+                    (click)="changeThemeFromMenu()"
+                  >
+                    <span class="topbar-user-panel__action-icon" aria-hidden="true">{{
+                      isDarkTheme ? "☀" : "☾"
+                    }}</span>
+                    <span>{{ isDarkTheme ? "Cambiar a modo claro" : "Cambiar a modo oscuro" }}</span>
+                  </button>
 
-                <button
-                  type="button"
-                  class="topbar-user-panel__action topbar-user-panel__action--danger"
-                  role="menuitem"
-                  [attr.aria-label]="logoutAriaLabel"
-                  [attr.title]="logoutAriaLabel"
-                  (click)="logoutFromMenu()"
-                >
-                  <span class="topbar-user-panel__action-icon" aria-hidden="true">⎋</span>
-                  <span>Cerrar sesión</span>
-                </button>
-              </div>
-            </section>
+                  <button
+                    type="button"
+                    class="topbar-user-panel__action topbar-user-panel__action--danger"
+                    role="menuitem"
+                    [attr.aria-label]="logoutAriaLabel"
+                    [attr.title]="logoutAriaLabel"
+                    (click)="logoutFromMenu()"
+                  >
+                    <span class="topbar-user-panel__action-icon" aria-hidden="true">⎋</span>
+                    <span>Cerrar sesión</span>
+                  </button>
+                </div>
+              </section>
+            }
           </div>
         </header>
 

@@ -63,7 +63,7 @@ interface DashboardActivity {
     imports: [CommonModule, RouterLink],
     template: `
     <section class="dashboard-shell">
-      <ng-container *ngIf="!profileErrorMessage; else profileErrorBlock">
+      @if (!profileErrorMessage) {
         <section class="ui-card dashboard-hero">
           <header class="hero-head">
             <div>
@@ -72,165 +72,205 @@ interface DashboardActivity {
               <p class="hero-description">{{ roleFocusMessage }}</p>
             </div>
 
-            <aside class="hero-user" *ngIf="user">
-              <p class="hero-user-name">{{ user.username }}</p>
-              <p class="hero-user-email">{{ user.email }}</p>
-              <p class="hero-user-role">
-                Rol
-                <span class="ui-badge hero-role-badge">{{ primaryRole }}</span>
-              </p>
-            </aside>
+            @if (user) {
+              <aside class="hero-user">
+                <p class="hero-user-name">{{ user.username }}</p>
+                <p class="hero-user-email">{{ user.email }}</p>
+                <p class="hero-user-role">
+                  Rol
+                  <span class="ui-badge hero-role-badge">{{ primaryRole }}</span>
+                </p>
+              </aside>
+            }
           </header>
 
           <p class="hero-updated">
             Actualizado: {{ now | date: "dd/MM/yyyy HH:mm" }}
           </p>
 
-          <section class="quick-actions" *ngIf="quickActions.length > 0">
-            <a
-              class="quick-action"
-              *ngFor="let action of quickActions"
-              [routerLink]="action.route"
-            >
-              <span>{{ action.label }}</span>
-              <small>{{ action.description }}</small>
-            </a>
-          </section>
+          @if (quickActions.length > 0) {
+            <section class="quick-actions">
+              @for (action of quickActions; track action.route) {
+                <a
+                  class="quick-action"
+                  [routerLink]="action.route"
+                >
+                  <span>{{ action.label }}</span>
+                  <small>{{ action.description }}</small>
+                </a>
+              }
+            </section>
+          }
         </section>
 
-        <section class="kpi-grid" *ngIf="visibleKpis.length > 0">
-          <article
-            class="ui-card kpi-card"
-            *ngFor="let kpi of visibleKpis"
-            [class.kpi-card--accent]="kpi.tone === 'accent'"
-            [class.kpi-card--warning]="kpi.tone === 'warning'"
-            [class.kpi-card--neutral]="kpi.tone === 'neutral'"
-          >
-            <p class="kpi-title">{{ kpi.title }}</p>
-            <p class="kpi-value" *ngIf="!kpi.loading">{{ kpi.value }}</p>
-            <p class="kpi-value kpi-value--loading" *ngIf="kpi.loading">
-              Cargando...
-            </p>
-            <p class="kpi-subtitle">{{ kpi.subtitle }}</p>
-            <p class="kpi-message" *ngIf="kpi.message" [attr.role]="kpi.id === 'salesToday' ? 'status' : null">{{ kpi.message }}</p>
-            <button *ngIf="kpi.id === 'salesToday' && todayStatus === 'error'" type="button"
-              class="ui-button ui-button--secondary" (click)="refreshTodaySales()">Reintentar ventas de hoy</button>
-            <a class="kpi-link" [routerLink]="kpi.route" *ngIf="!kpi.loading"
-              >Abrir modulo</a
-            >
-          </article>
-        </section>
+        @if (visibleKpis.length > 0) {
+          <section class="kpi-grid">
+            @for (kpi of visibleKpis; track kpi.id) {
+              <article
+                class="ui-card kpi-card"
+                [class.kpi-card--accent]="kpi.tone === 'accent'"
+                [class.kpi-card--warning]="kpi.tone === 'warning'"
+                [class.kpi-card--neutral]="kpi.tone === 'neutral'"
+              >
+                <p class="kpi-title">{{ kpi.title }}</p>
+                @if (!kpi.loading) {
+                  <p class="kpi-value">{{ kpi.value }}</p>
+                }
+                @if (kpi.loading) {
+                  <p class="kpi-value kpi-value--loading">
+                    Cargando...
+                  </p>
+                }
+                <p class="kpi-subtitle">{{ kpi.subtitle }}</p>
+                @if (kpi.message) {
+                  <p class="kpi-message" [attr.role]="kpi.id === 'salesToday' ? 'status' : null">{{ kpi.message }}</p>
+                }
+                @if (kpi.id === 'salesToday' && todayStatus === 'error') {
+                  <button type="button"
+                    class="ui-button ui-button--secondary" (click)="refreshTodaySales()">Reintentar ventas de hoy</button>
+                }
+                @if (!kpi.loading) {
+                  <a class="kpi-link" [routerLink]="kpi.route"
+                    >Abrir modulo</a
+                  >
+                }
+              </article>
+            }
+          </section>
+        }
 
         <section class="dashboard-grid">
           <article class="ui-card panel">
             <header class="panel-head">
               <h2>Alertas operativas</h2>
-              <span
-                class="ui-badge ui-badge--warning"
-                *ngIf="lowStockAlerts.length > 0"
-              >
-                {{ lowStockAlerts.length }}
-              </span>
+              @if (lowStockAlerts.length > 0) {
+                <span
+                  class="ui-badge ui-badge--warning"
+                >
+                  {{ lowStockAlerts.length }}
+                </span>
+              }
             </header>
 
-            <ul class="alerts-list" *ngIf="lowStockAlerts.length > 0">
-              <li *ngFor="let item of lowStockAlerts">
-                <div>
-                  <p class="alert-title">{{ item.productName }}</p>
-                  <p class="alert-meta">
-                    {{ item.warehouseName }} · SKU {{ item.sku }}
-                  </p>
-                </div>
-                <span class="ui-badge ui-badge--danger">
-                  {{ item.currentStock }} / {{ item.threshold }}
-                </span>
-              </li>
-            </ul>
+            @if (lowStockAlerts.length > 0) {
+              <ul class="alerts-list">
+                @for (item of lowStockAlerts; track item.productId + ':' + item.warehouseId) {
+                  <li>
+                    <div>
+                      <p class="alert-title">{{ item.productName }}</p>
+                      <p class="alert-meta">
+                        {{ item.warehouseName }} · SKU {{ item.sku }}
+                      </p>
+                    </div>
+                    <span class="ui-badge ui-badge--danger">
+                      {{ item.currentStock }} / {{ item.threshold }}
+                    </span>
+                  </li>
+                }
+              </ul>
+            }
 
-            <p class="ui-empty-state" *ngIf="lowStockAlerts.length === 0">
-              {{ lowStockMessage }}
-            </p>
+            @if (lowStockAlerts.length === 0) {
+              <p class="ui-empty-state">
+                {{ lowStockMessage }}
+              </p>
+            }
           </article>
 
           <article class="ui-card panel">
             <header class="panel-head">
               <h2>Actividad reciente</h2>
-              <span class="ui-badge" *ngIf="recentActivity.length > 0">
-                {{ recentActivity.length }}
-              </span>
+              @if (recentActivity.length > 0) {
+                <span class="ui-badge">
+                  {{ recentActivity.length }}
+                </span>
+              }
             </header>
 
-            <ul class="activity-list" *ngIf="recentActivity.length > 0">
-              <li *ngFor="let item of recentActivity">
-                <div>
-                  <p class="activity-title">{{ item.title }}</p>
-                  <p class="activity-detail">{{ item.detail }}</p>
-                </div>
-                <div class="activity-side">
-                  <span class="ui-badge">{{ item.badge }}</span>
-                  <span class="activity-date">{{
-                    item.badge === "VENTA" ? formatSaleTime(item.at) : (item.at | date: "dd/MM HH:mm")
-                  }}</span>
-                  <a [routerLink]="item.route">Abrir</a>
-                </div>
-              </li>
-            </ul>
+            @if (recentActivity.length > 0) {
+              <ul class="activity-list">
+                @for (item of recentActivity; track item.route) {
+                  <li>
+                    <div>
+                      <p class="activity-title">{{ item.title }}</p>
+                      <p class="activity-detail">{{ item.detail }}</p>
+                    </div>
+                    <div class="activity-side">
+                      <span class="ui-badge">{{ item.badge }}</span>
+                      <span class="activity-date">{{
+                        item.badge === "VENTA" ? formatSaleTime(item.at) : (item.at | date: "dd/MM HH:mm")
+                      }}</span>
+                      <a [routerLink]="item.route">Abrir</a>
+                    </div>
+                  </li>
+                }
+              </ul>
+            }
 
-            <p class="ui-empty-state" *ngIf="recentActivity.length === 0">
-              {{ activityMessage }}
-            </p>
+            @if (recentActivity.length === 0) {
+              <p class="ui-empty-state">
+                {{ activityMessage }}
+              </p>
+            }
           </article>
         </section>
 
-        <section class="ui-card panel" *ngIf="showTopProductsPanel">
-          <header class="panel-head">
-            <h2>Productos mas vendidos (30 dias)</h2>
-            <a routerLink="/reportes/productos-mas-vendidos">Ver reporte</a>
-          </header>
+        @if (showTopProductsPanel) {
+          <section class="ui-card panel">
+            <header class="panel-head">
+              <h2>Productos mas vendidos (30 dias)</h2>
+              <a routerLink="/reportes/productos-mas-vendidos">Ver reporte</a>
+            </header>
 
-          <p class="ui-empty-state" *ngIf="topProductsLoading">
-            Cargando ranking...
-          </p>
-          <p
-            class="ui-empty-state"
-            *ngIf="!topProductsLoading && topProducts.length === 0"
-          >
-            {{ topProductsMessage }}
-          </p>
+            @if (topProductsLoading) {
+              <p class="ui-empty-state">
+                Cargando ranking...
+              </p>
+            }
+            @if (!topProductsLoading && topProducts.length === 0) {
+              <p
+                class="ui-empty-state"
+              >
+                {{ topProductsMessage }}
+              </p>
+            }
 
-          <div
-            class="top-products"
-            *ngIf="!topProductsLoading && topProducts.length > 0"
-          >
-            <table>
-              <thead>
-                <tr>
-                  <th>Producto</th>
-                  <th>Cantidad</th>
-                  <th>Total</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr *ngFor="let row of topProducts">
-                  <td>
-                    <p class="product-name">{{ row.productName }}</p>
-                    <small class="ui-muted">SKU {{ row.sku }}</small>
-                  </td>
-                  <td>{{ numberOf(row.quantitySold) | number: "1.0-0" }}</td>
-                  <td>{{ formatCurrency(row.totalAmount) }}</td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </section>
-      </ng-container>
-
-      <ng-template #profileErrorBlock>
+            @if (!topProductsLoading && topProducts.length > 0) {
+              <div
+                class="top-products"
+              >
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Producto</th>
+                      <th>Cantidad</th>
+                      <th>Total</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (row of topProducts; track row.productId) {
+                      <tr>
+                        <td>
+                          <p class="product-name">{{ row.productName }}</p>
+                          <small class="ui-muted">SKU {{ row.sku }}</small>
+                        </td>
+                        <td>{{ numberOf(row.quantitySold) | number: "1.0-0" }}</td>
+                        <td>{{ formatCurrency(row.totalAmount) }}</td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            }
+          </section>
+        }
+      } @else {
         <section class="ui-card dashboard-error">
           <h1>Dashboard</h1>
           <p role="status">{{ profileErrorMessage }}</p>
         </section>
-      </ng-template>
+      }
+
     </section>
   `,
     styles: [
