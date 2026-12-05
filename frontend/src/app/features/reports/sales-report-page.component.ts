@@ -29,12 +29,16 @@ import { ReportsService } from "./data/reports.service";
         </div>
       </header>
 
-      <p class="ui-alert ui-alert--error" *ngIf="permissionMessage">
-        {{ permissionMessage }}
-      </p>
-      <p class="ui-alert ui-alert--error" *ngIf="errorMessage">
-        {{ errorMessage }}
-      </p>
+      @if (permissionMessage) {
+        <p class="ui-alert ui-alert--error">
+          {{ permissionMessage }}
+        </p>
+      }
+      @if (errorMessage) {
+        <p class="ui-alert ui-alert--error">
+          {{ errorMessage }}
+        </p>
+      }
 
       <section class="ui-module-section">
         <header class="ui-module-section__head">
@@ -76,90 +80,104 @@ import { ReportsService } from "./data/reports.service";
         </form>
       </section>
 
-      <section class="ui-kpi-grid" *ngIf="report">
-        <article class="ui-kpi-card">
-          <p class="ui-kpi-label">Total vendido</p>
-          <p class="ui-kpi-value">
-            {{ numberOf(report.totalSalesAmount) | number: "1.2-2" }}
-          </p>
-        </article>
-        <article class="ui-kpi-card">
-          <p class="ui-kpi-label">Cantidad de ventas</p>
-          <p class="ui-kpi-value">{{ report.totalSalesCount }}</p>
-        </article>
-        <article class="ui-kpi-card">
-          <p class="ui-kpi-label">Ticket promedio</p>
-          <p class="ui-kpi-value">
-            {{ numberOf(report.averageTicket) | number: "1.2-2" }}
-          </p>
-        </article>
-        <article class="ui-kpi-card">
-          <p class="ui-kpi-label">Ventas anuladas</p>
-          <p class="ui-kpi-value">{{ report.voidedSalesCount }}</p>
-        </article>
-      </section>
+      @if (report) {
+        <section class="ui-kpi-grid">
+          <article class="ui-kpi-card">
+            <p class="ui-kpi-label">Total vendido</p>
+            <p class="ui-kpi-value">
+              {{ numberOf(report.totalSalesAmount) | number: "1.2-2" }}
+            </p>
+          </article>
+          <article class="ui-kpi-card">
+            <p class="ui-kpi-label">Cantidad de ventas</p>
+            <p class="ui-kpi-value">{{ report.totalSalesCount }}</p>
+          </article>
+          <article class="ui-kpi-card">
+            <p class="ui-kpi-label">Ticket promedio</p>
+            <p class="ui-kpi-value">
+              {{ numberOf(report.averageTicket) | number: "1.2-2" }}
+            </p>
+          </article>
+          <article class="ui-kpi-card">
+            <p class="ui-kpi-label">Ventas anuladas</p>
+            <p class="ui-kpi-value">{{ report.voidedSalesCount }}</p>
+          </article>
+        </section>
+      }
 
-      <section class="ui-module-section" *ngIf="report">
-        <header class="ui-module-section__head">
-          <h2 class="ui-module-section__title">Ventas por metodo de pago</h2>
-        </header>
+      @if (report) {
+        <section class="ui-module-section">
+          <header class="ui-module-section__head">
+            <h2 class="ui-module-section__title">Ventas por metodo de pago</h2>
+          </header>
 
-        <div class="ui-table-wrapper">
-          <table class="ui-table sales-table">
-            <thead>
-              <tr>
-                <th>Metodo</th>
-                <th>Monto</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr *ngFor="let row of report.salesByPaymentMethod">
-                <td>{{ row.paymentMethod }}</td>
-                <td>{{ numberOf(row.amount) | number: "1.2-2" }}</td>
-              </tr>
-              <tr *ngIf="report.salesByPaymentMethod.length === 0">
-                <td colspan="2" class="ui-table__empty">
-                  <div class="ui-empty-state">
-                    Sin datos en el rango seleccionado.
-                  </div>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </section>
+          <div class="ui-table-wrapper">
+            <table class="ui-table sales-table">
+              <thead>
+                <tr>
+                  <th>Metodo</th>
+                  <th>Monto</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (row of report.salesByPaymentMethod; track row) {
+                  <tr>
+                    <td>{{ row.paymentMethod }}</td>
+                    <td>{{ numberOf(row.amount) | number: "1.2-2" }}</td>
+                  </tr>
+                }
+                @if (report.salesByPaymentMethod.length === 0) {
+                  <tr>
+                    <td colspan="2" class="ui-table__empty">
+                      <div class="ui-empty-state">
+                        Sin datos en el rango seleccionado.
+                      </div>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </section>
+      }
 
-      <section class="ui-module-section" *ngIf="report">
-        <header class="ui-module-section__head">
-          <h2 class="ui-module-section__title">Ventas por dia</h2>
-        </header>
+      @if (report) {
+        <section class="ui-module-section">
+          <header class="ui-module-section__head">
+            <h2 class="ui-module-section__title">Ventas por dia</h2>
+          </header>
 
-        <div class="ui-table-wrapper">
-          <table class="ui-table sales-table">
-            <thead>
-              <tr>
-                <th>Dia</th>
-                <th>Cantidad</th>
-                <th>Total</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr *ngFor="let row of report.salesByDay">
-                <td>{{ formatDay(row.day) }}</td>
-                <td>{{ row.salesCount }}</td>
-                <td>{{ numberOf(row.totalAmount) | number: "1.2-2" }}</td>
-              </tr>
-              <tr *ngIf="report.salesByDay.length === 0">
-                <td colspan="3" class="ui-table__empty">
-                  <div class="ui-empty-state">
-                    Sin datos en el rango seleccionado.
-                  </div>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </section>
+          <div class="ui-table-wrapper">
+            <table class="ui-table sales-table">
+              <thead>
+                <tr>
+                  <th>Dia</th>
+                  <th>Cantidad</th>
+                  <th>Total</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (row of report.salesByDay; track row) {
+                  <tr>
+                    <td>{{ formatDay(row.day) }}</td>
+                    <td>{{ row.salesCount }}</td>
+                    <td>{{ numberOf(row.totalAmount) | number: "1.2-2" }}</td>
+                  </tr>
+                }
+                @if (report.salesByDay.length === 0) {
+                  <tr>
+                    <td colspan="3" class="ui-table__empty">
+                      <div class="ui-empty-state">
+                        Sin datos en el rango seleccionado.
+                      </div>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </section>
+      }
     </section>
   `,
     styles: [

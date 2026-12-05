@@ -29,12 +29,16 @@ import { ReportsService } from "./data/reports.service";
         </div>
       </header>
 
-      <p class="ui-alert ui-alert--error" role="alert" *ngIf="permissionMessage">
-        {{ permissionMessage }}
-      </p>
-      <p class="ui-alert ui-alert--error" role="alert" *ngIf="errorMessage">
-        {{ errorMessage }}
-      </p>
+      @if (permissionMessage) {
+        <p class="ui-alert ui-alert--error" role="alert">
+          {{ permissionMessage }}
+        </p>
+      }
+      @if (errorMessage) {
+        <p class="ui-alert ui-alert--error" role="alert">
+          {{ errorMessage }}
+        </p>
+      }
 
       <section class="ui-module-section">
         <header class="ui-module-section__head">
@@ -69,82 +73,94 @@ import { ReportsService } from "./data/reports.service";
         </form>
       </section>
 
-      <p role="status" *ngIf="statusMessage">{{ statusMessage }}</p>
-      <p class="ui-kpi-label" *ngIf="report">Resultado de caja #{{ queriedId }}</p>
-      <section class="ui-kpi-grid" *ngIf="report">
-        <article class="ui-kpi-card">
-          <p class="ui-kpi-label">Apertura</p>
-          <p class="ui-kpi-value">
-            {{ numberOf(report.openingAmount) | number: "1.2-2" }}
-          </p>
-        </article>
-        <article class="ui-kpi-card">
-          <p class="ui-kpi-label">Esperado</p>
-          <p class="ui-kpi-value">
-            {{ numberOf(report.expectedCashAmount) | number: "1.2-2" }}
-          </p>
-        </article>
-        <article class="ui-kpi-card">
-          <p class="ui-kpi-label">Contado</p>
-          <p class="ui-kpi-value">
-            {{ numberOf(report.countedAmount) | number: "1.2-2" }}
-          </p>
-        </article>
-        <article class="ui-kpi-card">
-          <p class="ui-kpi-label">Diferencia</p>
-          <p
-            class="ui-kpi-value"
-            [ngClass]="differenceClass(report.differenceAmount)"
-          >
-            {{ numberOf(report.differenceAmount) | number: "1.2-2" }}
-          </p>
-          <p class="ui-kpi-note">Contado - Esperado</p>
-        </article>
-        <article class="ui-kpi-card">
-          <p class="ui-kpi-label">Total ventas</p>
-          <p class="ui-kpi-value">
-            {{ numberOf(report.totalSales) | number: "1.2-2" }}
-          </p>
-        </article>
-        <article class="ui-kpi-card">
-          <p class="ui-kpi-label">Estado</p>
-          <p class="status-chip-wrap">
-            <span class="ui-chip" [ngClass]="statusChipClass(report.status)">
-              {{ report.status }}
-            </span>
-          </p>
-        </article>
-      </section>
+      @if (statusMessage) {
+        <p role="status">{{ statusMessage }}</p>
+      }
+      @if (report) {
+        <p class="ui-kpi-label">Resultado de caja #{{ queriedId }}</p>
+      }
+      @if (report) {
+        <section class="ui-kpi-grid">
+          <article class="ui-kpi-card">
+            <p class="ui-kpi-label">Apertura</p>
+            <p class="ui-kpi-value">
+              {{ numberOf(report.openingAmount) | number: "1.2-2" }}
+            </p>
+          </article>
+          <article class="ui-kpi-card">
+            <p class="ui-kpi-label">Esperado</p>
+            <p class="ui-kpi-value">
+              {{ numberOf(report.expectedCashAmount) | number: "1.2-2" }}
+            </p>
+          </article>
+          <article class="ui-kpi-card">
+            <p class="ui-kpi-label">Contado</p>
+            <p class="ui-kpi-value">
+              {{ numberOf(report.countedAmount) | number: "1.2-2" }}
+            </p>
+          </article>
+          <article class="ui-kpi-card">
+            <p class="ui-kpi-label">Diferencia</p>
+            <p
+              class="ui-kpi-value"
+              [ngClass]="differenceClass(report.differenceAmount)"
+            >
+              {{ numberOf(report.differenceAmount) | number: "1.2-2" }}
+            </p>
+            <p class="ui-kpi-note">Contado - Esperado</p>
+          </article>
+          <article class="ui-kpi-card">
+            <p class="ui-kpi-label">Total ventas</p>
+            <p class="ui-kpi-value">
+              {{ numberOf(report.totalSales) | number: "1.2-2" }}
+            </p>
+          </article>
+          <article class="ui-kpi-card">
+            <p class="ui-kpi-label">Estado</p>
+            <p class="status-chip-wrap">
+              <span class="ui-chip" [ngClass]="statusChipClass(report.status)">
+                {{ report.status }}
+              </span>
+            </p>
+          </article>
+        </section>
+      }
 
-      <section class="ui-module-section" *ngIf="report">
-        <header class="ui-module-section__head">
-          <h2 class="ui-module-section__title">Ventas por metodo de pago</h2>
-        </header>
+      @if (report) {
+        <section class="ui-module-section">
+          <header class="ui-module-section__head">
+            <h2 class="ui-module-section__title">Ventas por metodo de pago</h2>
+          </header>
 
-        <div class="ui-table-wrapper">
-          <table class="ui-table cash-table">
-            <thead>
-              <tr>
-                <th>Metodo</th>
-                <th>Monto</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr *ngFor="let row of report.salesByPaymentMethod">
-                <td>{{ row.paymentMethod }}</td>
-                <td>{{ numberOf(row.amount) | number: "1.2-2" }}</td>
-              </tr>
-              <tr *ngIf="report.salesByPaymentMethod.length === 0">
-                <td colspan="2" class="ui-table__empty">
-                  <div class="ui-empty-state">
-                    Sin ventas registradas para esta caja.
-                  </div>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </section>
+          <div class="ui-table-wrapper">
+            <table class="ui-table cash-table">
+              <thead>
+                <tr>
+                  <th>Metodo</th>
+                  <th>Monto</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (row of report.salesByPaymentMethod; track row) {
+                  <tr>
+                    <td>{{ row.paymentMethod }}</td>
+                    <td>{{ numberOf(row.amount) | number: "1.2-2" }}</td>
+                  </tr>
+                }
+                @if (report.salesByPaymentMethod.length === 0) {
+                  <tr>
+                    <td colspan="2" class="ui-table__empty">
+                      <div class="ui-empty-state">
+                        Sin ventas registradas para esta caja.
+                      </div>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </section>
+      }
     </section>
   `,
     styles: [

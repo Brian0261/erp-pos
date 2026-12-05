@@ -27,12 +27,16 @@ import { ReportsService } from "./data/reports.service";
         </div>
       </header>
 
-      <p class="ui-alert ui-alert--error" *ngIf="permissionMessage">
-        {{ permissionMessage }}
-      </p>
-      <p class="ui-alert ui-alert--error" *ngIf="errorMessage">
-        {{ errorMessage }}
-      </p>
+      @if (permissionMessage) {
+        <p class="ui-alert ui-alert--error">
+          {{ permissionMessage }}
+        </p>
+      }
+      @if (errorMessage) {
+        <p class="ui-alert ui-alert--error">
+          {{ errorMessage }}
+        </p>
+      }
 
       <section class="ui-module-section">
         <header class="ui-module-section__head">
@@ -58,9 +62,11 @@ import { ReportsService } from "./data/reports.service";
             <span>Estado</span>
             <select formControlName="status">
               <option value="">Todos</option>
-              <option *ngFor="let status of statuses" [value]="status">
-                {{ status }}
-              </option>
+              @for (status of statuses; track status) {
+                <option [value]="status">
+                  {{ status }}
+                </option>
+              }
             </select>
           </label>
 
@@ -84,73 +90,81 @@ import { ReportsService } from "./data/reports.service";
         </form>
       </section>
 
-      <section class="ui-kpi-grid" *ngIf="report">
-        <article class="ui-kpi-card">
-          <p class="ui-kpi-label">Total</p>
-          <p class="ui-kpi-value">{{ report.totalDocuments }}</p>
-        </article>
-        <article class="ui-kpi-card">
-          <p class="ui-kpi-label">Aceptados</p>
-          <p class="ui-kpi-value">{{ report.acceptedCount }}</p>
-          <p class="status-chip-wrap">
-            <span class="ui-chip ui-chip--success">ACCEPTED</span>
-          </p>
-        </article>
-        <article class="ui-kpi-card">
-          <p class="ui-kpi-label">Rechazados</p>
-          <p class="ui-kpi-value">{{ report.rejectedCount }}</p>
-          <p class="status-chip-wrap">
-            <span class="ui-chip ui-chip--warning">REJECTED</span>
-          </p>
-        </article>
-        <article class="ui-kpi-card">
-          <p class="ui-kpi-label">Error</p>
-          <p class="ui-kpi-value">{{ report.errorCount }}</p>
-          <p class="status-chip-wrap">
-            <span class="ui-chip ui-chip--danger">ERROR</span>
-          </p>
-        </article>
-        <article class="ui-kpi-card">
-          <p class="ui-kpi-label">Monto total</p>
-          <p class="ui-kpi-value">
-            {{ numberOf(report.totalAmount) | number: "1.2-2" }}
-          </p>
-        </article>
-      </section>
+      @if (report) {
+        <section class="ui-kpi-grid">
+          <article class="ui-kpi-card">
+            <p class="ui-kpi-label">Total</p>
+            <p class="ui-kpi-value">{{ report.totalDocuments }}</p>
+          </article>
+          <article class="ui-kpi-card">
+            <p class="ui-kpi-label">Aceptados</p>
+            <p class="ui-kpi-value">{{ report.acceptedCount }}</p>
+            <p class="status-chip-wrap">
+              <span class="ui-chip ui-chip--success">ACCEPTED</span>
+            </p>
+          </article>
+          <article class="ui-kpi-card">
+            <p class="ui-kpi-label">Rechazados</p>
+            <p class="ui-kpi-value">{{ report.rejectedCount }}</p>
+            <p class="status-chip-wrap">
+              <span class="ui-chip ui-chip--warning">REJECTED</span>
+            </p>
+          </article>
+          <article class="ui-kpi-card">
+            <p class="ui-kpi-label">Error</p>
+            <p class="ui-kpi-value">{{ report.errorCount }}</p>
+            <p class="status-chip-wrap">
+              <span class="ui-chip ui-chip--danger">ERROR</span>
+            </p>
+          </article>
+          <article class="ui-kpi-card">
+            <p class="ui-kpi-label">Monto total</p>
+            <p class="ui-kpi-value">
+              {{ numberOf(report.totalAmount) | number: "1.2-2" }}
+            </p>
+          </article>
+        </section>
+      }
 
-      <section class="ui-module-section" *ngIf="report">
-        <header class="ui-module-section__head">
-          <h2 class="ui-module-section__title">Documentos por tipo</h2>
-        </header>
+      @if (report) {
+        <section class="ui-module-section">
+          <header class="ui-module-section__head">
+            <h2 class="ui-module-section__title">Documentos por tipo</h2>
+          </header>
 
-        <div class="ui-table-wrapper">
-          <table class="ui-table documents-table">
-            <thead>
-              <tr>
-                <th>Tipo</th>
-                <th>Cantidad</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr *ngFor="let row of report.documentsByType">
-                <td>
-                  <span class="ui-chip ui-chip--info">{{
-                    row.documentType
-                  }}</span>
-                </td>
-                <td>{{ row.count }}</td>
-              </tr>
-              <tr *ngIf="report.documentsByType.length === 0">
-                <td colspan="2" class="ui-table__empty">
-                  <div class="ui-empty-state">
-                    Sin datos para los filtros seleccionados.
-                  </div>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </section>
+          <div class="ui-table-wrapper">
+            <table class="ui-table documents-table">
+              <thead>
+                <tr>
+                  <th>Tipo</th>
+                  <th>Cantidad</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (row of report.documentsByType; track row) {
+                  <tr>
+                    <td>
+                      <span class="ui-chip ui-chip--info">{{
+                        row.documentType
+                      }}</span>
+                    </td>
+                    <td>{{ row.count }}</td>
+                  </tr>
+                }
+                @if (report.documentsByType.length === 0) {
+                  <tr>
+                    <td colspan="2" class="ui-table__empty">
+                      <div class="ui-empty-state">
+                        Sin datos para los filtros seleccionados.
+                      </div>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </section>
+      }
     </section>
   `,
     styles: [

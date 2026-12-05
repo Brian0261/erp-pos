@@ -24,12 +24,16 @@ import { ReportsService } from "./data/reports.service";
         </div>
       </header>
 
-      <p class="ui-alert ui-alert--error" *ngIf="permissionMessage">
-        {{ permissionMessage }}
-      </p>
-      <p class="ui-alert ui-alert--error" *ngIf="errorMessage">
-        {{ errorMessage }}
-      </p>
+      @if (permissionMessage) {
+        <p class="ui-alert ui-alert--error">
+          {{ permissionMessage }}
+        </p>
+      }
+      @if (errorMessage) {
+        <p class="ui-alert ui-alert--error">
+          {{ errorMessage }}
+        </p>
+      }
 
       <section class="ui-module-section">
         <header class="ui-module-section__head">
@@ -55,9 +59,11 @@ import { ReportsService } from "./data/reports.service";
             <span>Proveedor</span>
             <select formControlName="supplierId">
               <option value="">Todos</option>
-              <option *ngFor="let supplier of suppliers" [value]="supplier.id">
-                {{ supplier.name }}
-              </option>
+              @for (supplier of suppliers; track supplier) {
+                <option [value]="supplier.id">
+                  {{ supplier.name }}
+                </option>
+              }
             </select>
           </label>
 
@@ -81,52 +87,60 @@ import { ReportsService } from "./data/reports.service";
         </form>
       </section>
 
-      <section class="ui-kpi-grid" *ngIf="report">
-        <article class="ui-kpi-card">
-          <p class="ui-kpi-label">Monto total</p>
-          <p class="ui-kpi-value">
-            {{ numberOf(report.totalPurchaseAmount) | number: "1.2-2" }}
-          </p>
-        </article>
-        <article class="ui-kpi-card">
-          <p class="ui-kpi-label">Ordenes</p>
-          <p class="ui-kpi-value">{{ report.purchaseOrderCount }}</p>
-        </article>
-        <article class="ui-kpi-card">
-          <p class="ui-kpi-label">Ordenes recibidas</p>
-          <p class="ui-kpi-value">{{ report.receivedOrdersCount }}</p>
-        </article>
-      </section>
+      @if (report) {
+        <section class="ui-kpi-grid">
+          <article class="ui-kpi-card">
+            <p class="ui-kpi-label">Monto total</p>
+            <p class="ui-kpi-value">
+              {{ numberOf(report.totalPurchaseAmount) | number: "1.2-2" }}
+            </p>
+          </article>
+          <article class="ui-kpi-card">
+            <p class="ui-kpi-label">Ordenes</p>
+            <p class="ui-kpi-value">{{ report.purchaseOrderCount }}</p>
+          </article>
+          <article class="ui-kpi-card">
+            <p class="ui-kpi-label">Ordenes recibidas</p>
+            <p class="ui-kpi-value">{{ report.receivedOrdersCount }}</p>
+          </article>
+        </section>
+      }
 
-      <section class="ui-module-section" *ngIf="report">
-        <header class="ui-module-section__head">
-          <h2 class="ui-module-section__title">Compras por proveedor</h2>
-        </header>
+      @if (report) {
+        <section class="ui-module-section">
+          <header class="ui-module-section__head">
+            <h2 class="ui-module-section__title">Compras por proveedor</h2>
+          </header>
 
-        <div class="ui-table-wrapper">
-          <table class="ui-table purchases-table">
-            <thead>
-              <tr>
-                <th>Proveedor</th>
-                <th>Monto</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr *ngFor="let row of report.purchasesBySupplier">
-                <td>{{ row.supplierName }} (#{{ row.supplierId }})</td>
-                <td>{{ numberOf(row.amount) | number: "1.2-2" }}</td>
-              </tr>
-              <tr *ngIf="report.purchasesBySupplier.length === 0">
-                <td colspan="2" class="ui-table__empty">
-                  <div class="ui-empty-state">
-                    Sin compras para los filtros seleccionados.
-                  </div>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </section>
+          <div class="ui-table-wrapper">
+            <table class="ui-table purchases-table">
+              <thead>
+                <tr>
+                  <th>Proveedor</th>
+                  <th>Monto</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (row of report.purchasesBySupplier; track row) {
+                  <tr>
+                    <td>{{ row.supplierName }} (#{{ row.supplierId }})</td>
+                    <td>{{ numberOf(row.amount) | number: "1.2-2" }}</td>
+                  </tr>
+                }
+                @if (report.purchasesBySupplier.length === 0) {
+                  <tr>
+                    <td colspan="2" class="ui-table__empty">
+                      <div class="ui-empty-state">
+                        Sin compras para los filtros seleccionados.
+                      </div>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </section>
+      }
     </section>
   `,
     styles: [
