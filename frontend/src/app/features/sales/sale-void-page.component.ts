@@ -41,23 +41,35 @@ interface VoidScope {
           [queryParams]="listContext">{{ saleId ? 'Volver al detalle' : 'Volver al listado' }}</a>
       </header>
 
-      <p role="alert" class="ui-alert ui-alert--error" *ngIf="errorMessage">
-        {{ errorMessage }}
-      </p>
-      <p role="status" class="ui-alert ui-alert--success" *ngIf="successMessage">
-        {{ successMessage }}
-      </p>
-      <p role="status" class="ui-alert ui-alert--info" *ngIf="loading">Verificando venta, caja y comprobante…</p>
-      <div *ngIf="attemptState === 'uncertain'" class="ui-alert ui-alert--warning">
-        <strong>Resultado por verificar</strong>
-        <p role="status">{{ verificationMessage }}</p>
-        <button class="ui-button ui-button--secondary" type="button" [disabled]="verifying" (click)="verifyOutcome()">Consultar estado</button>
-        <p>Si no puedes confirmar el resultado aquí, vuelve al detalle y verifica con el responsable de caja antes de intentar otra anulación.</p>
-      </div>
-      <p role="status" class="ui-alert ui-alert--info" *ngIf="attemptState === 'sending'">Anulación en curso…</p>
-      <button *ngIf="canReload" type="button" class="ui-button ui-button--secondary" (click)="reload()">Reintentar verificación</button>
+      @if (errorMessage) {
+        <p role="alert" class="ui-alert ui-alert--error">
+          {{ errorMessage }}
+        </p>
+      }
+      @if (successMessage) {
+        <p role="status" class="ui-alert ui-alert--success">
+          {{ successMessage }}
+        </p>
+      }
+      @if (loading) {
+        <p role="status" class="ui-alert ui-alert--info">Verificando venta, caja y comprobante…</p>
+      }
+      @if (attemptState === 'uncertain') {
+        <div class="ui-alert ui-alert--warning">
+          <strong>Resultado por verificar</strong>
+          <p role="status">{{ verificationMessage }}</p>
+          <button class="ui-button ui-button--secondary" type="button" [disabled]="verifying" (click)="verifyOutcome()">Consultar estado</button>
+          <p>Si no puedes confirmar el resultado aquí, vuelve al detalle y verifica con el responsable de caja antes de intentar otra anulación.</p>
+        </div>
+      }
+      @if (attemptState === 'sending') {
+        <p role="status" class="ui-alert ui-alert--info">Anulación en curso…</p>
+      }
+      @if (canReload) {
+        <button type="button" class="ui-button ui-button--secondary" (click)="reload()">Reintentar verificación</button>
+      }
 
-      <ng-container *ngIf="sale && !loading">
+      @if (sale && !loading) {
         <article class="summary">
           <div class="summary-head">
             <h2>Venta objetivo</h2>
@@ -93,36 +105,40 @@ interface VoidScope {
           </p>
         </article>
 
-        <form *ngIf="sale.status === 'COMPLETED' && !attemptState" [formGroup]="voidForm" (ngSubmit)="voidSale()" class="void-form">
-          <label class="field">
-            <span>Motivo *</span>
-            <textarea
-              formControlName="reason"
-              maxlength="400"
-              placeholder="Describe brevemente por qué se anula la venta"
-            ></textarea>
-          </label>
+        @if (sale.status === 'COMPLETED' && !attemptState) {
+          <form [formGroup]="voidForm" (ngSubmit)="voidSale()" class="void-form">
+            <label class="field">
+              <span>Motivo *</span>
+              <textarea
+                formControlName="reason"
+                maxlength="400"
+                placeholder="Describe brevemente por qué se anula la venta"
+              ></textarea>
+            </label>
 
-          <div class="actions">
-            <a
-              class="ui-button ui-button--secondary"
-              [routerLink]="['/ventas', sale.id]"
-              [queryParams]="listContext"
-              >Cancelar</a
-            >
-            <button
-              #confirmTrigger
-              type="submit"
-              class="ui-button ui-button--danger"
-              [disabled]="submitting || !canVoidSale()"
-            >
-              Confirmar anulación
-            </button>
-          </div>
-        </form>
+            <div class="actions">
+              <a
+                class="ui-button ui-button--secondary"
+                [routerLink]="['/ventas', sale.id]"
+                [queryParams]="listContext"
+                >Cancelar</a
+              >
+              <button
+                #confirmTrigger
+                type="submit"
+                class="ui-button ui-button--danger"
+                [disabled]="submitting || !canVoidSale()"
+              >
+                Confirmar anulación
+              </button>
+            </div>
+          </form>
+        }
 
-        <p class="ui-alert ui-alert--info" *ngIf="blockedReason">{{ blockedReason }}</p>
-      </ng-container>
+        @if (blockedReason) {
+          <p class="ui-alert ui-alert--info">{{ blockedReason }}</p>
+        }
+      }
     </section>
   `,
     styles: [

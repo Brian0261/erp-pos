@@ -42,28 +42,36 @@ import { CashRegisterResponse } from "./data/sales.models";
         </div>
       </header>
 
-      <p class="ui-alert ui-alert--error" *ngIf="errorMessage">
-        {{ errorMessage }}
-      </p>
-      <p class="ui-alert ui-alert--success" *ngIf="successMessage">
-        {{ successMessage }}
-      </p>
+      @if (errorMessage) {
+        <p class="ui-alert ui-alert--error">
+          {{ errorMessage }}
+        </p>
+      }
+      @if (successMessage) {
+        <p class="ui-alert ui-alert--success">
+          {{ successMessage }}
+        </p>
+      }
 
       <article class="panel current-session-panel">
         <header class="block-head">
           <div class="summary-copy">
             <h2>{{ currentSessionTitle() }}</h2>
-            <p class="summary-copy__secondary" *ngIf="currentSession">
-              {{ currentSessionSubtitle() }}
-            </p>
+            @if (currentSession) {
+              <p class="summary-copy__secondary">
+                {{ currentSessionSubtitle() }}
+              </p>
+            }
           </div>
         </header>
 
-        <p class="ui-alert ui-alert--info" *ngIf="loadingCurrent">
-          Cargando caja...
-        </p>
+        @if (loadingCurrent) {
+          <p class="ui-alert ui-alert--info">
+            Cargando caja...
+          </p>
+        }
 
-        <ng-container *ngIf="currentSession && !loadingCurrent; else noCurrentSession">
+        @if (currentSession && !loadingCurrent) {
           <div class="session-grid session-grid--summary">
             <article class="session-kv">
               <span class="session-kv__label">Estado</span>
@@ -116,110 +124,116 @@ import { CashRegisterResponse } from "./data/sales.models";
               </article>
             </div>
           </details>
-        </ng-container>
-        <ng-template #noCurrentSession>
+        } @else {
           <p class="ui-empty-state">
             Sin caja abierta. Registra el saldo inicial para comenzar una nueva sesion.
           </p>
-        </ng-template>
+        }
+
       </article>
 
-      <article class="panel panel--emphasis" *ngIf="hasOpenSession">
-        <header class="block-head">
-          <div class="summary-copy">
-            <h2>Cerrar caja actual</h2>
-            <p class="summary-copy__secondary">
-              Registra el efectivo contado para finalizar la sesion operativa.
-            </p>
-          </div>
-        </header>
+      @if (hasOpenSession) {
+        <article class="panel panel--emphasis">
+          <header class="block-head">
+            <div class="summary-copy">
+              <h2>Cerrar caja actual</h2>
+              <p class="summary-copy__secondary">
+                Registra el efectivo contado para finalizar la sesion operativa.
+              </p>
+            </div>
+          </header>
 
-        <p class="ui-page-description close-note">
-          La diferencia final se calculara al cerrar la caja.
-        </p>
+          <p class="ui-page-description close-note">
+            La diferencia final se calculara al cerrar la caja.
+          </p>
 
-        <form
-          [formGroup]="closeForm"
-          (ngSubmit)="closeCashRegister()"
-          class="form-grid"
-        >
-          <label class="field">
-            <span>Efectivo contado *</span>
-            <input
-              type="number"
-              formControlName="countedAmount"
-              min="0"
-              step="0.01"
-            />
-          </label>
-
-          <label class="field">
-            <span>Notas de cierre</span>
-            <textarea formControlName="notes" maxlength="400"></textarea>
-          </label>
-
-          <button
-            type="submit"
-            class="ui-button ui-button--danger"
-            [disabled]="closing"
-            [attr.aria-disabled]="confirmingClose || null"
+          <form
+            [formGroup]="closeForm"
+            (ngSubmit)="closeCashRegister()"
+            class="form-grid"
           >
-            {{ closing ? "Cerrando..." : "Cerrar caja" }}
-          </button>
-        </form>
-      </article>
+            <label class="field">
+              <span>Efectivo contado *</span>
+              <input
+                type="number"
+                formControlName="countedAmount"
+                min="0"
+                step="0.01"
+              />
+            </label>
 
-      <article class="panel panel--compact" *ngIf="hasOpenSession">
-        <header class="block-head">
-          <div class="summary-copy">
-            <h2>Abrir caja</h2>
-          </div>
-        </header>
+            <label class="field">
+              <span>Notas de cierre</span>
+              <textarea formControlName="notes" maxlength="400"></textarea>
+            </label>
 
-        <p class="ui-page-description compact-note">
-          Ya existe una caja abierta. Cierra la caja actual antes de abrir otra.
-        </p>
-      </article>
+            <button
+              type="submit"
+              class="ui-button ui-button--danger"
+              [disabled]="closing"
+              [attr.aria-disabled]="confirmingClose || null"
+            >
+              {{ closing ? "Cerrando..." : "Cerrar caja" }}
+            </button>
+          </form>
+        </article>
+      }
 
-      <article class="panel panel--emphasis" *ngIf="!hasOpenSession">
-        <header class="block-head">
-          <div class="summary-copy">
-            <h2>Abrir caja</h2>
-            <p class="summary-copy__secondary">
-              Registra el saldo inicial para iniciar una nueva sesion de caja.
-            </p>
-          </div>
-        </header>
+      @if (hasOpenSession) {
+        <article class="panel panel--compact">
+          <header class="block-head">
+            <div class="summary-copy">
+              <h2>Abrir caja</h2>
+            </div>
+          </header>
 
-        <form
-          [formGroup]="openForm"
-          (ngSubmit)="openCashRegister()"
-          class="form-grid"
-        >
-          <label class="field">
-            <span>Saldo inicial *</span>
-            <input
-              type="number"
-              formControlName="openingAmount"
-              min="0"
-              step="0.01"
-            />
-          </label>
+          <p class="ui-page-description compact-note">
+            Ya existe una caja abierta. Cierra la caja actual antes de abrir otra.
+          </p>
+        </article>
+      }
 
-          <label class="field">
-            <span>Notas</span>
-            <textarea formControlName="notes" maxlength="400"></textarea>
-          </label>
+      @if (!hasOpenSession) {
+        <article class="panel panel--emphasis">
+          <header class="block-head">
+            <div class="summary-copy">
+              <h2>Abrir caja</h2>
+              <p class="summary-copy__secondary">
+                Registra el saldo inicial para iniciar una nueva sesion de caja.
+              </p>
+            </div>
+          </header>
 
-          <button
-            type="submit"
-            class="ui-button ui-button--primary"
-            [disabled]="opening"
+          <form
+            [formGroup]="openForm"
+            (ngSubmit)="openCashRegister()"
+            class="form-grid"
           >
-            {{ opening ? "Abriendo..." : "Abrir caja" }}
-          </button>
-        </form>
-      </article>
+            <label class="field">
+              <span>Saldo inicial *</span>
+              <input
+                type="number"
+                formControlName="openingAmount"
+                min="0"
+                step="0.01"
+              />
+            </label>
+
+            <label class="field">
+              <span>Notas</span>
+              <textarea formControlName="notes" maxlength="400"></textarea>
+            </label>
+
+            <button
+              type="submit"
+              class="ui-button ui-button--primary"
+              [disabled]="opening"
+            >
+              {{ opening ? "Abriendo..." : "Abrir caja" }}
+            </button>
+          </form>
+        </article>
+      }
 
       <details class="panel panel--secondary lookup-panel">
         <summary class="lookup-panel__summary">
@@ -253,67 +267,77 @@ import { CashRegisterResponse } from "./data/sales.models";
         </form>
 
         <div role="status" aria-atomic="true">
-          <p *ngIf="activeLookupId !== null">Consultando caja #{{ activeLookupId }}…</p>
+          @if (activeLookupId !== null) {
+            <p>Consultando caja #{{ activeLookupId }}…</p>
+          }
         </div>
         <div role="alert">
-          <p *ngIf="lookupValidationMessage" id="cash-lookup-validation" class="ui-alert ui-alert--error">
-            {{ lookupValidationMessage }}
-          </p>
-          <p *ngIf="lookupError" class="ui-alert ui-alert--error">{{ lookupError }}</p>
+          @if (lookupValidationMessage) {
+            <p id="cash-lookup-validation" class="ui-alert ui-alert--error">
+              {{ lookupValidationMessage }}
+            </p>
+          }
+          @if (lookupError) {
+            <p class="ui-alert ui-alert--error">{{ lookupError }}</p>
+          }
         </div>
 
-        <div *ngIf="lookupSession" class="session-grid lookup-grid">
-          <article class="session-kv">
-            <span class="session-kv__label">Caja</span>
-            <strong class="session-kv__value">Caja #{{ lookupSession.id }}</strong>
-          </article>
-          <article class="session-kv">
-            <span class="session-kv__label">Estado</span>
-            <strong>
-              <span class="ui-badge session-status-badge" [ngClass]="statusBadgeClass(lookupSession.status)">
-                {{ statusLabel(lookupSession.status) }}
-              </span>
-            </strong>
-          </article>
-          <article class="session-kv">
-            <span class="session-kv__label">Apertura</span>
-            <strong class="session-kv__value">{{ formatDateTime(lookupSession.openedAt) }}</strong>
-          </article>
-          <article class="session-kv">
-            <span class="session-kv__label">Cierre</span>
-            <strong class="session-kv__value">{{ closingLabel(lookupSession.closedAt) }}</strong>
-          </article>
-          <article class="session-kv">
-            <span class="session-kv__label">Saldo inicial</span>
-            <strong class="session-kv__value">{{ formatMoney(lookupSession.openingAmount) }}</strong>
-          </article>
-          <article class="session-kv">
-            <span class="session-kv__label">Efectivo contado</span>
-            <strong class="session-kv__value">{{ moneyOrPending(lookupSession.countedAmount) }}</strong>
-          </article>
-          <article class="session-kv">
-            <span class="session-kv__label">Efectivo esperado en caja</span>
-            <strong class="session-kv__value">{{ moneyOrPending(lookupSession.expectedCashAmount) }}</strong>
-          </article>
-          <article class="session-kv">
-            <span class="session-kv__label">Diferencia de cierre</span>
-            <strong class="session-kv__value">{{ moneyOrPending(lookupSession.differenceAmount) }}</strong>
-          </article>
-        </div>
-
-        <details class="technical-details" *ngIf="lookupSession">
-          <summary class="technical-details__summary">Datos tecnicos</summary>
-          <div class="technical-grid">
+        @if (lookupSession) {
+          <div class="session-grid lookup-grid">
             <article class="session-kv">
-              <span class="session-kv__label">ID interno</span>
-              <strong class="session-kv__value">#{{ lookupSession.id }}</strong>
+              <span class="session-kv__label">Caja</span>
+              <strong class="session-kv__value">Caja #{{ lookupSession.id }}</strong>
             </article>
             <article class="session-kv">
-              <span class="session-kv__label">Usuario apertura ID</span>
-              <strong class="session-kv__value session-kv__value--mono">{{ lookupSession.openedByUserId }}</strong>
+              <span class="session-kv__label">Estado</span>
+              <strong>
+                <span class="ui-badge session-status-badge" [ngClass]="statusBadgeClass(lookupSession.status)">
+                  {{ statusLabel(lookupSession.status) }}
+                </span>
+              </strong>
+            </article>
+            <article class="session-kv">
+              <span class="session-kv__label">Apertura</span>
+              <strong class="session-kv__value">{{ formatDateTime(lookupSession.openedAt) }}</strong>
+            </article>
+            <article class="session-kv">
+              <span class="session-kv__label">Cierre</span>
+              <strong class="session-kv__value">{{ closingLabel(lookupSession.closedAt) }}</strong>
+            </article>
+            <article class="session-kv">
+              <span class="session-kv__label">Saldo inicial</span>
+              <strong class="session-kv__value">{{ formatMoney(lookupSession.openingAmount) }}</strong>
+            </article>
+            <article class="session-kv">
+              <span class="session-kv__label">Efectivo contado</span>
+              <strong class="session-kv__value">{{ moneyOrPending(lookupSession.countedAmount) }}</strong>
+            </article>
+            <article class="session-kv">
+              <span class="session-kv__label">Efectivo esperado en caja</span>
+              <strong class="session-kv__value">{{ moneyOrPending(lookupSession.expectedCashAmount) }}</strong>
+            </article>
+            <article class="session-kv">
+              <span class="session-kv__label">Diferencia de cierre</span>
+              <strong class="session-kv__value">{{ moneyOrPending(lookupSession.differenceAmount) }}</strong>
             </article>
           </div>
-        </details>
+        }
+
+        @if (lookupSession) {
+          <details class="technical-details">
+            <summary class="technical-details__summary">Datos tecnicos</summary>
+            <div class="technical-grid">
+              <article class="session-kv">
+                <span class="session-kv__label">ID interno</span>
+                <strong class="session-kv__value">#{{ lookupSession.id }}</strong>
+              </article>
+              <article class="session-kv">
+                <span class="session-kv__label">Usuario apertura ID</span>
+                <strong class="session-kv__value session-kv__value--mono">{{ lookupSession.openedByUserId }}</strong>
+              </article>
+            </div>
+          </details>
+        }
       </details>
     </section>
   `,

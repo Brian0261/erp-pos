@@ -4,7 +4,9 @@
       <h1 id="sales-title" tabindex="-1" class="ui-page-title">{{ cashier ? 'Mis ventas' : 'Ventas' }}</h1>
       <p class="ui-page-description">Consulta y seguimiento comercial</p>
     </div>
-    <span class="result-total" *ngIf="result"><strong>{{ result.totalItems }}</strong> resultados</span>
+    @if (result) {
+      <span class="result-total"><strong>{{ result.totalItems }}</strong> resultados</span>
+    }
   </header>
 
   <form [formGroup]="filterForm" (ngSubmit)="applyFilters()" aria-label="Búsqueda y filtros de ventas">
@@ -29,8 +31,10 @@
     </div>
 
     <div class="periods" role="group" aria-label="Período comercial">
-      <button *ngFor="let period of periods" type="button" class="ui-button ui-button--secondary"
-        [attr.aria-pressed]="isPeriod(period.key)" (click)="choosePeriod(period.key)">{{ period.label }}</button>
+      @for (period of periods; track period.key) {
+        <button type="button" class="ui-button ui-button--secondary"
+          [attr.aria-pressed]="isPeriod(period.key)" (click)="choosePeriod(period.key)">{{ period.label }}</button>
+      }
       <button type="button" class="ui-button ui-button--secondary" aria-controls="sales-advanced"
         [attr.aria-expanded]="filtersOpen" (click)="openCustomPeriod()">Personalizado</button>
     </div>
@@ -45,7 +49,9 @@
             <option value="">Todos</option><option value="COMPLETED">Registrada</option><option value="VOIDED">Anulada</option>
           </select></label>
           <label>Sesión de caja<input type="number" min="1" step="1" formControlName="cashRegisterSessionId"></label>
-          <label *ngIf="canFilterUser">Usuario<input formControlName="createdBy" autocomplete="off"></label>
+          @if (canFilterUser) {
+            <label>Usuario<input formControlName="createdBy" autocomplete="off"></label>
+          }
         </div>
         <p class="hint">Los días seleccionados se incluyen completos en America/Lima.</p>
       </fieldset>
@@ -56,80 +62,112 @@
             <option value="">Todos</option><option value="true">Con documento</option><option value="false">Sin documento</option>
           </select></label>
           <label>Estado documental<select aria-label="Estado documental" formControlName="documentStatus">
-            <option value="">Todos</option><option *ngFor="let option of documentStatuses" [value]="option[0]">{{ option[1] }}</option>
+            <option value="">Todos</option>@for (option of documentStatuses; track option[0]) {
+              <option [value]="option[0]">{{ option[1] }}</option>
+            }
           </select></label>
         </div>
       </fieldset>
       <button type="submit" class="ui-button ui-button--primary">Aplicar filtros</button>
     </div>
-    <p *ngIf="validationError && invalidField !== 'saleNumber' && invalidField !== 'saleNumberPrefix'" role="alert" class="ui-alert ui-alert--error">{{ validationError }}</p>
+    @if (validationError && invalidField !== 'saleNumber' && invalidField !== 'saleNumberPrefix') {
+      <p role="alert" class="ui-alert ui-alert--error">{{ validationError }}</p>
+    }
   </form>
 
-  <div class="applied" *ngIf="criteria.length || errorMessage">
-    <ul *ngIf="criteria.length" aria-label="Criterios aplicados">
-      <li *ngFor="let criterion of criteria" class="ui-badge">{{ criterion }}</li>
-    </ul>
-    <button type="button" class="ui-button ui-button--secondary" (click)="resetFilters()">Limpiar filtros</button>
-  </div>
+  @if (criteria.length || errorMessage) {
+    <div class="applied">
+      @if (criteria.length) {
+        <ul aria-label="Criterios aplicados">
+          @for (criterion of criteria; track criterion) {
+            <li class="ui-badge">{{ criterion }}</li>
+          }
+        </ul>
+      }
+      <button type="button" class="ui-button ui-button--secondary" (click)="resetFilters()">Limpiar filtros</button>
+    </div>
+  }
 
   <div class="results" [attr.aria-busy]="loading">
-    <p *ngIf="loading" role="status" class="ui-alert ui-alert--info">Consultando ventas…</p>
-    <div *ngIf="errorMessage" class="ui-alert ui-alert--error">
-      <p role="alert">{{ errorMessage }}</p>
-      <button *ngIf="canRetry" type="button" class="ui-button ui-button--secondary" (click)="refresh()">Reintentar</button>
-    </div>
-    <p *ngIf="result && !sales.length" class="ui-empty-state" role="status">No hay ventas para los filtros aplicados.</p>
-    <div *ngIf="sales.length" class="ui-table-wrapper" tabindex="0" role="region" aria-label="Resultados de ventas">
-      <table class="ui-table sales-table">
-        <caption class="visually-hidden">Ventas en orden de fecha descendente</caption>
-        <thead><tr>
-          <th scope="col">Venta <span class="compact-meta">y fecha</span></th>
-          <th scope="col" class="date-column">Fecha y hora</th>
-          <th scope="col" class="state-column">Estado comercial</th>
-          <th scope="col"><span class="compact-meta">Estado / </span>Documento</th>
-          <th scope="col" class="cell-number">Total</th>
-          <th scope="col" aria-label="Detalle"><span class="detail-long">Detalle</span><span class="detail-short" aria-hidden="true">Ver</span></th>
-        </tr></thead>
-        <tbody>
-          <tr *ngFor="let sale of sales">
-            <th scope="row" class="sale-reference"><strong>{{ sale.saleNumber }}</strong>
-              <span class="compact-meta secondary">{{ formatDate(sale.soldAt) }}</span></th>
-            <td class="date-column">{{ formatDate(sale.soldAt) }}</td>
-            <td class="state-column"><ng-container *ngTemplateOutlet="commercialState"></ng-container></td>
-            <td class="document-cell">
-              <ng-template #commercialState><span class="ui-badge" [class.ui-badge--danger]="sale.status === 'VOIDED'"
-                [class.ui-badge--success]="sale.status === 'COMPLETED'">{{ saleStatusLabel(sale.status) }}</span></ng-template>
-              <div class="compact-meta"><ng-container *ngTemplateOutlet="commercialState"></ng-container></div>
-              <ng-container *ngIf="listDocumentView(sale.billingSummary) as doc">
-                <strong class="document-identity">{{ doc.primary }}</strong>
-                <span class="document-state" [attr.data-tone]="doc.tone">{{ doc.secondary }}</span>
-              </ng-container>
-            </td>
-            <td class="cell-number">{{ formatCurrency(sale.totalAmount) }}</td>
-            <td><a class="ui-button ui-button--secondary detail-link" [routerLink]="['/ventas', sale.id]" [queryParams]="listContext"
-              [attr.data-sale-id]="sale.id" (click)="rememberDetail(sale.id)" [attr.aria-label]="'Ver detalle de venta ' + sale.saleNumber">Ver <span class="detail-long">detalle</span></a></td>
-          </tr>
-        </tbody>
-      </table>
-    </div>
+    @if (loading) {
+      <p role="status" class="ui-alert ui-alert--info">Consultando ventas…</p>
+    }
+    @if (errorMessage) {
+      <div class="ui-alert ui-alert--error">
+        <p role="alert">{{ errorMessage }}</p>
+        @if (canRetry) {
+          <button type="button" class="ui-button ui-button--secondary" (click)="refresh()">Reintentar</button>
+        }
+      </div>
+    }
+    @if (result && !sales.length) {
+      <p class="ui-empty-state" role="status">No hay ventas para los filtros aplicados.</p>
+    }
+    @if (sales.length) {
+      <div class="ui-table-wrapper" tabindex="0" role="region" aria-label="Resultados de ventas">
+        <table class="ui-table sales-table">
+          <caption class="visually-hidden">Ventas en orden de fecha descendente</caption>
+          <thead><tr>
+            <th scope="col">Venta <span class="compact-meta">y fecha</span></th>
+            <th scope="col" class="date-column">Fecha y hora</th>
+            <th scope="col" class="state-column">Estado comercial</th>
+            <th scope="col"><span class="compact-meta">Estado / </span>Documento</th>
+            <th scope="col" class="cell-number">Total</th>
+            <th scope="col" aria-label="Detalle"><span class="detail-long">Detalle</span><span class="detail-short" aria-hidden="true">Ver</span></th>
+          </tr></thead>
+          <tbody>
+            @for (sale of sales; track sale.id) {
+              <tr>
+                <th scope="row" class="sale-reference"><strong>{{ sale.saleNumber }}</strong>
+                  <span class="compact-meta secondary">{{ formatDate(sale.soldAt) }}</span></th>
+                <td class="date-column">{{ formatDate(sale.soldAt) }}</td>
+                <td class="state-column"><ng-container *ngTemplateOutlet="commercialState"></ng-container></td>
+                <td class="document-cell">
+                  <ng-template #commercialState><span class="ui-badge" [class.ui-badge--danger]="sale.status === 'VOIDED'"
+                    [class.ui-badge--success]="sale.status === 'COMPLETED'">{{ saleStatusLabel(sale.status) }}</span></ng-template>
+                  <div class="compact-meta"><ng-container *ngTemplateOutlet="commercialState"></ng-container></div>
+                  @if (listDocumentView(sale.billingSummary); as doc) {
+                    <strong class="document-identity">{{ doc.primary }}</strong>
+                    <span class="document-state" [attr.data-tone]="doc.tone">{{ doc.secondary }}</span>
+                  }
+                </td>
+                <td class="cell-number">{{ formatCurrency(sale.totalAmount) }}</td>
+                <td><a class="ui-button ui-button--secondary detail-link" [routerLink]="['/ventas', sale.id]" [queryParams]="listContext"
+                  [attr.data-sale-id]="sale.id" (click)="rememberDetail(sale.id)" [attr.aria-label]="'Ver detalle de venta ' + sale.saleNumber">Ver <span class="detail-long">detalle</span></a></td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
   </div>
 
-  <footer class="results-footer" *ngIf="applied">
-    <div role="status" aria-live="polite" class="page-copy" *ngIf="result && sales.length">
-      <strong>{{ resultRange }}</strong><span>Página {{ result.page + 1 }} de {{ result.totalPages }}</span>
-    </div>
-    <nav *ngIf="result && sales.length" aria-label="Páginas de ventas" class="pages">
-      <button type="button" class="ui-button ui-button--secondary" [disabled]="result.page === 0" (click)="goToPage(result.page - 1)">Anterior</button>
-      <button *ngFor="let page of pageNumbers" type="button" class="ui-button ui-button--secondary"
-        [attr.aria-label]="'Página ' + (page + 1)" [attr.aria-current]="page === result.page ? 'page' : null"
-        (click)="page !== result.page && goToPage(page)">{{ page + 1 }}</button>
-      <button type="button" class="ui-button ui-button--secondary" [disabled]="result.page + 1 >= reachablePages" (click)="goToPage(result.page + 1)">Siguiente</button>
-    </nav>
-    <div class="page-tools">
-      <label>Por página<select #pageSize aria-label="Por página" [value]="applied.size" (change)="changeSize(pageSize.value)">
-        <option *ngFor="let size of sizes" [value]="size" [selected]="applied.size === size">{{ size }}</option>
-      </select></label>
-      <button type="button" class="ui-button ui-button--secondary" [disabled]="loading" (click)="refresh()">Actualizar resultados</button>
-    </div>
-  </footer>
+  @if (applied) {
+    <footer class="results-footer">
+      @if (result && sales.length) {
+        <div role="status" aria-live="polite" class="page-copy">
+          <strong>{{ resultRange }}</strong><span>Página {{ result.page + 1 }} de {{ result.totalPages }}</span>
+        </div>
+      }
+      @if (result && sales.length) {
+        <nav aria-label="Páginas de ventas" class="pages">
+          <button type="button" class="ui-button ui-button--secondary" [disabled]="result.page === 0" (click)="goToPage(result.page - 1)">Anterior</button>
+          @for (page of pageNumbers; track page) {
+            <button type="button" class="ui-button ui-button--secondary"
+              [attr.aria-label]="'Página ' + (page + 1)" [attr.aria-current]="page === result.page ? 'page' : null"
+              (click)="page !== result.page && goToPage(page)">{{ page + 1 }}</button>
+          }
+          <button type="button" class="ui-button ui-button--secondary" [disabled]="result.page + 1 >= reachablePages" (click)="goToPage(result.page + 1)">Siguiente</button>
+        </nav>
+      }
+      <div class="page-tools">
+        <label>Por página<select #pageSize aria-label="Por página" [value]="applied.size" (change)="changeSize(pageSize.value)">
+          @for (size of sizes; track size) {
+            <option [value]="size" [selected]="applied.size === size">{{ size }}</option>
+          }
+        </select></label>
+        <button type="button" class="ui-button ui-button--secondary" [disabled]="loading" (click)="refresh()">Actualizar resultados</button>
+      </div>
+    </footer>
+  }
 </section>
