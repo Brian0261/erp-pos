@@ -1,6 +1,6 @@
 import { formatCommercialInstant } from "../../shared/utils/commercial-date";
 import { CommonModule } from "@angular/common";
-import { Component, DoCheck, ElementRef, HostListener, OnDestroy, OnInit, ViewChild } from "@angular/core";
+import { ChangeDetectorRef, Component, DoCheck, ElementRef, HostListener, Injector, OnDestroy, OnInit, ViewChild, afterNextRender, inject } from "@angular/core";
 import { ActivatedRoute, Params, RouterLink } from "@angular/router";
 import { Subscription, timeout } from "rxjs";
 import { AuthService } from "../../core/auth/auth.service";
@@ -49,11 +49,15 @@ export class SaleDetailPageComponent implements OnInit, OnDestroy, DoCheck {
   private readonly currency = new Intl.NumberFormat("es-PE", { style: "currency", currency: "PEN", minimumFractionDigits: 2, maximumFractionDigits: 2 });
 
 
+  private readonly changeDetector = inject(ChangeDetectorRef);
+  private readonly injector = inject(Injector);
+
   constructor(private readonly route: ActivatedRoute, private readonly salesService: SalesService,
     private readonly documents: ElectronicDocumentService, private readonly auth: AuthService,
     private readonly returnFocus: SalesReturnFocus, private readonly voidAttempts: SaleVoidAttempts) {}
   ngOnInit(): void {
     this.credential = this.auth.getToken();
+    this.routeSubscription.add(this.auth.credentialChanges$.subscribe(() => this.checkSession()));
     this.routeSubscription.add(this.route.queryParamMap.subscribe(params => {
       this.listContext = salesContext(filtersFromContext(params));
     }));
@@ -66,11 +70,13 @@ export class SaleDetailPageComponent implements OnInit, OnDestroy, DoCheck {
   @HostListener("window:storage")
   @HostListener("window:focus")
   checkSession(): void {
-    if (this.credential === this.auth.getToken()) return;
+    if (!this.credential || this.credential === this.auth.getToken()) return;
+    this.credential = null;
     this.generation++; this.documentGeneration++; this.cancelReads(); this.sale = null;
     this.currentUser = null; this.billingDocument = null; this.loading = false; this.documentPhase = "error";
     this.successMessage = ""; this.canRetrySale = false;
     this.errorMessage = "La sesión cambió. Vuelve a abrir la venta con la sesión actual.";
+    this.changeDetector.markForCheck();
   }
   private cancelReads(): void {
     this.saleSubscription.unsubscribe(); this.documentSubscription.unsubscribe(); this.profileSubscription.unsubscribe();
@@ -95,6 +101,7 @@ export class SaleDetailPageComponent implements OnInit, OnDestroy, DoCheck {
     this.sale = null; this.billingDocument = null; this.currentUser = null;
     this.loading = false; this.documentPhase = "error"; this.canRetrySale = false; this.successMessage = "";
     this.errorMessage = "Sesión vencida. Inicia sesión para consultar esta venta.";
+    this.changeDetector.markForCheck();
   }
   private loadSale(rawId: string | null): void {
     const generation = ++this.generation;
@@ -102,16 +109,22 @@ export class SaleDetailPageComponent implements OnInit, OnDestroy, DoCheck {
     this.sale = null; this.billingDocument = null; this.currentUser = null; this.errorMessage = ""; this.billingErrorMessage = "";
     this.successMessage = ""; this.canRetrySale = false;
     this.loading = true; this.documentPhase = "loading";
+    this.changeDetector.markForCheck();
     const id = rawId && /^\d+$/.test(rawId) ? Number(rawId) : 0;
     if (!Number.isSafeInteger(id) || id <= 0) { this.loading = false; this.errorMessage = "Identificador de venta no válido."; return; }
     if (!this.current(generation)) { this.loading = false; this.errorMessage = "Inicia sesión para consultar esta venta."; return; }
     const context = createBoundAuthContext(this.credential);
     this.profileSubscription = this.auth.me(context).pipe(timeout(15_000)).subscribe({
-      next: actor => { if (this.current(generation)) this.currentUser = actor; },
+      next: actor => {
+        if (!this.current(generation)) return;
+        this.currentUser = actor;
+        this.changeDetector.markForCheck();
+      },
       error: error => {
         if (!this.current(generation)) return;
         if (error?.status === 401) this.expireSession();
         else this.currentUser = null;
+        this.changeDetector.markForCheck();
       },
     });
     if (!this.current(generation)) return;
@@ -120,14 +133,20 @@ export class SaleDetailPageComponent implements OnInit, OnDestroy, DoCheck {
         if (!this.current(generation)) return;
         this.loading = false;
         if (sale?.id !== id || !Array.isArray(sale.items) || !Array.isArray(sale.payments)) {
-          this.errorMessage = "No se pudo verificar la venta solicitada."; this.canRetrySale = true; return;
+          this.errorMessage = "No se pudo verificar la venta solicitada.";
+          this.canRetrySale = true;
+          this.changeDetector.markForCheck();
+          return;
         }
         this.sale = sale;
         if (sale.status === "VOIDED" && this.route.snapshot.queryParamMap.get("status") === "voided") {
           this.successMessage = "Anulación confirmada.";
         }
         this.retryDocument();
-        queueMicrotask(() => { if (this.current(generation)) this.title?.nativeElement.focus({ preventScroll: true }); });
+        afterNextRender(() => {
+          if (this.current(generation)) this.title?.nativeElement.focus({ preventScroll: true });
+        }, { injector: this.injector });
+        this.changeDetector.markForCheck();
       },
       error: error => {
         if (!this.current(generation)) return;
@@ -136,6 +155,7 @@ export class SaleDetailPageComponent implements OnInit, OnDestroy, DoCheck {
         this.canRetrySale = ![403, 404, 422].includes(error?.status);
         this.errorMessage = error?.status === 403 || error?.status === 422 ? "No tienes permiso para consultar esta venta."
           : error?.status === 404 ? "La venta no existe o no está disponible." : "No se pudo consultar la venta. Reintenta la consulta.";
+        this.changeDetector.markForCheck();
       },
     });
   }
@@ -144,6 +164,7 @@ export class SaleDetailPageComponent implements OnInit, OnDestroy, DoCheck {
     this.documentSubscription.unsubscribe();
     const generation = this.generation, documentGeneration = ++this.documentGeneration, saleId = this.sale.id;
     this.documentPhase = "loading"; this.billingDocument = null; this.billingErrorMessage = "";
+    this.changeDetector.markForCheck();
     this.documentSubscription = this.documents.listBySaleId(saleId, createBoundAuthContext(this.credential)).pipe(timeout(20_000)).subscribe({
       next: rows => {
         if (!this.current(generation) || documentGeneration !== this.documentGeneration || this.sale?.id !== saleId) return;
@@ -154,6 +175,7 @@ export class SaleDetailPageComponent implements OnInit, OnDestroy, DoCheck {
         } catch (error) {
           this.documentFailure(error);
         }
+        this.changeDetector.markForCheck();
       },
       error: error => { if (this.current(generation) && documentGeneration === this.documentGeneration) this.documentFailure(error); },
     });
@@ -161,6 +183,7 @@ export class SaleDetailPageComponent implements OnInit, OnDestroy, DoCheck {
   private documentFailure(error: unknown): void {
     if ((error as { status?: number } | null)?.status === 401) { this.expireSession(); return; }
     this.billingDocument = null; this.documentPhase = "error"; this.billingErrorMessage = documentReadError(error);
+    this.changeDetector.markForCheck();
   }
   private viewFor(doc: ElectronicDocumentResponse) {
     return documentView({ hasElectronicDocument: true, documentId: doc?.id, documentType: doc?.documentType,

@@ -1,5 +1,5 @@
 import { CommonModule } from "@angular/common";
-import { Component, OnInit } from "@angular/core";
+import { ChangeDetectorRef, Component, OnInit, inject } from "@angular/core";
 import {
   FormArray,
   FormBuilder,
@@ -285,6 +285,8 @@ const UNIT_COST_PATTERN = /^(?:0\.(?:0[1-9]|[1-9]\d?)|[1-9]\d*(?:\.\d{1,2})?)$/;
           </form>
         }
       </section>
+    } @else if (errorMessage) {
+      <p class="ui-alert ui-alert--error" role="alert">{{ errorMessage }}</p>
     }
   `,
     styles: [
@@ -559,6 +561,8 @@ export class PurchaseOrderEditPageComponent implements OnInit {
   successMessage = "";
   submitAttempted = false;
 
+  private readonly changeDetector = inject(ChangeDetectorRef);
+
   constructor(
     private readonly formBuilder: FormBuilder,
     private readonly route: ActivatedRoute,
@@ -780,12 +784,14 @@ export class PurchaseOrderEditPageComponent implements OnInit {
           this.items.push(this.createItemGroup());
           this.selectedProducts.push(null);
         }
+        this.changeDetector.markForCheck();
       },
       error: (error: unknown) => {
         this.errorMessage = toHttpErrorMessage(
           error,
           "No se pudieron cargar datos de la orden para edicion.",
         );
+        this.changeDetector.markForCheck();
       },
     });
   }

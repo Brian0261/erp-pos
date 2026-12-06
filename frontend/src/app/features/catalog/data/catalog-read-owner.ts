@@ -12,8 +12,10 @@ export class CatalogReadOwner {
 
   open(): boolean {
     if (this.retired) return false;
+    if (this.context) return this.current();
     try {
       this.context = createBoundAuthContext(this.auth.getToken());
+      this.subscriptions.add(this.auth.credentialChanges$.subscribe(() => this.current()));
       return true;
     } catch {
       this.retire();

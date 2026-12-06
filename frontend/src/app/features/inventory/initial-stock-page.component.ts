@@ -1,5 +1,5 @@
 import { CommonModule } from "@angular/common";
-import { Component, OnDestroy, OnInit } from "@angular/core";
+import { ChangeDetectorRef, inject, Component, OnDestroy, OnInit } from "@angular/core";
 import {
   AbstractControl,
   FormBuilder,
@@ -406,6 +406,8 @@ import { WarehouseService } from "./data/warehouse.service";
 
   private readonly destroy$ = new Subject<void>();
 
+  private readonly changeDetector = inject(ChangeDetectorRef);
+
   constructor(
     private readonly formBuilder: FormBuilder,
     private readonly warehouseService: WarehouseService,
@@ -505,12 +507,14 @@ import { WarehouseService } from "./data/warehouse.service";
       .subscribe({
         next: (warehouses) => {
           this.warehouses = warehouses;
+          this.changeDetector.markForCheck();
         },
         error: (error: unknown) => {
           this.errorMessage = toHttpErrorMessage(
             error,
             "No se pudieron cargar almacenes.",
           );
+          this.changeDetector.markForCheck();
         },
       });
   }

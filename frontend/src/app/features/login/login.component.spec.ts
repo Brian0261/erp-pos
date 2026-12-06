@@ -1,6 +1,6 @@
 import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { Component, provideZoneChangeDetection } from '@angular/core';
+import { Component, provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { NavigationEnd, provideRouter, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
@@ -40,7 +40,7 @@ describe('LoginComponent session ownership', () => {
     saved = localStorage.getItem(key);
     localStorage.removeItem(key);
     TestBed.configureTestingModule({providers: [
-      provideRouter(probeRoutes), provideZoneChangeDetection(),
+      provideRouter(probeRoutes), provideZonelessChangeDetection(),
       provideHttpClient(withInterceptors([jwtInterceptor])), provideHttpClientTesting(),
     ]});
     auth = TestBed.inject(AuthService);
@@ -66,27 +66,32 @@ describe('LoginComponent session ownership', () => {
     return harness.navigateByUrl('/login', LoginComponent);
   }
 
-  function prepare(page: LoginComponent, username = 'synthetic-user') {
-    page.form.setValue({usernameOrEmail: username, password: 'synthetic-input'});
-    harness.detectChanges();
+  async function prepare(username = 'synthetic-user') {
+    const root = harness.routeNativeElement!;
+    for (const [control, value] of [['usernameOrEmail', username], ['password', 'synthetic-input']]) {
+      const input = root.querySelector<HTMLInputElement>('input[formcontrolname="' + control + '"]')!;
+      input.value = value;
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    }
+    await harness.fixture.whenStable();
   }
 
   function postLogin() {
     return http.expectOne(r => r.method === 'POST' && r.url.endsWith('/auth/login'));
   }
 
-  function submit(page: LoginComponent, username?: string) {
-    prepare(page, username);
+  async function submit(username?: string) {
+    await prepare(username);
     (harness.routeNativeElement!.querySelector('button[type=submit]') as HTMLButtonElement).click();
-    harness.detectChanges();
+    await harness.fixture.whenStable();
     return postLogin();
   }
 
   async function appDestination() {
     await harness.navigateByUrl('/dashboard');
-    harness.detectChanges();
+    await harness.fixture.whenStable();
     http.expectOne(me).flush(profile(keep));
-    harness.detectChanges();
+    await harness.fixture.whenStable();
   }
 
   async function replaceFromDocument(value: string | null) {
@@ -104,7 +109,7 @@ describe('LoginComponent session ownership', () => {
       if (value === null) storage.removeItem(key);
       else storage.setItem(key, value);
       expect((await delivered).isTrusted).toBe(true);
-      harness.detectChanges();
+      await harness.fixture.whenStable();
     } finally {
       if (notify) window.removeEventListener('storage', notify);
       frame.remove();
@@ -113,12 +118,12 @@ describe('LoginComponent session ownership', () => {
 
   it('legitimate login persists, settles and routes through the real shell', async () => {
     const page = await loginPage();
-    const request = submit(page);
+    const request = await submit();
     expect(page.loading).toBe(true);
     const done = ended('/dashboard');
     request.flush(credential(a));
     await done;
-    harness.detectChanges();
+    await harness.fixture.whenStable();
     http.expectOne(me).flush(profile(a));
     expect(auth.getToken()).toBe(a);
     expect(page.loading).toBe(false);
@@ -127,17 +132,19 @@ describe('LoginComponent session ownership', () => {
 
   it('genuine 401 remains visible and a later valid attempt succeeds', async () => {
     const page = await loginPage();
-    const failed = submit(page);
+    const failed = await submit();
     failed.flush(null, {status:401,statusText:'Synthetic denial'});
-    harness.detectChanges();
+    await harness.fixture.whenStable();
     expect(page.errorMessage).toMatch(/Credenciales/);
+    expect(harness.routeNativeElement?.querySelector('.error')?.textContent).toMatch(/Credenciales/);
+    expect(harness.routeNativeElement?.querySelector<HTMLButtonElement>('button[type=submit]')?.disabled).toBe(false);
     expect(page.loading).toBe(false);
     expect(auth.getToken()).toBeNull();
-    const valid = submit(page);
+    const valid = await submit();
     const done = ended('/dashboard');
     valid.flush(credential(b));
     await done;
-    harness.detectChanges();
+    await harness.fixture.whenStable();
     http.expectOne(me).flush(profile(b));
     expect(auth.getToken()).toBe(b);
   });
@@ -145,7 +152,7 @@ describe('LoginComponent session ownership', () => {
   it('leaving Login destroys the owner before the response', async () => {
     localStorage.setItem(key, keep);
     const page = await loginPage();
-    const request = submit(page);
+    const request = await submit();
     await appDestination();
     expect(harness.routeNativeElement!.querySelector('app-login')).toBeNull();
     expect(request.cancelled).toBe(true);
@@ -155,18 +162,18 @@ describe('LoginComponent session ownership', () => {
 
   it('cancels on local logout and permits a new login in the same view', async () => {
     const page = await loginPage();
-    const request = submit(page);
+    const request = await submit();
     auth.logout();
     expect(request.cancelled).toBe(true);
     expect(auth.getToken()).toBeNull();
     expect(router.url).toBe('/login');
     expect(page.loading).toBe(false);
 
-    const fresh = submit(page);
+    const fresh = await submit();
     const done = ended('/dashboard');
     fresh.flush(credential(b));
     await done;
-    harness.detectChanges();
+    await harness.fixture.whenStable();
     http.expectOne(me).flush(profile(b));
     expect(auth.getToken()).toBe(b);
   });
@@ -174,7 +181,7 @@ describe('LoginComponent session ownership', () => {
   it('native cross-document logout invalidates a pending login', async () => {
     localStorage.setItem(key, keep);
     const page = await loginPage();
-    const request = submit(page);
+    const request = await submit();
     await replaceFromDocument(null);
     expect(request.cancelled).toBe(true);
     expect(auth.getToken()).toBeNull();
@@ -183,7 +190,7 @@ describe('LoginComponent session ownership', () => {
 
   it('cancels a pending Login when another document establishes session B', async () => {
     const page = await loginPage();
-    const request = submit(page);
+    const request = await submit();
     await replaceFromDocument(b);
     expect(request.cancelled).toBe(true);
     expect(auth.getToken()).toBe(b);
@@ -194,13 +201,15 @@ describe('LoginComponent session ownership', () => {
 
   it('retains B after a new mount cancels its predecessor', async () => {
     localStorage.setItem(key, keep);
-    const original = submit(await loginPage(), 'synthetic-a');
+    await loginPage();
+    const original = await submit('synthetic-a');
     await appDestination();
-    const replacement = submit(await loginPage(), 'synthetic-b');
+    await loginPage();
+    const replacement = await submit('synthetic-b');
     const done = ended('/dashboard');
     replacement.flush(credential(b));
     await done;
-    harness.detectChanges();
+    await harness.fixture.whenStable();
     http.expectOne(me).flush(profile(b));
     expect(original.cancelled).toBe(true);
     expect(auth.getToken()).toBe(b);
@@ -208,14 +217,14 @@ describe('LoginComponent session ownership', () => {
 
   it('the actual disabled form suppresses a second trusted Enter', async () => {
     const page = await loginPage();
-    prepare(page);
+    await prepare();
     const input = harness.routeNativeElement!.querySelector('input[formcontrolname=password]') as HTMLInputElement;
     const trusted: boolean[] = [];
     input.addEventListener('keydown', e => { if (e.key === 'Enter') trusted.push(e.isTrusted); });
     input.focus();
     await userEvent.keyboard('{Enter}');
     const req = postLogin();
-    harness.detectChanges();
+    await harness.fixture.whenStable();
     expect((harness.routeNativeElement!.querySelector('button[type=submit]') as HTMLButtonElement).disabled).toBe(true);
     await userEvent.keyboard('{Enter}');
     http.expectNone(r => r.url.endsWith('/auth/login'));

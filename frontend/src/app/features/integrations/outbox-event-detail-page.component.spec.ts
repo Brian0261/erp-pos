@@ -82,9 +82,10 @@ describe("S9 Outbox detail ownership", () => {
   };
   const start = async () => {
     const page = await go(71);
+    router.fixture.autoDetectChanges();
     profile();
     byId().flush(event());
-    router.detectChanges();
+    await router.fixture.whenStable();
     return page;
   };
   const retry = (page: OutboxEventDetailPageComponent, current = event()) => {

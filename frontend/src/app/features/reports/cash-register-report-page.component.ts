@@ -1,6 +1,6 @@
 import { CommonModule } from "@angular/common";
 import { HttpContext, HttpErrorResponse } from "@angular/common/http";
-import { Component, DoCheck, HostListener, OnDestroy, OnInit } from "@angular/core";
+import { ChangeDetectorRef, inject, Component, DoCheck, HostListener, OnDestroy, OnInit } from "@angular/core";
 import { FormBuilder, ReactiveFormsModule } from "@angular/forms";
 import { Subscription, take } from "rxjs";
 
@@ -219,6 +219,8 @@ export class CashRegisterReportPageComponent implements OnInit, OnDestroy, DoChe
   private readonly scope = new Subscription();
   private pending: Subscription | null = null;
 
+  private readonly changeDetector = inject(ChangeDetectorRef);
+
   constructor(
     private readonly formBuilder: FormBuilder,
     private readonly authService: AuthService,
@@ -234,12 +236,14 @@ export class CashRegisterReportPageComponent implements OnInit, OnDestroy, DoChe
       return;
     }
     this.context = context;
+    this.scope.add(this.authService.credentialChanges$.subscribe(() => this.checkSession()));
     this.statusMessage = "Validando permisos…";
     this.scope.add(this.filtersForm.controls.cashRegisterId.valueChanges.subscribe(() => {
       if (!this.ownsView() || !this.canView) return;
       const hadQuery = this.queriedId !== null;
       this.clearQuery();
       this.statusMessage = hadQuery ? "Consulta descartada. Pulsa Consultar con el nuevo ID." : "";
+      this.changeDetector.markForCheck();
     }));
     this.scope.add(this.authService.me(context).pipe(take(1)).subscribe({
       next: user => {
@@ -250,6 +254,7 @@ export class CashRegisterReportPageComponent implements OnInit, OnDestroy, DoChe
         }
         this.canView = true;
         this.statusMessage = "Introduce un ID y pulsa Consultar.";
+        this.changeDetector.markForCheck();
       },
       error: () => {
         if (this.ownsView()) this.retire("No se pudo validar permisos del usuario.");
@@ -292,6 +297,7 @@ export class CashRegisterReportPageComponent implements OnInit, OnDestroy, DoChe
     this.statusMessage = "";
     this.permissionMessage = message;
     this.filtersForm.reset({ cashRegisterId: "" }, { emitEvent: false });
+    this.changeDetector.markForCheck();
   }
 
   private clearQuery(): void {
@@ -320,6 +326,7 @@ export class CashRegisterReportPageComponent implements OnInit, OnDestroy, DoChe
     this.queriedId = id;
     this.loading = true;
     this.statusMessage = "Consultando caja #" + id + "…";
+    this.changeDetector.markForCheck();
     const ownsRead = () => this.ownsView() && this.pending === active && this.queriedId === id;
     active.add(this.reportsService.cashRegister(id, context).pipe(take(1)).subscribe({
       next: response => {
@@ -329,6 +336,7 @@ export class CashRegisterReportPageComponent implements OnInit, OnDestroy, DoChe
         this.statusMessage = "";
         if (!response || !Array.isArray(response.salesByPaymentMethod)) {
           this.errorMessage = "La respuesta del reporte no es válida.";
+          this.changeDetector.markForCheck();
           return;
         }
         this.report = {
@@ -343,6 +351,7 @@ export class CashRegisterReportPageComponent implements OnInit, OnDestroy, DoChe
             amount: this.numberOf(row.amount),
           })),
         };
+        this.changeDetector.markForCheck();
       },
       error: (error: unknown) => {
         if (!ownsRead()) return;
@@ -357,6 +366,7 @@ export class CashRegisterReportPageComponent implements OnInit, OnDestroy, DoChe
         this.errorMessage = error instanceof HttpErrorResponse && error.status === 404
           ? "No se encontró un reporte para la caja #" + id + "."
           : toHttpErrorMessage(error, "No se pudo cargar el reporte de caja.");
+        this.changeDetector.markForCheck();
       },
     }));
   }

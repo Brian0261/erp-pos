@@ -1,5 +1,5 @@
 import { CommonModule } from "@angular/common";
-import { Component, DestroyRef, inject } from "@angular/core";
+import { ChangeDetectorRef, Component, DestroyRef, inject } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { finalize } from "rxjs";
 import { FormBuilder, ReactiveFormsModule, Validators } from "@angular/forms";
@@ -254,6 +254,7 @@ import { AuthService } from "../../core/auth/auth.service";
 })
 export class LoginComponent {
   private readonly destroyRef = inject(DestroyRef);
+  private readonly changeDetector = inject(ChangeDetectorRef);
   loading = false;
   errorMessage = "";
 
@@ -280,7 +281,11 @@ export class LoginComponent {
 
     this.authService.login(this.form.getRawValue()).pipe(
       takeUntilDestroyed(this.destroyRef),
-      finalize(() => { if (!this.destroyRef.destroyed) this.loading = false; }),
+      finalize(() => {
+        if (this.destroyRef.destroyed) return;
+        this.loading = false;
+        this.changeDetector.markForCheck();
+      }),
     ).subscribe({
       next: () => { void this.router.navigate(["/dashboard"]); },
       error: () => { this.errorMessage = "Credenciales invalidas"; },

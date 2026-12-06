@@ -1,6 +1,7 @@
+import { page as browserPage } from 'vitest/browser';
 import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { Component, NgZone, provideZoneChangeDetection } from '@angular/core';
+import { Component, NgZone, provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { NavigationEnd, provideRouter, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
@@ -50,7 +51,7 @@ describe('Layout profile session ownership', () => {
     onProfileRequest = undefined;
 
     TestBed.configureTestingModule({ providers: [
-      provideZoneChangeDetection(),
+      provideZonelessChangeDetection(),
       provideRouter([login, { ...shell, children: [
         { path: 'dashboard', component: Child }, { path: 'child', component: Child }, lowStock,
       ] }]),
@@ -88,7 +89,7 @@ describe('Layout profile session ownership', () => {
 
   async function enter(path = '/dashboard') {
     harness = await RouterTestingHarness.create(path);
-    harness.detectChanges();
+    await harness.fixture.whenStable();
   }
 
   function layout(): LayoutComponent {
@@ -110,12 +111,16 @@ describe('Layout profile session ownership', () => {
     return harness.routeNativeElement?.querySelector('a[href="' + path + '"]');
   }
 
-  function storageChange(previous: string, next: string) {
+  function dispatchStorageChange(previous: string, next: string): void {
     localStorage.setItem(storageKey, next);
     window.dispatchEvent(new StorageEvent('storage', {
       key: storageKey, oldValue: previous, newValue: next, storageArea: localStorage,
     }));
-    harness.detectChanges();
+  }
+
+  async function storageChange(previous: string, next: string) {
+    dispatchStorageChange(previous, next);
+    await harness.fixture.whenStable();
   }
 
   it('retires rendered identity and links while B loads in the same shell, preserving preferences', async () => {
@@ -123,17 +128,17 @@ describe('Layout profile session ownership', () => {
     const initial = request(a);
     expect(initial.request.context.get(BOUND_AUTH_CREDENTIALS)?.token).toBe(a);
     initial.flush(profile(a, 'ADMIN'));
-    harness.detectChanges();
+    await harness.fixture.whenStable();
     const same = layout();
     expect(visible()).toBe(a);
     expect(same.primaryRole).toBe('ADMIN');
     expect(same.isDarkTheme).toBe(true);
     expect(link('/pos')).not.toBeNull();
-    same.toggleUserMenu();
-    harness.detectChanges();
+    harness.routeNativeElement?.querySelector<HTMLButtonElement>(".topbar-user-menu")?.click();
+    await harness.fixture.whenStable();
     expect(harness.routeNativeElement?.querySelector('.topbar-user-panel')?.textContent).toContain(a + '@example.invalid');
 
-    storageChange(a, b);
+    await storageChange(a, b);
     expect(visible()).toBe('Usuario');
     expect(same.primaryRole).toBe('N/A');
     expect(same.isUserMenuOpen).toBe(false);
@@ -143,11 +148,11 @@ describe('Layout profile session ownership', () => {
     expect(current.request.context.get(BOUND_AUTH_CREDENTIALS)?.token).toBe(b);
     await harness.navigateByUrl('/child');
     window.dispatchEvent(new Event('focus'));
-    harness.detectChanges();
+    await harness.fixture.whenStable();
     expect(layout()).toBe(same);
     http.expectNone(me);
     current.flush(profile(b, 'ALMACENERO'));
-    harness.detectChanges();
+    await harness.fixture.whenStable();
     expect(visible()).toBe(b);
     expect(same.primaryRole).toBe('ALMACENERO');
     expect(same.isDarkTheme).toBe(true);
@@ -173,9 +178,10 @@ describe('Layout profile session ownership', () => {
         expect(auth.getToken()).toBe(b);
         expect(router.url).toBe('/dashboard');
       });
-      harness.detectChanges();
+      window.dispatchEvent(new Event('resize'));
+      await harness.fixture.whenStable();
       request(b).flush(profile(b, 'ALMACENERO'));
-      harness.detectChanges();
+      await harness.fixture.whenStable();
       expect(visible()).toBe(b);
       expect(cleanup).not.toHaveBeenCalled();
       expect(router.url).toBe('/dashboard');
@@ -187,11 +193,11 @@ describe('Layout profile session ownership', () => {
     const first = request(a);
     localStorage.setItem(storageKey, b);
     window.dispatchEvent(new Event('focus'));
-    harness.detectChanges();
+    await harness.fixture.whenStable();
     expect(first.cancelled).toBe(true);
     const second = request(b);
     expect(second.cancelled).toBe(false);
-    storageChange(b, a);
+    await storageChange(b, a);
     expect(second.cancelled).toBe(true);
     const latest = request(a);
     expect(latest.cancelled).toBe(false);
@@ -209,7 +215,7 @@ describe('Layout profile session ownership', () => {
   it('keeps legitimate logout on a current 401 after the first GET was replaced', async () => {
     await enter();
     const old = request(a);
-    storageChange(a, b);
+    await storageChange(a, b);
     expect(old.cancelled).toBe(true);
     const current = request(b);
     const routed = firstValueFrom(router.events.pipe(filter(
@@ -242,7 +248,7 @@ describe('Layout profile session ownership', () => {
     await harness.navigateByUrl('/dashboard');
     expect(layout()).not.toBe(retired);
     request(b).flush(profile(b, 'ALMACENERO'));
-    harness.detectChanges();
+    await harness.fixture.whenStable();
     expect(visible()).toBe(b);
     expect(auth.getToken()).toBe(b);
     expect(cleanup).toHaveBeenCalledTimes(1);
@@ -252,7 +258,7 @@ describe('Layout profile session ownership', () => {
     await enter();
     const pending = request(a);
     auth.logout();
-    harness.detectChanges();
+    await harness.fixture.whenStable();
     expect(pending.cancelled).toBe(true);
     expect(layout().sidebarNodesForView).toEqual([]);
     expect(visible()).toBe('Usuario');
@@ -260,12 +266,29 @@ describe('Layout profile session ownership', () => {
     const signedIn = firstValueFrom(auth.login({ usernameOrEmail: b, password: 'synthetic-password' }));
     http.expectOne(r => r.method === 'POST' && r.url.endsWith('/auth/login')).flush({ accessToken: b });
     await signedIn;
-    harness.detectChanges();
     request(b).flush(profile(b, 'ALMACENERO'));
-    harness.detectChanges();
+    await harness.fixture.whenStable();
     expect(visible()).toBe(b);
     expect(router.url).toBe('/dashboard');
     expect(cleanup).not.toHaveBeenCalled();
+  });
+
+  it('updates the compact menu when the existing pointer-leave delay expires', async () => {
+    vi.spyOn(window, 'innerWidth', 'get').mockReturnValue(1440);
+    await enter();
+    request(a).flush(profile(a, 'ADMIN'));
+    await harness.fixture.whenStable();
+    const root = harness.routeNativeElement!;
+    const toggle = root.querySelector<HTMLButtonElement>('button[aria-label="Compactar menú lateral"]')!;
+    toggle.click();
+    await harness.fixture.whenStable();
+    const group = root.querySelector<HTMLElement>('.sidebar-rail-item')!;
+    const trigger = group.querySelector<HTMLButtonElement>('button[aria-expanded]')!;
+    await browserPage.getByRole('button', { name: trigger.getAttribute('aria-label')!, exact: true }).hover();
+    await harness.fixture.whenStable();
+    expect(trigger.getAttribute('aria-expanded')).toBe('true');
+    await browserPage.getByRole('button', { name: toggle.getAttribute('aria-label')!, exact: true }).hover();
+    await expect.poll(() => trigger.getAttribute('aria-expanded'), { timeout: 2500 }).toBe('false');
   });
 
   it('keeps Role Guard and the report bound to their owners during navigation and replacement', async () => {
@@ -282,7 +305,7 @@ describe('Layout profile session ownership', () => {
       return { guard, navigation };
     };
     const stale = await navigateToReport(a);
-    storageChange(a, b);
+    dispatchStorageChange(a, b);
     expect(old.cancelled).toBe(true);
     const ownProfile = request(b);
     stale.guard.flush(profile(a, 'ADMIN'));
@@ -293,13 +316,13 @@ describe('Layout profile session ownership', () => {
     const valid = await navigateToReport(b);
     valid.guard.flush(profile(b, 'ALMACENERO'));
     expect(await valid.navigation).toBe(true);
-    harness.detectChanges();
+    await harness.fixture.whenStable();
     request(b).flush(profile(b, 'ALMACENERO'));
     const report = http.expectOne(r => r.url.endsWith('/reports/low-stock'));
     expect(report.request.headers.get('Authorization')).toBe('Bearer ' + b);
     report.flush([]);
     ownProfile.flush(profile(b, 'ALMACENERO'));
-    harness.detectChanges();
+    await harness.fixture.whenStable();
     expect(layout()).toBe(same);
     expect(visible()).toBe(b);
     expect(harness.routeNativeElement?.querySelector('app-low-stock-report-page')).not.toBeNull();

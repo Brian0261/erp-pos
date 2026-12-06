@@ -10,6 +10,9 @@ import { LoginRequest, LoginResponse, UserProfile } from './auth.models';
 @Injectable({ providedIn: 'root' })
 export class AuthService {
   private readonly tokenStorageKey = 'erp_pos_token';
+  private readonly credentialChanged = new Subject<void>();
+
+  readonly credentialChanges$ = this.credentialChanged.asObservable();
 
   private activeLogin: Subject<void> | undefined;
 
@@ -38,7 +41,10 @@ export class AuthService {
       return this.http.post<LoginResponse>(`${environment.apiUrl}/auth/login`, payload).pipe(
         takeUntil(merge(invalidated, replacedElsewhere)),
         filter(ownsAttempt),
-        tap(response => this.setToken(response.accessToken)),
+        tap(response => {
+          localStorage.setItem(this.tokenStorageKey, response.accessToken);
+          if (response.accessToken !== previousCredential) this.credentialChanged.next();
+        }),
         catchError(error => ownsAttempt() ? throwError(() => error) : EMPTY),
         finalize(() => {
           if (this.activeLogin === invalidated) this.activeLogin = undefined;
@@ -64,14 +70,18 @@ export class AuthService {
     const pending = this.activeLogin;
     this.activeLogin = undefined;
     try {
+      let hadCredential = false;
+      try {
+        hadCredential = this.getToken() !== null;
+      } catch {
+        // A denied read must not prevent clearing storage and cancelling the login.
+      }
       localStorage.removeItem(this.tokenStorageKey);
+      // A subscriber may start another login, so only cancel the captured attempt.
+      if (hadCredential) this.credentialChanged.next();
     } finally {
       pending?.next();
     }
-  }
-
-  private setToken(token: string): void {
-    localStorage.setItem(this.tokenStorageKey, token);
   }
 }
 

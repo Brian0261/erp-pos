@@ -18,6 +18,7 @@ async function setup(page:Page) {
   const catalog=()=>state.manyProducts?[...products,...Array.from({length:11},(_,i)=>({productId:i+4,name:'Producto sintético '+(i+4),sku:'SYN-'+(i+4),barcode:i===0?'SYN-4':'BAR-'+(i+4),salePrice:1+i/10,stockAvailable:50,quantityPolicy:'WHOLE'}))]:products;
   const reads:string[]=[];
   const writes:string[]=[],unexpected:string[]=[],errors:string[]=[];let preparation:any=null;
+  let sessionReplaced=false;
   const fixtureSale=noteSale(2);fixtureSale.id=81;
   const document=()=>({id:901,saleId:81,billingSeriesId:preparation?.receiptIntent.payload?.billingSeriesId??21,documentType:preparation?.receiptIntent.receiptType??'INVOICE',status:state.document,environment:"BETA",series:preparation?.receiptIntent.receiptType==='RECEIPT'?'B-SYN':'F-SYN',number:1,fullNumber:preparation?.receiptIntent.receiptType==='RECEIPT'?'B-SYN-1':'F-SYN-1',
     customerName:"Cliente sintético",customerDocument:"20123456789",subtotalAmount:fixtureSale.subtotalAmount,taxAmount:0,totalAmount:fixtureSale.totalAmount,
@@ -32,6 +33,10 @@ async function setup(page:Page) {
   await page.addInitScript(()=>{localStorage.setItem("erp_pos_token","synthetic-p1-owner");localStorage.setItem("erp_pos_theme","dark");});
   await page.context().route("**/api/**",async route=>{
     const request=route.request(),url=new URL(request.url()),p=url.pathname;
+    if (sessionReplaced && request.method() === "GET" && p.endsWith("/auth/me")
+        && request.headers()["authorization"] === "Bearer synthetic-other-actor") {
+      return route.fulfill({ json: { id: "synthetic-other-actor", username: "qa.other", email: "other@example.invalid", roles: ["CAJERO"] } });
+    }
     expect(request.headers()["authorization"]).toBe("Bearer synthetic-p1-owner");
     if(request.method()!=="GET"){
       writes.push(request.method()+" "+p);
@@ -77,7 +82,7 @@ async function setup(page:Page) {
       {json:state.document==="pending"?[]:state.electronic?[document()]:[]});
     unexpected.push(p);return route.abort();
   });
-  return {state,writes,unexpected,errors,reads};
+  return {state,writes,unexpected,errors,reads,replaceSession: () => { sessionReplaced = true; }};
 }
 async function capture(page:Page,name:string){await mkdir(evidence,{recursive:true});
   if(await page.locator('[aria-modal="true"]').count())await page.screenshot({path:path.join(evidence,name+'.png')});
@@ -276,6 +281,7 @@ test('P1 failed operations read is unknown and changing session closes delivery 
   await page.getByRole('button',{name:/^Pendientes/}).click();const panel=page.getByRole('dialog',{name:'Operaciones',exact:true});await panel.getByRole('button',{name:'Actualizar',exact:true}).click();
   await expect(panel).toContainText('No pudimos consultar las operaciones');await expect(page.locator('app-sale-operation-recovery > button')).toContainText('Sin comprobar');await capture(page,'operations-error');
   await panel.getByRole('button',{name:'Cerrar operaciones',exact:true}).click();await completeCheckout(page);const delivery=page.getByRole('dialog',{name:'Venta #81 · Registrada',exact:true});await expect(delivery).toBeVisible();
+  s.replaceSession();
   await page.evaluate(()=>localStorage.setItem('erp_pos_token','synthetic-other-actor'));await expect(delivery).toHaveCount(0);
   expect(s.writes).toEqual(['POST /api/v1/sales/operations','POST /api/v1/sales']);clean(s);
 });

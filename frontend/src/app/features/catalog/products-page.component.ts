@@ -1,6 +1,6 @@
 import { CommonModule } from "@angular/common";
 import { HttpContext, HttpErrorResponse } from "@angular/common/http";
-import { Component, DoCheck, ElementRef, HostListener, OnDestroy, OnInit, ViewChild } from "@angular/core";
+import { ChangeDetectorRef, inject, Component, DoCheck, ElementRef, HostListener, OnDestroy, OnInit, ViewChild } from "@angular/core";
 import { FormBuilder, ReactiveFormsModule } from "@angular/forms";
 import { Router, RouterLink } from "@angular/router";
 import { catchError, forkJoin, map, Observable, of, Subscription, take, throwError, timeout } from "rxjs";
@@ -744,6 +744,8 @@ export class ProductsPageComponent implements OnInit, DoCheck, OnDestroy {
   get actionUncertain(): boolean { return this.action?.phase === "uncertain" || this.action?.phase === "conflict"; }
   get checkingOutcome(): boolean { return this.action?.check !== undefined; }
 
+  private readonly changeDetector = inject(ChangeDetectorRef);
+
   constructor(
     private readonly formBuilder: FormBuilder,
     private readonly categoryService: CategoryService,
@@ -763,6 +765,7 @@ export class ProductsPageComponent implements OnInit, DoCheck, OnDestroy {
       if (!roles.some(role => ["ADMIN", "SUPERVISOR", "ALMACENERO"].includes(role))) {
         this.owner.retire();
         this.statusMessage = "No tienes permisos para consultar Catálogo.";
+        this.changeDetector.markForCheck();
         return;
       }
       this.isAdmin = roles.includes("ADMIN");
@@ -771,6 +774,7 @@ export class ProductsPageComponent implements OnInit, DoCheck, OnDestroy {
     }, () => {
       this.statusMessage = "";
       this.errorMessage = "No se pudo validar permisos del usuario.";
+      this.changeDetector.markForCheck();
     });
   }
 
@@ -826,6 +830,7 @@ export class ProductsPageComponent implements OnInit, DoCheck, OnDestroy {
     this.searchForm.reset(undefined, { emitEvent: false });
     this.statusMessage = "La sesión cambió. Vuelve a abrir Catálogo.";
     if (restoreFocus) heading?.focus();
+    this.changeDetector.markForCheck();
   }
 
   onSearch(): void {
@@ -1245,6 +1250,7 @@ export class ProductsPageComponent implements OnInit, DoCheck, OnDestroy {
 
   private loadReferenceData(): void {
     this.statusMessage = "Cargando categorías y unidades…";
+    this.changeDetector.markForCheck();
     const optionalReference = (error: unknown) => error instanceof BoundAuthSessionError
       ? throwError(() => error)
       : of(null);
@@ -1267,7 +1273,10 @@ export class ProductsPageComponent implements OnInit, DoCheck, OnDestroy {
         this.statusMessage = "Pulsa Buscar para aplicar el texto.";
       }));
       this.loadProducts();
-    }, () => { this.statusMessage = "No se pudieron cargar las opciones."; });
+    }, () => {
+      this.statusMessage = "No se pudieron cargar las opciones.";
+      this.changeDetector.markForCheck();
+    });
   }
 
   private loadProducts(): void {
@@ -1281,6 +1290,7 @@ export class ProductsPageComponent implements OnInit, DoCheck, OnDestroy {
     this.statusMessage = "";
     const page = this.page;
     const filters = Object.freeze(this.currentFilters());
+    this.changeDetector.markForCheck();
     this.owner.read(context => this.productService.list(page, this.pageSize, filters, context), response => {
       this.loading = false;
       this.products = response.content;
@@ -1289,10 +1299,12 @@ export class ProductsPageComponent implements OnInit, DoCheck, OnDestroy {
       this.totalPages = Math.max(response.totalPages, 1);
       this.pageJumpValue = String(this.page + 1);
       if (this.canViewOnline) this.loadOnlineProfileStatuses(response.content, read);
+      this.changeDetector.markForCheck();
     }, error => {
       this.loading = false;
       this.listFailed = true;
       this.errorMessage = toHttpErrorMessage(error, "No se pudo cargar productos.");
+      this.changeDetector.markForCheck();
     }, read);
   }
 
@@ -1321,7 +1333,11 @@ export class ProductsPageComponent implements OnInit, DoCheck, OnDestroy {
         if (productIds.includes(status.productId)) this.onlineProfileStatusesByProductId.set(status.productId, status);
       }
       this.loadingOnlineStatuses = false;
-    }, () => { this.loadingOnlineStatuses = false; }, read);
+      this.changeDetector.markForCheck();
+    }, () => {
+      this.loadingOnlineStatuses = false;
+      this.changeDetector.markForCheck();
+    }, read);
   }
 
   private onlinePublicationStatusLabel(status: OnlinePublicationStatus | null): string {

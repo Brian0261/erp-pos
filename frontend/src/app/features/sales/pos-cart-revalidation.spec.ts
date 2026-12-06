@@ -4,7 +4,7 @@ import { provideHttpClientTesting, HttpTestingController } from "@angular/common
 import { provideZoneChangeDetection } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { provideRouter } from "@angular/router";
-import { of, Subject, throwError } from "rxjs";
+import { EMPTY, of, Subject, throwError } from "rxjs";
 import { AuthService } from "../../core/auth/auth.service";
 import { BOUND_AUTH_CREDENTIALS } from "../../core/auth/bound-auth-context";
 import { jwtInterceptor } from "../../core/interceptors/jwt.interceptor";
@@ -36,7 +36,7 @@ describe("RV cart verification", () => {
     name: "Synthetic", salePrice: price, stockAvailable: 10, quantityPolicy: "WHOLE" });
   const rejection = (status: number, error: unknown = { message: "Synthetic rejection" }) =>
     throwError(() => new HttpErrorResponse({ status, error }));
-  const settle = async () => { fixture.detectChanges(); await fixture.whenStable(); fixture.detectChanges(); };
+  const settle = async () => { fixture.changeDetectorRef.markForCheck(); fixture.detectChanges(); await fixture.whenStable(); fixture.changeDetectorRef.markForCheck(); fixture.detectChanges(); };
   const populate = () => { page.cart = [{ ...live(), quantity: 1, discountAmount: 0 }];
     page.payments = [{ paymentMethod: "CASH", amount: 10, reference: "QA" }]; };
   const sale = (): SaleResponse => ({ id: 77, saleNumber: "S-QA", cashRegisterSessionId: 7, warehouseId: 1,
@@ -90,7 +90,7 @@ describe("RV cart verification", () => {
     operations = createOperationDouble();
     await TestBed.configureTestingModule({ imports: [PosPageComponent], providers: [
       provideZoneChangeDetection(), provideRouter([]), provideHttpClient(), provideHttpClientTesting(),
-      { provide: AuthService, useValue: { getToken: () => "synthetic-session", me: () => of({ id: "qa-checkout", roles: ["CAJERO"] }) } },
+      { provide: AuthService, useValue: { credentialChanges$: EMPTY, getToken: () => "synthetic-session", me: () => of({ id: "qa-checkout", roles: ["CAJERO"] }) } },
       { provide: WarehouseService, useValue: { list: () => of([{ id: 1, code: "QA", name: "Synthetic", active: true }]) } },
       { provide: CashRegisterService, useValue: { current: () => of({ id: 7, status: "OPEN" }) } },
       { provide: PosService, useValue: pos }, { provide: SalesService, useValue: sales },
@@ -302,10 +302,10 @@ describe("RV cart verification", () => {
     response.next([live(12)]);response.complete();expect(page.cart[0].salePrice).toBe(10);expect(confirm.confirm).not.toHaveBeenCalled();
   });
   it('T-03 keeps a persistent accessible status without a checking card or empty grid row',async()=>{
-    const response=new Subject<PosProductResponse[]>();pos.snapshot.mockReturnValue(response);fixture.detectChanges();
+    const response=new Subject<PosProductResponse[]>();pos.snapshot.mockReturnValue(response);fixture.changeDetectorRef.markForCheck(); fixture.detectChanges();
     const host:HTMLElement=fixture.nativeElement,live=host.querySelector('.pos-verification-status')!;
     const search=host.querySelector<HTMLInputElement>('app-pos-search-panel input')!;search.focus();const payments=structuredClone(page.payments);
-    page.cart[0].requiresRevalidation=true;page.revalidateCart();fixture.detectChanges();
+    page.cart[0].requiresRevalidation=true;page.revalidateCart();fixture.changeDetectorRef.markForCheck(); fixture.detectChanges();
     expect(host.querySelector('.cart-verification')).toBeNull();expect(host.querySelector('.message-stack')).toBeNull();
     expect(live.closest('[aria-live="polite"]')).not.toBeNull();expect(live.getAttribute('aria-atomic')).toBe('true');expect(live.textContent).toContain('Verificando condiciones');
     expect(getComputedStyle(live).position).toBe('absolute');expect(live.getAttribute('tabindex')).toBeNull();expect(document.activeElement).toBe(search);
@@ -317,7 +317,7 @@ describe("RV cart verification", () => {
   });
   it('T-04 preserves other warnings during checking and shows the real error only once',async()=>{
     const response=new Subject<PosProductResponse[]>();pos.snapshot.mockReturnValue(response);page.cart[0].requiresRevalidation=true;
-    page.warningMessage='Advertencia legítima conservada';page.revalidateCart();fixture.detectChanges();const host:HTMLElement=fixture.nativeElement;
+    page.warningMessage='Advertencia legítima conservada';page.revalidateCart();fixture.changeDetectorRef.markForCheck(); fixture.detectChanges();const host:HTMLElement=fixture.nativeElement;
     expect(host.querySelector('.message-stack')?.textContent).toContain('Advertencia legítima');expect(host.querySelector('.cart-verification')).toBeNull();
     response.error(new HttpErrorResponse({status:503}));await settle();
     expect(host.querySelector('.cart-verification [role="alert"]')?.textContent).toContain('No pudimos verificar');

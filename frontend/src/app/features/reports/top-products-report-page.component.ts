@@ -1,5 +1,5 @@
 import { CommonModule } from "@angular/common";
-import { Component, OnInit } from "@angular/core";
+import { ChangeDetectorRef, inject, Component, OnInit } from "@angular/core";
 import { FormBuilder, ReactiveFormsModule } from "@angular/forms";
 
 import { AuthService } from "../../core/auth/auth.service";
@@ -168,6 +168,8 @@ export class TopProductsReportPageComponent implements OnInit {
   permissionMessage = "";
   errorMessage = "";
 
+  private readonly changeDetector = inject(ChangeDetectorRef);
+
   constructor(
     private readonly formBuilder: FormBuilder,
     private readonly authService: AuthService,
@@ -250,6 +252,7 @@ export class TopProductsReportPageComponent implements OnInit {
             quantitySold: this.numberOf(row.quantitySold),
             totalAmount: this.numberOf(row.totalAmount),
           }));
+          this.changeDetector.markForCheck();
         },
         error: (error: unknown) => {
           this.loading = false;
@@ -257,6 +260,7 @@ export class TopProductsReportPageComponent implements OnInit {
             error,
             "No se pudo cargar el reporte de top productos.",
           );
+          this.changeDetector.markForCheck();
         },
       });
   }

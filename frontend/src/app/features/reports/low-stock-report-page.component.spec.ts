@@ -6,7 +6,7 @@ import { HttpInterceptorFn, provideHttpClient, withInterceptors } from '@angular
 import { HttpTestingController, provideHttpClientTesting, TestRequest } from '@angular/common/http/testing';
 import { provideZoneChangeDetection } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { Subject } from 'rxjs';
+import { EMPTY, Subject, finalize, share } from 'rxjs';
 import { UserProfile } from '../../core/auth/auth.models';
 import { AuthService } from '../../core/auth/auth.service';
 import { LowStockItemResponse } from './data/reports.models';
@@ -42,7 +42,7 @@ describe('LowStockReportPageComponent', () => {
         provideZoneChangeDetection(),
         provideHttpClient(),
         provideHttpClientTesting(),
-        { provide: AuthService, useValue: { getToken: () => 'synthetic-existing-reports-owner', me: () => profile.asObservable() } },
+        { provide: AuthService, useValue: { credentialChanges$: EMPTY, getToken: () => 'synthetic-existing-reports-owner', me: () => profile.asObservable() } },
       ],
     });
     http = TestBed.inject(HttpTestingController);
@@ -245,14 +245,22 @@ describe('S2 Stock bajo ownership in Chromium', () => {
   let auth: AuthService;
   let previous: string | null;
   let beforeJwt: (() => void) | undefined;
+  let keepResponseFor: string | undefined;
+  let responseReleased: ReturnType<typeof vi.fn<() => void>>;
 
   beforeEach(() => {
     previous = localStorage.getItem(key);
     localStorage.setItem(key, owner);
     beforeJwt = undefined;
+    keepResponseFor = undefined;
+    responseReleased = vi.fn();
     const observe: HttpInterceptorFn = (request, next) => {
       if (request.url === profileUrl || request.url === stockUrl) beforeJwt?.();
-      return next(request);
+      const response = next(request);
+      // For the late-response tests, keep the transport alive after the view unsubscribes.
+      return request.url === keepResponseFor
+        ? response.pipe(share({ resetOnRefCountZero: false }), finalize(() => responseReleased()))
+        : response;
     };
     TestBed.configureTestingModule({
       imports: [LowStockReportPageComponent],
@@ -327,12 +335,14 @@ describe('S2 Stock bajo ownership in Chromium', () => {
   });
 
   it.each([false, true])('S2 C1 drops profile A after real login B, error=%s', failed => {
+    keepResponseFor = profileUrl;
     const fixture = start();
     const req = http.expectOne(profileUrl);
     expect(req.request.headers.get('Authorization')).toBe('Bearer ' + owner);
     replaceCredential();
     expect(auth.getToken()).toBe(replacement);
-    expect(req.cancelled, 'transport still pending before the next local boundary').toBe(false);
+    expect(responseReleased).toHaveBeenCalledTimes(1);
+    expect(req.cancelled, 'synthetic transport stays pending after the view unsubscribes').toBe(false);
     if (failed) req.flush({}, { status: 401, statusText: 'Synthetic' });
     else req.flush(profile);
     const extra = http.match(stockUrl);
@@ -345,11 +355,14 @@ describe('S2 Stock bajo ownership in Chromium', () => {
   });
 
   it.each([false, true])('S2 C2 drops the dispatched GET A after real login B, error=%s', failed => {
+    keepResponseFor = stockUrl;
     const fixture = start();
     http.expectOne(profileUrl).flush(profile);
     const req = http.expectOne(stockUrl + '?threshold=5');
     expect(req.request.headers.get('Authorization')).toBe('Bearer ' + owner);
     replaceCredential();
+    expect(responseReleased).toHaveBeenCalledTimes(1);
+    expect(req.cancelled).toBe(false);
     if (failed) req.flush({}, { status: 500, statusText: 'Synthetic' });
     else req.flush([row]);
     fixture.detectChanges();
@@ -389,11 +402,12 @@ describe('S2 Stock bajo ownership in Chromium', () => {
     expect(auth.getToken()).toBe(replacement);
   });
 
-  it.each(['login', 'logout', 'renew', 'unreadable'])('S2 clears stock already shown after %s at a local boundary', change => {
+  it.each(['login', 'logout', 'renew', 'unreadable'])('S2 clears stock already shown after %s at a local boundary', async change => {
     const fixture = start();
     http.expectOne(profileUrl).flush(profile);
     http.expectOne(stockUrl + '?threshold=5').flush([row]);
-    fixture.detectChanges();
+    fixture.autoDetectChanges();
+    await fixture.whenStable();
     const page: HTMLElement = fixture.nativeElement;
     expect(page.textContent).toContain(row.productName);
     const nativeEvent = vi.fn();
@@ -404,11 +418,16 @@ describe('S2 Stock bajo ownership in Chromium', () => {
         throw new DOMException('Synthetic storage denied', 'SecurityError');
       });
       else replaceCredential(change === 'renew');
-      // Same document: the write itself does not notify this mounted view.
       expect(page.textContent).toContain(row.productName);
-      fixture.detectChanges();
+      if (change === 'unreadable') {
+        // Storage access changes outside AuthService are checked on a regular view event.
+        page.querySelector('input[formControlName="threshold"]')!.dispatchEvent(new Event('input'));
+      }
+      await fixture.whenStable();
       expectInactive(fixture);
       expect(nativeEvent).not.toHaveBeenCalled();
+      http.expectNone(profileUrl);
+      http.expectNone(stockUrl + '?threshold=5');
     } finally {
       window.removeEventListener('storage', nativeEvent);
     }

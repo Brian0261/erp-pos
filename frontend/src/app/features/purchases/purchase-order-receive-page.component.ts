@@ -1,5 +1,5 @@
 import { CommonModule } from "@angular/common";
-import { Component, OnInit } from "@angular/core";
+import { ChangeDetectorRef, Component, OnInit, inject } from "@angular/core";
 import {
   FormArray,
   FormBuilder,
@@ -567,6 +567,8 @@ export class PurchaseOrderReceivePageComponent implements OnInit {
   errorMessage = "";
   successMessage = "";
 
+  private readonly changeDetector = inject(ChangeDetectorRef);
+
   constructor(
     private readonly formBuilder: FormBuilder,
     private readonly route: ActivatedRoute,
@@ -688,6 +690,7 @@ export class PurchaseOrderReceivePageComponent implements OnInit {
           error,
           "No se pudo registrar la recepcion.",
         );
+        this.changeDetector.markForCheck();
       },
     });
   }
@@ -899,6 +902,7 @@ export class PurchaseOrderReceivePageComponent implements OnInit {
             }),
           );
         }
+        this.changeDetector.markForCheck();
       },
       error: (error: unknown) => {
         this.loading = false;
@@ -906,6 +910,7 @@ export class PurchaseOrderReceivePageComponent implements OnInit {
           error,
           "No se pudo cargar la orden.",
         );
+        this.changeDetector.markForCheck();
       },
     });
   }

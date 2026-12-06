@@ -1,5 +1,5 @@
 import { CommonModule } from "@angular/common";
-import { Component, OnInit } from "@angular/core";
+import { ChangeDetectorRef, Component, OnInit, inject } from "@angular/core";
 import {
   FormArray,
   FormBuilder,
@@ -663,6 +663,8 @@ export class QuoteEditPageComponent implements OnInit {
   successMessage = "";
   submitAttempted = false;
 
+  private readonly changeDetector = inject(ChangeDetectorRef);
+
   constructor(
     private readonly formBuilder: FormBuilder,
     private readonly route: ActivatedRoute,
@@ -979,6 +981,7 @@ export class QuoteEditPageComponent implements OnInit {
 
         this.patchForm(quote);
         this.loaded = true;
+        this.changeDetector.markForCheck();
       },
       error: (error: unknown) => {
         this.loaded = true;
@@ -986,6 +989,7 @@ export class QuoteEditPageComponent implements OnInit {
           error,
           "No se pudo cargar la cotizacion para editar.",
         );
+        this.changeDetector.markForCheck();
       },
     });
   }

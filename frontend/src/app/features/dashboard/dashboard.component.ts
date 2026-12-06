@@ -3,7 +3,7 @@ import { commercialDateAt, COMMERCIAL_ZONE, formatCommercialDay, formatCommercia
 import { createBoundAuthContext } from "../../core/auth/bound-auth-context";
 import { HttpContext, HttpErrorResponse } from "@angular/common/http";
 import { CommonModule } from "@angular/common";
-import { Component, DoCheck, HostListener, OnDestroy, OnInit } from "@angular/core";
+import { ChangeDetectorRef, Component, DoCheck, HostListener, OnDestroy, OnInit } from "@angular/core";
 import { RouterLink } from "@angular/router";
 
 import { AuthService } from "../../core/auth/auth.service";
@@ -793,6 +793,7 @@ export class DashboardComponent implements OnInit, OnDestroy, DoCheck {
     private readonly quoteService: QuoteService,
     private readonly electronicDocumentService: ElectronicDocumentService,
     private readonly productService: ProductService,
+    private readonly changeDetector: ChangeDetectorRef,
   ) {}
 
   ngOnInit(): void {
@@ -804,12 +805,14 @@ export class DashboardComponent implements OnInit, OnDestroy, DoCheck {
       this.retireView("No se pudo validar la sesión. Vuelve a abrir Inicio.");
       return;
     }
+    this.profileRead.add(this.authService.credentialChanges$.subscribe(() => this.checkViewSession()));
     this.profileRead.add(this.authService.me(context).pipe(take(1)).subscribe({
       next: (response) => {
         if (!this.viewCurrent()) return;
         this.user = response;
         this.loadingProfile = false;
         this.setupDashboard();
+        this.changeDetector.markForCheck();
       },
       error: (error: unknown) => {
         if (!this.viewCurrent()) return;
@@ -818,6 +821,7 @@ export class DashboardComponent implements OnInit, OnDestroy, DoCheck {
           error,
           "No se pudo cargar el dashboard.",
         );
+        this.changeDetector.markForCheck();
       },
     }));
   }
@@ -946,6 +950,7 @@ export class DashboardComponent implements OnInit, OnDestroy, DoCheck {
       kpi.subtitle = "";
       kpi.message = "";
     }
+    if (!this.destroyed) this.changeDetector.markForCheck();
   }
 
   ngOnDestroy(): void {
@@ -959,10 +964,14 @@ export class DashboardComponent implements OnInit, OnDestroy, DoCheck {
     const context = createBoundAuthContext(this.viewCredential);
     const read = request(context).pipe(take(1)).subscribe({
       next: value => {
-        if (this.viewCurrent(generation)) observer.next?.(value);
+        if (!this.viewCurrent(generation)) return;
+        observer.next?.(value);
+        this.changeDetector.markForCheck();
       },
       error: error => {
-        if (this.viewCurrent(generation)) observer.error?.(error);
+        if (!this.viewCurrent(generation)) return;
+        observer.error?.(error);
+        this.changeDetector.markForCheck();
       },
     });
     this.viewReads.add(read);
@@ -1022,10 +1031,12 @@ export class DashboardComponent implements OnInit, OnDestroy, DoCheck {
     const started = performance.now();
     this.todayStatus = "loading"; kpi.loading = true; kpi.empty = false; kpi.value = "--";
     kpi.subtitle = "Verificando día comercial · Lima"; kpi.message = "";
+    this.changeDetector.markForCheck();
     const fail = (message: string, blocked = false) => {
       this.todayStatus = blocked ? "blocked" : "error";
       kpi.loading = false; kpi.empty = false; kpi.value = "--";
       kpi.subtitle = "Ventas de hoy no verificadas"; kpi.message = message;
+      this.changeDetector.markForCheck();
     };
     this.todayRequest.add(this.salesService.today(createBoundAuthContext(this.viewCredential!)).pipe(timeout(15000)).subscribe({
       next: response => {
@@ -1047,6 +1058,7 @@ export class DashboardComponent implements OnInit, OnDestroy, DoCheck {
         kpi.message = completed.length ? `Ticket promedio ${this.formatCurrency(total / completed.length)}.` : "Sin ventas completadas en el día confirmado.";
         if (voidedCount) kpi.message += ` ${voidedCount} anuladas.`;
         kpi.empty = completed.length === 0;
+        this.changeDetector.markForCheck();
         this.todayTimer = setTimeout(() => { this.todayTimer = null; if (valid()) this.refreshTodaySales(); }, remaining);
       },
       error: error => {
@@ -1338,6 +1350,7 @@ export class DashboardComponent implements OnInit, OnDestroy, DoCheck {
             this.topProductsMessage =
               "Sin ventas suficientes para construir ranking en los ultimos 30 dias.";
           }
+          this.changeDetector.markForCheck();
         },
         error: (error: unknown) => {
           if (!this.viewCurrent(generation)) return;
@@ -1347,6 +1360,7 @@ export class DashboardComponent implements OnInit, OnDestroy, DoCheck {
             error,
             "No se pudo cargar el ranking de productos.",
           );
+          this.changeDetector.markForCheck();
         },
       }));
   }
@@ -1365,6 +1379,7 @@ export class DashboardComponent implements OnInit, OnDestroy, DoCheck {
       this.recentActivity.length === 0
         ? "Sin actividad reciente para tu rol en este momento."
         : "";
+    this.changeDetector.markForCheck();
   }
 
   private hasRole(role: string): boolean {

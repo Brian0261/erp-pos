@@ -1,5 +1,5 @@
 import { CommonModule } from "@angular/common";
-import { Component, HostListener, OnDestroy, OnInit } from "@angular/core";
+import { ChangeDetectorRef, Component, HostListener, OnDestroy, OnInit, inject } from "@angular/core";
 import { FormBuilder, ReactiveFormsModule } from "@angular/forms";
 import { RouterLink } from "@angular/router";
 
@@ -320,6 +320,8 @@ export class OutboxEventsPageComponent implements OnInit, OnDestroy {
       + ". El estado consultado no identifica qué acción produjo el cambio. Revisa el evento antes de elegir un nuevo intento.";
   }
 
+  private readonly changeDetector = inject(ChangeDetectorRef);
+
   constructor(
     private readonly formBuilder: FormBuilder,
     private readonly authService: AuthService,
@@ -329,6 +331,7 @@ export class OutboxEventsPageComponent implements OnInit, OnDestroy {
   ngOnInit(): void {
     const context = this.captureView();
     if (!context) return;
+    this.authService.credentialChanges$.pipe(takeUntil(this.retired$)).subscribe(() => this.checkSession());
     this.authService.me(context).pipe(timeout(PROFILE_TIMEOUT_MS), take(1), takeUntil(this.retired$)).subscribe({
       next: user => {
         if (!this.ownsView()) return;
@@ -364,6 +367,7 @@ export class OutboxEventsPageComponent implements OnInit, OnDestroy {
     this.errorMessage = "";
     this.successMessage = "";
     this.permissionMessage = message;
+    if (message) this.changeDetector.markForCheck();
   }
 
   private captureView(): HttpContext | null {
@@ -438,16 +442,19 @@ export class OutboxEventsPageComponent implements OnInit, OnDestroy {
     this.events = [];
     this.errorMessage = "";
     this.successMessage = "";
+    this.changeDetector.markForCheck();
     read.add(this.outboxService.list(this.appliedFilters, context).pipe(timeout(OUTBOX_TIMEOUT_MS), take(1)).subscribe({
       next: rows => {
         if (this.read !== read || !this.ownsView()) return;
         this.events = rows.filter(row => this.matchesFilters(row));
         this.reading = false;
+        this.changeDetector.markForCheck();
       },
       error: (error: unknown) => {
         if (this.read !== read || !this.ownsView() || this.handleAccessError(error)) return;
         this.reading = false;
         this.errorMessage = toHttpErrorMessage(error, "No se pudo cargar el listado de eventos.");
+        this.changeDetector.markForCheck();
       },
     }));
   }
@@ -566,7 +573,10 @@ export class OutboxEventsPageComponent implements OnInit, OnDestroy {
       }),
       takeUntil(this.retired$),
       finalize(() => {
-        if (this.intent === intent) this.intent = null;
+        if (this.intent === intent) {
+          this.intent = null;
+          this.changeDetector.markForCheck();
+        }
       }),
     ).subscribe();
   }

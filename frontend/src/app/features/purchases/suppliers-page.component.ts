@@ -1,5 +1,5 @@
 import { CommonModule } from "@angular/common";
-import { Component, OnInit } from "@angular/core";
+import { ChangeDetectorRef, Component, OnInit, inject } from "@angular/core";
 import {
   FormBuilder,
   FormsModule,
@@ -514,6 +514,8 @@ export class SuppliersPageComponent implements OnInit {
   successMessage = "";
   canManage = false;
 
+  private readonly changeDetector = inject(ChangeDetectorRef);
+
   constructor(
     private readonly formBuilder: FormBuilder,
     private readonly supplierService: SupplierService,
@@ -762,9 +764,11 @@ export class SuppliersPageComponent implements OnInit {
         this.canManage = user.roles.some((role) =>
           ["ADMIN", "ALMACENERO"].includes(role),
         );
+        this.changeDetector.markForCheck();
       },
       error: () => {
         this.canManage = false;
+        this.changeDetector.markForCheck();
       },
     });
   }
@@ -777,6 +781,7 @@ export class SuppliersPageComponent implements OnInit {
       next: (suppliers) => {
         this.loading = false;
         this.suppliers = suppliers;
+        this.changeDetector.markForCheck();
       },
       error: (error: unknown) => {
         this.loading = false;
@@ -784,6 +789,7 @@ export class SuppliersPageComponent implements OnInit {
           error,
           "No se pudo cargar la lista de proveedores.",
         );
+        this.changeDetector.markForCheck();
       },
     });
   }

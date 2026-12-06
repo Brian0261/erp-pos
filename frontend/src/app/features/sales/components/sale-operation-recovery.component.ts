@@ -1,6 +1,6 @@
 import { CommonModule } from "@angular/common";
 import { HttpContext } from "@angular/common/http";
-import { Component, DoCheck, EventEmitter, HostListener, Input, OnDestroy, Output } from "@angular/core";
+import { ChangeDetectorRef, Component, DoCheck, EventEmitter, HostListener, Input, OnDestroy, OnInit, Output, inject } from "@angular/core";
 import { PosDialogFocusDirective } from "./pos-dialog-focus.directive";
 import { RouterLink } from "@angular/router";
 import { defer, Observable, Subscription, switchMap, map } from "rxjs";
@@ -164,7 +164,7 @@ import { toHttpErrorMessage } from "../data/http-error-message";
   `,
   styles: [`:host{display:block}.recovery{margin-top:.5rem;max-height:24rem;overflow:auto;padding:.75rem;border:1px solid var(--color-border-default);border-radius:var(--radius-md);background:var(--color-bg-surface)}.recovery-header,nav,.recovery-list li{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap}.recovery-list{padding:0;list-style:none;display:grid;gap:.5rem}.recovery-detail{margin-top:.5rem;border-top:1px solid var(--color-border-default);padding-top:.5rem;overflow-wrap:anywhere}.recovery-detail .ui-button{margin:.2rem}.recovery-detail p{margin:.4rem 0}select{max-width:100%;min-height:44px}.ui-button{min-height:44px}.operations-backdrop{position:fixed;inset:0;z-index:70;background:rgba(0,0,0,.12);display:flex;justify-content:flex-end}.operations-drawer{width:min(520px,100%);height:100%;overflow:auto;padding:1rem;background:var(--color-bg-surface);color:var(--color-text-primary)}.drawer-head{display:flex;justify-content:space-between;gap:1rem;align-items:center}.drawer-head h2{font-size:1.25rem}.operations-drawer .recovery{max-height:none;overflow:visible;border:0;padding:0}.recovery-list li{border-bottom:1px solid var(--color-border-default);padding-block:.6rem}.recovery-list .ui-button{white-space:normal;text-align:left}.recovery-detail summary{min-height:44px;cursor:pointer}.operations-drawer{box-sizing:border-box;box-shadow:-8px 0 32px #0003}.drawer-head{position:sticky;top:-1rem;background:var(--color-bg-surface);z-index:1;padding-block:.5rem;border-bottom:1px solid var(--color-border-default)}.drawer-head h2{margin:0;font-size:1.15rem}.drawer-head button{padding:.45rem .65rem;font-size:.8rem}.filter-heading{display:flex;justify-content:space-between;align-items:center;gap:.5rem;min-height:44px;margin-top:.75rem;margin-bottom:var(--space-4)}.filter-heading select{flex:1;min-width:0;width:0;padding:.5rem;background:var(--color-bg-surface);color:var(--color-text-primary);border:1px solid var(--color-border-default);border-radius:var(--radius-md)}.query-caption,.operation-copy time,.operation-copy>span{font-size:.8rem;color:var(--color-text-secondary);line-height:1.5}.query-notice{padding:1rem;border:1px solid var(--color-border-default);border-radius:var(--radius-md);line-height:1.5}.query-notice p{margin:0}.contextual .recovery-list li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.5rem .75rem;padding-block:.85rem;align-items:center}.operation-copy{display:grid;gap:.25rem;overflow-wrap:anywhere}.contextual .recovery-list .ui-button{font-size:.8rem;max-width:145px;text-align:center;justify-content:center;padding:.5rem .65rem}.contextual .recovery-detail>strong{display:block;margin-block:.75rem}.pending-launcher{white-space:normal;gap:.4rem}.pending-count{border-radius:999px;padding:.05rem .45rem;background:var(--color-bg-surface);color:var(--color-text-primary);font-size:.8rem}.pending-error{font-size:.75rem}.operations-drawer .ui-button:focus-visible,.pending-launcher:focus-visible,.contextual summary:focus-visible,.contextual select:focus-visible{outline:2px solid var(--color-text-primary);outline-offset:2px}@media(max-width:360px){.operations-drawer{padding:.75rem}.contextual .recovery-list li{grid-template-columns:minmax(0,1fr)}.contextual .recovery-list .ui-button{justify-self:start;max-width:100%}}`],
 })
-export class SaleOperationRecoveryComponent implements OnDestroy, DoCheck {
+export class SaleOperationRecoveryComponent implements OnInit, OnDestroy, DoCheck {
   @Input() contextual = false;
   attentionCount: number | null = null;
   @Input() origin: "POS" | "QUOTE" = "POS";
@@ -187,9 +187,22 @@ export class SaleOperationRecoveryComponent implements OnDestroy, DoCheck {
   private loadedToken: string | null = null;
   private generation = 0;
   private active = new Subscription();
+  private readonly changeDetector = inject(ChangeDetectorRef);
+  private readonly sessionChanges = new Subscription();
   constructor(private readonly auth: AuthService, private readonly operations: SaleOperationsService) {}
-  ngOnDestroy(): void { this.generation++; this.active.unsubscribe(); this.clear(); }
+  ngOnInit(): void {
+    this.sessionChanges.add(this.auth.credentialChanges$.subscribe(() => this.checkSession()));
+  }
+  ngOnDestroy(): void {
+    this.sessionChanges.unsubscribe();
+    this.generation++;
+    this.active.unsubscribe();
+    this.clear();
+  }
   ngDoCheck(): void {
+    this.checkSession();
+  }
+  private checkSession(): void {
     if (this.loadedToken && this.auth.getToken() !== this.loadedToken) this.invalidateSession();
   }
   @HostListener("window:storage", ["$event"])
@@ -200,6 +213,7 @@ export class SaleOperationRecoveryComponent implements OnDestroy, DoCheck {
     this.selectionChange.emit();
     this.generation++; this.active.unsubscribe(); this.clear();
     this.error = "La sesión cambió. Consulta nuevamente para ver solo las operaciones del usuario autenticado.";
+    this.changeDetector.markForCheck();
   }
   toggle(): void {
     this.selectionChange.emit();
@@ -268,6 +282,7 @@ export class SaleOperationRecoveryComponent implements OnDestroy, DoCheck {
   private query<T>(request: (context: HttpContext) => Observable<T>, accept: (value: T) => void): void {
     this.active.unsubscribe(); this.active = new Subscription(); const generation = ++this.generation;
     this.loading = true; this.error = "";
+    this.changeDetector.markForCheck();
     this.active.add(defer(() => {
       const token = this.auth.getToken(); const context = createBoundAuthContext(token);
       this.loadedToken = token;
@@ -278,8 +293,17 @@ export class SaleOperationRecoveryComponent implements OnDestroy, DoCheck {
           return value;
         }));
       }));
-    }).subscribe({ next: value => { this.loading = false; accept(value); }, error: error => {
-      this.loading = false; this.clear(); this.error = toHttpErrorMessage(error, "No se pudieron consultar tus operaciones. Verifica tu sesión y vuelve a consultar.");
-    } }));
+    }).subscribe({
+      next: value => {
+        this.loading = false;
+        accept(value);
+        this.changeDetector.markForCheck();
+      },
+      error: error => {
+        this.clear();
+        this.error = toHttpErrorMessage(error, "No se pudieron consultar tus operaciones. Verifica tu sesión y vuelve a consultar.");
+        this.changeDetector.markForCheck();
+      },
+    }));
   }
 }

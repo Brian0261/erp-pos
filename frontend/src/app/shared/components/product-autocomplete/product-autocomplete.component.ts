@@ -1,6 +1,7 @@
 import { HttpContext } from "@angular/common/http";
 import { CommonModule } from "@angular/common";
 import {
+  ChangeDetectorRef,
   Component,
   EventEmitter,
   HostBinding,
@@ -10,6 +11,7 @@ import {
   OnInit,
   Output,
   SimpleChanges,
+  inject,
 } from "@angular/core";
 import { FormControl, ReactiveFormsModule } from "@angular/forms";
 import { EMPTY, Subject, of } from "rxjs";
@@ -343,6 +345,8 @@ export class ProductAutocompleteComponent implements OnChanges, OnInit, OnDestro
   panelOpen = false;
   activeIndex = -1;
 
+  private readonly changeDetector = inject(ChangeDetectorRef);
+
   constructor(private readonly productService: ProductService) {}
 
   @HostBinding("class.product-autocomplete-host")
@@ -495,6 +499,7 @@ export class ProductAutocompleteComponent implements OnChanges, OnInit, OnDestro
         if ((this.lookupQuery?.length ?? 0) < this.minChars) return;
         this.results = results;
         this.activeIndex = results.length > 0 ? 0 : -1;
+        this.changeDetector.markForCheck();
         this.scrollActiveOptionIntoView();
       });
   }
@@ -505,6 +510,7 @@ export class ProductAutocompleteComponent implements OnChanges, OnInit, OnDestro
     this.results = [];
     this.errorMessage = "";
     this.activeIndex = -1;
+    this.changeDetector.markForCheck();
     if (query.length < this.minChars) {
       this.panelOpen = false;
       return EMPTY;
@@ -541,6 +547,7 @@ export class ProductAutocompleteComponent implements OnChanges, OnInit, OnDestro
       }),
       finalize(() => {
         this.loading = false;
+        if (!this.destroyed) this.changeDetector.markForCheck();
       }),
     );
   }
@@ -600,13 +607,15 @@ export class ProductAutocompleteComponent implements OnChanges, OnInit, OnDestro
   private scrollActiveOptionIntoView(): void {
     this.cancelScrollFrame();
     if (this.destroyed || !this.activeOptionId) return;
-    this.scrollFrame = requestAnimationFrame(() => {
-      this.scrollFrame = null;
-      if (this.destroyed) return;
-      const element = document.getElementById(this.activeOptionId ?? "");
-      element?.scrollIntoView({ block: "nearest" });
-    });
+    this.scrollFrame = requestAnimationFrame(this.scrollActiveOption);
   }
+
+  private readonly scrollActiveOption = (): void => {
+    this.scrollFrame = null;
+    if (this.destroyed) return;
+    const element = document.getElementById(this.activeOptionId ?? "");
+    element?.scrollIntoView({ block: "nearest" });
+  };
 
   private cancelScrollFrame(): void {
     if (this.scrollFrame === null) return;

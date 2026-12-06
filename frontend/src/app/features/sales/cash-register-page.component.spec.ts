@@ -667,6 +667,8 @@ describe("CashRegisterPageComponent lookup ownership", () => {
     if (boundary === "focus") {
       window.dispatchEvent(new Event("focus"));
       expect(view.page.lookupSession).toBeNull();
+    } else {
+      view.field.dispatchEvent(new Event("input", { bubbles: true }));
     }
     view.render();
     expect(view.panel.querySelector(".lookup-grid")).toBeNull();

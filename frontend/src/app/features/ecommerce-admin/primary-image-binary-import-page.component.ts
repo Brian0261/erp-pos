@@ -1,5 +1,5 @@
 import { CommonModule } from "@angular/common";
-import { Component, ElementRef, ViewChild } from "@angular/core";
+import { ChangeDetectorRef, inject, Component, ElementRef, ViewChild } from "@angular/core";
 import { RouterLink } from "@angular/router";
 
 import { ConfirmDialogService } from "../../shared/dialogs/confirm-dialog.service";
@@ -707,6 +707,8 @@ export class PrimaryImageBinaryImportPageComponent {
   selectedPreviewRowNumber: number | null = null;
   readonly previewPageSize = 25;
 
+  private readonly changeDetector = inject(ChangeDetectorRef);
+
   constructor(
     private readonly ecommerceAdminService: EcommerceAdminService,
     private readonly confirmDialogService: ConfirmDialogService,
@@ -964,10 +966,12 @@ export class PrimaryImageBinaryImportPageComponent {
         this.previewLoading = false;
         this.preview = response;
         this.syncSelectedPreviewRow();
+        this.changeDetector.markForCheck();
       },
       error: (error: unknown) => {
         this.previewLoading = false;
         this.errorMessage = toHttpErrorMessage(error, "No se pudo generar el preview.");
+        this.changeDetector.markForCheck();
       },
     });
   }

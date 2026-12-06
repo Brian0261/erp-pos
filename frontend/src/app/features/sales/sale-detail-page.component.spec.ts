@@ -3,7 +3,7 @@ import { provideZoneChangeDetection } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { provideRouter } from "@angular/router";
 import { RouterTestingHarness } from "@angular/router/testing";
-import { of, Subject, throwError } from "rxjs";
+import { EMPTY, of, Subject, throwError } from "rxjs";
 import { AuthService } from "../../core/auth/auth.service";
 import { ElectronicDocumentResponse } from "../billing/data/billing.models";
 import { ElectronicDocumentService } from "../billing/data/electronic-document.service";
@@ -37,7 +37,7 @@ describe("Sale detail consultation and conservative actions", () => {
     documents.listBySaleId.mockReturnValue(pending);
     await TestBed.configureTestingModule({ providers: [provideZoneChangeDetection(), provideRouter([{path:"ventas/:id",component:SaleDetailPageComponent}]),
       {provide:SalesService,useValue:sales},{provide:ElectronicDocumentService,useValue:documents},
-      {provide:AuthService,useValue:{getToken:()=>token,me:()=>of({id:"qa",username:"synthetic",email:"qa@example.invalid",roles})}}] }).compileComponents();
+      {provide:AuthService,useValue:{credentialChanges$:EMPTY,getToken:()=>token,me:()=>of({id:"qa",username:"synthetic",email:"qa@example.invalid",roles})}}] }).compileComponents();
     harness=await RouterTestingHarness.create(); page=await harness.navigateByUrl("/ventas/81?salesStatus=COMPLETED",SaleDetailPageComponent); harness.detectChanges();
   });
   afterEach(() => {

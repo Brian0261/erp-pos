@@ -1,5 +1,5 @@
 import { CommonModule } from "@angular/common";
-import { Component, OnInit } from "@angular/core";
+import { ChangeDetectorRef, inject, Component, OnInit } from "@angular/core";
 import { FormBuilder, ReactiveFormsModule, Validators } from "@angular/forms";
 
 import { AuthService } from "../../core/auth/auth.service";
@@ -310,6 +310,8 @@ export class WarehousesPageComponent implements OnInit {
   canManageWarehouses = false;
   editingWarehouseId: number | null = null;
 
+  private readonly changeDetector = inject(ChangeDetectorRef);
+
   constructor(
     private readonly formBuilder: FormBuilder,
     private readonly warehouseService: WarehouseService,
@@ -492,12 +494,14 @@ export class WarehousesPageComponent implements OnInit {
     this.warehouseService.list().subscribe({
       next: (warehouses) => {
         this.warehouses = warehouses;
+        this.changeDetector.markForCheck();
       },
       error: (error: unknown) => {
         this.errorMessage = toHttpErrorMessage(
           error,
           "No se pudieron cargar los almacenes.",
         );
+        this.changeDetector.markForCheck();
       },
     });
   }

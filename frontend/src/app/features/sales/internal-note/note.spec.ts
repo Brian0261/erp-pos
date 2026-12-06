@@ -3,10 +3,10 @@ import { HttpTestingController, provideHttpClientTesting, TestRequest } from "@a
 import { TestBed } from "@angular/core/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mock, MockInstance, Mocked } from "vitest";
-import { createEnvironmentInjector, EnvironmentInjector, NgZone, provideZoneChangeDetection } from "@angular/core";
+import { ChangeDetectorRef, createEnvironmentInjector, DestroyRef, EnvironmentInjector, NgZone, provideZoneChangeDetection } from "@angular/core";
 import { provideRouter } from "@angular/router";
 import { RouterTestingHarness } from "@angular/router/testing";
-import { Subject, of, throwError } from "rxjs";
+import { EMPTY, Subject, of, throwError } from "rxjs";
 import { AuthService } from "../../../core/auth/auth.service";
 import { BOUND_AUTH_CREDENTIALS } from "../../../core/auth/bound-auth-context";
 import { SalesService } from "../data/sales.service";
@@ -196,6 +196,10 @@ describe("Internal note route invalidation", () => {
       if (!harness.fixture.componentRef.hostView.destroyed) harness.fixture.destroy();
     }));
   }
+  function renderNoteFixture(): void {
+    harness.routeDebugElement?.injector.get(ChangeDetectorRef).markForCheck();
+    harness.detectChanges();
+  }
   async function navigate(id: string): Promise<InternalNotePageComponent> {
     const page = await harness.navigateByUrl(
       id === "missing" ? "/missing" : "/ventas/" + id + "/nota",
@@ -203,11 +207,11 @@ describe("Internal note route invalidation", () => {
     );
     await drainMicrotasks();
     page.viewerUnavailable = false;
-    harness.detectChanges();
+    renderNoteFixture();
     return page;
   }
   async function expectEmpty(page: InternalNotePageComponent, message = invalidMessage): Promise<void> {
-    harness.detectChanges();
+    renderNoteFixture();
     expect(page.session.note()).toBeNull(); expect(page.session.url()).toBeNull(); expect(page.ready).toBe(false);
     expect(page.session.phase()).toBe("error"); expect(page.session.error()).toBe(message);
     const element = harness.routeNativeElement!;
@@ -239,7 +243,7 @@ describe("Internal note route invalidation", () => {
         { path: "ventas/:id/nota", component: InternalNotePageComponent },
         { path: "missing", component: InternalNotePageComponent },
       ]),
-      { provide: SalesService, useValue: sales }, { provide: AuthService, useValue: { getToken: () => token } },
+      { provide: SalesService, useValue: sales }, { provide: AuthService, useValue: { credentialChanges$: EMPTY, getToken: () => token } },
       { provide: NOTE_GENERATOR, useValue: generate },
     ] }).compileComponents();
     harness = await RouterTestingHarness.create();
@@ -298,7 +302,7 @@ describe("Internal note route invalidation", () => {
     expect(header.textContent).toContain(page.session.note()!.date);
     expect(header.textContent).toContain("Venta registrada");
     expect(header.textContent).not.toContain(reference.value);
-    page.viewerUnavailable = true; harness.detectChanges();
+    page.viewerUnavailable = true; renderNoteFixture();
     expect(details.open).toBe(true); expect(element.querySelector("iframe")).toBeNull();
   });
   for (const failure of [false, true]) routeTest("discards a late GET " + (failure ? "error" : "response") + " after an invalid route", async () => {
@@ -318,9 +322,9 @@ describe("Internal note route invalidation", () => {
     const a = new Subject<SaleResponse>(), b = new Subject<SaleResponse>();
     sales.getById.mockImplementation(id => id === 81 ? a : b);
     const page = await navigate("81"); expect(await navigate("82")).toBe(page);
-    b.next(saleB()); b.complete(); await drainMicrotasks(); harness.detectChanges(); const currentUrl = page.session.url();
+    b.next(saleB()); b.complete(); await drainMicrotasks(); renderNoteFixture(); const currentUrl = page.session.url();
     if (failure) a.error({ status: 404 }); else { a.next(noteSale()); a.complete(); }
-    await drainMicrotasks(); harness.detectChanges();
+    await drainMicrotasks(); renderNoteFixture();
     expect(page.session.note()?.id).toBe(82); expect(page.session.url()).toBe(currentUrl); expect(page.ready).toBe(true);
     expect(page.session.error()).toBe(""); expect(generate.mock.calls.length).toBe(1); expect(activeUrls.size).toBe(1);
     expect(harness.routeNativeElement!.textContent).not.toContain("V-SYN-0081");
@@ -329,7 +333,7 @@ describe("Internal note route invalidation", () => {
     const a = pending<Blob>(), b = pending<Blob>(); generate.mockImplementation((note: ReturnType<typeof toInternalNote>) => note.id === 81 ? a.promise : b.promise);
     const page = await navigate("81"); expect(await navigate("82")).toBe(page);
     b.resolve(pdf()); await drainMicrotasks(); const currentUrl = page.session.url();
-    a.resolve(pdf()); await drainMicrotasks(); harness.detectChanges();
+    a.resolve(pdf()); await drainMicrotasks(); renderNoteFixture();
     expect(page.session.note()?.id).toBe(82); expect(page.session.url()).toBe(currentUrl); expect(page.ready).toBe(true);
     expect(URL.createObjectURL).toHaveBeenCalledTimes(1); expect(activeUrls.size).toBe(1);
   });
@@ -392,7 +396,8 @@ describe("Internal note HTTP cancellation", () => {
       generate = vi.fn<typeof generateNote>().mockResolvedValue(new Blob(["%PDF-synthetic"]));
       TestBed.configureTestingModule({ providers: [
         provideZoneChangeDetection(), provideHttpClient(), provideHttpClientTesting(),
-        { provide: AuthService, useValue: { getToken: () => token } }, { provide: NOTE_GENERATOR, useValue: generate },
+        { provide: AuthService, useValue: { credentialChanges$: EMPTY, getToken: () => token } },
+        { provide: NOTE_GENERATOR, useValue: generate },
       ] });
       http = TestBed.inject(HttpTestingController);
       child = createEnvironmentInjector([NoteSession], TestBed.inject(EnvironmentInjector));
@@ -643,7 +648,8 @@ describe("Internal note HTTP cancellation", () => {
   });
 
   httpTest("keeps the mounted POS print alive when its presentation is hidden", async () => {
-    const view = new PosSaleNoteComponent(session, TestBed.inject(AuthService), {} as ElectronicDocumentService);
+    const view = new PosSaleNoteComponent(session, TestBed.inject(AuthService), {} as ElectronicDocumentService,
+      { markForCheck: vi.fn() } as unknown as ChangeDetectorRef, child.get(DestroyRef), child);
     try {
       view.delivery = { operationId: "synthetic-operation", saleId: 81, totalAmount: 1, credential: token, receiptType: "TICKET" };
       read().flush(noteSale());

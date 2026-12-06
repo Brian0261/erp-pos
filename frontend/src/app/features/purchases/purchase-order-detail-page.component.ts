@@ -1,5 +1,5 @@
 import { CommonModule } from "@angular/common";
-import { Component, OnInit } from "@angular/core";
+import { ChangeDetectorRef, Component, OnInit, inject } from "@angular/core";
 import { ActivatedRoute, Router, RouterLink } from "@angular/router";
 import { forkJoin } from "rxjs";
 
@@ -430,6 +430,8 @@ export class PurchaseOrderDetailPageComponent implements OnInit {
   errorMessage = "";
   successMessage = "";
 
+  private readonly changeDetector = inject(ChangeDetectorRef);
+
   constructor(
     private readonly route: ActivatedRoute,
     private readonly router: Router,
@@ -670,9 +672,11 @@ export class PurchaseOrderDetailPageComponent implements OnInit {
         this.canManage = user.roles.some((role) =>
           ["ADMIN", "ALMACENERO"].includes(role),
         );
+        this.changeDetector.markForCheck();
       },
       error: () => {
         this.canManage = false;
+        this.changeDetector.markForCheck();
       },
     });
   }
@@ -707,11 +711,13 @@ export class PurchaseOrderDetailPageComponent implements OnInit {
             },
           ]),
         );
+        this.changeDetector.markForCheck();
       },
       error: () => {
         this.supplierNames = new Map<number, string>();
         this.warehouseNames = new Map<number, string>();
         this.productNames = new Map<number, ProductDisplayInfo>();
+        this.changeDetector.markForCheck();
       },
     });
   }
@@ -724,6 +730,7 @@ export class PurchaseOrderDetailPageComponent implements OnInit {
       next: (order) => {
         this.loading = false;
         this.order = order;
+        this.changeDetector.markForCheck();
       },
       error: (error: unknown) => {
         this.loading = false;
@@ -731,6 +738,7 @@ export class PurchaseOrderDetailPageComponent implements OnInit {
           error,
           "No se pudo cargar la orden.",
         );
+        this.changeDetector.markForCheck();
       },
     });
   }

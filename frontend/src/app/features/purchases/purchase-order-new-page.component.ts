@@ -1,5 +1,5 @@
 import { CommonModule } from "@angular/common";
-import { Component, OnInit } from "@angular/core";
+import { ChangeDetectorRef, Component, OnInit, inject } from "@angular/core";
 import {
   FormArray,
   FormBuilder,
@@ -541,6 +541,8 @@ export class PurchaseOrderNewPageComponent implements OnInit {
   successMessage = "";
   submitAttempted = false;
 
+  private readonly changeDetector = inject(ChangeDetectorRef);
+
   constructor(
     private readonly formBuilder: FormBuilder,
     private readonly supplierService: SupplierService,
@@ -745,12 +747,14 @@ export class PurchaseOrderNewPageComponent implements OnInit {
       next: ({ suppliers, warehouses }) => {
         this.suppliers = suppliers.filter((supplier) => supplier.active);
         this.warehouses = warehouses.filter((warehouse) => warehouse.active);
+        this.changeDetector.markForCheck();
       },
       error: (error: unknown) => {
         this.errorMessage = toHttpErrorMessage(
           error,
           "No se pudieron cargar proveedores y almacenes.",
         );
+        this.changeDetector.markForCheck();
       },
     });
   }

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HttpErrorResponse, provideHttpClient, withInterceptors } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
 import { ComponentFixture, TestBed } from "@angular/core/testing";
-import { Observable, of, throwError } from "rxjs";
+import { EMPTY, Observable, of, throwError } from "rxjs";
 
 import { AuthService } from "../../core/auth/auth.service";
 import { jwtInterceptor } from "../../core/interceptors/jwt.interceptor";
@@ -15,6 +15,7 @@ import {
 import { BillingSeriesService } from "./data/billing-series.service";
 
 class FakeAuthService {
+  readonly credentialChanges$ = EMPTY;
   getToken() {
     return "synthetic-series-admin";
   }

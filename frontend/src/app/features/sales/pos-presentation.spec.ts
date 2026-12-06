@@ -4,7 +4,7 @@ import { HttpTestingController, provideHttpClientTesting } from "@angular/common
 import { provideZoneChangeDetection, signal, type WritableSignal } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { provideRouter } from "@angular/router";
-import { of, Subject, throwError } from "rxjs";
+import { EMPTY, of, Subject, throwError } from "rxjs";
 import { AuthService } from "../../core/auth/auth.service";
 import { ConfirmDialogService } from "../../shared/dialogs/confirm-dialog.service";
 import { WarehouseService } from "../inventory/data/warehouse.service";
@@ -29,7 +29,7 @@ describe("UX POS workspace presentation", () => {
   let http: HttpTestingController;
   let token: string;
   const product = {productId:1,name:"Synthetic notebook",sku:"SYN-1",barcode:null,salePrice:5,stockAvailable:20,quantityPolicy:"WHOLE" as const};
-  const settle = async () => {fixture.detectChanges();await fixture.whenStable();fixture.detectChanges();};
+  const settle = async () => {fixture.changeDetectorRef.markForCheck(); fixture.detectChanges();await fixture.whenStable();fixture.changeDetectorRef.markForCheck(); fixture.detectChanges();};
   beforeEach(async () => {
     sessionStorage.removeItem("erp_pos_sales_draft_v1");
     token = "synthetic-pos-presentation";
@@ -45,7 +45,7 @@ describe("UX POS workspace presentation", () => {
     };
     confirm = { confirm: vi.fn<ConfirmDialogService["confirm"]>().mockResolvedValue(false) };
     await TestBed.configureTestingModule({imports:[PosPageComponent],providers:[provideZoneChangeDetection(),provideRouter([]),provideHttpClient(),provideHttpClientTesting(),
-      {provide:AuthService,useValue:{getToken:()=>token,me:()=>of({id:"synthetic-owner",roles:["CAJERO"]})}},
+      {provide:AuthService,useValue:{credentialChanges$: EMPTY, getToken:()=>token,me:()=>of({id:"synthetic-owner",roles:["CAJERO"]})}},
       {provide:WarehouseService,useValue:{list:()=>of([{id:1,code:"SYN",name:"Synthetic store",active:true}])}},
       {provide:CashRegisterService,useValue:cash},{provide:PosService,useValue:pos},{provide:ConfirmDialogService,useValue:confirm},
       {provide:SalesService,useValue:{ create: vi.fn<SalesService["create"]>() }},
@@ -235,7 +235,7 @@ describe("UX POS event-bound delivery",()=>{
   const delivery=(receiptType:PosConfirmedDelivery['receiptType']='TICKET'):PosConfirmedDelivery=>({saleId:81,totalAmount:150,
     operationId:'00000000-0000-4000-8000-000000000081',credential:'delivery-token',receiptType});
   const doc=(status='DRAFT',environment='LOCAL')=>({id:901,saleId:81,documentType:'INVOICE',fullNumber:'F-SYN-1',status,environment});
-  const settle=async()=>{fixture.detectChanges();await fixture.whenStable();fixture.detectChanges();};
+  const settle=async()=>{fixture.changeDetectorRef.markForCheck(); fixture.detectChanges();await fixture.whenStable();fixture.changeDetectorRef.markForCheck(); fixture.detectChanges();};
   const open=async(receiptType:PosConfirmedDelivery['receiptType']='TICKET')=>{fixture.componentRef.setInput('delivery',delivery(receiptType));await settle();};
   beforeEach(async()=>{
     token='delivery-token';const sale=noteSale(2);sale.id=81;
@@ -253,7 +253,7 @@ describe("UX POS event-bound delivery",()=>{
     };
     documents = { listBySaleId: vi.fn<ElectronicDocumentService["listBySaleId"]>().mockReturnValue(of([])) };
     await TestBed.configureTestingModule({imports:[PosSaleNoteComponent],providers:[provideZoneChangeDetection(),provideRouter([]),
-      {provide:AuthService,useValue:{getToken:()=>token}},{provide:ElectronicDocumentService,useValue:documents}]})
+      {provide:AuthService,useValue:{credentialChanges$: EMPTY, getToken:()=>token}},{provide:ElectronicDocumentService,useValue:documents}]})
       .overrideComponent(PosSaleNoteComponent,{set:{providers:[{provide:NoteSession,useValue:session}]}}).compileComponents();
     fixture=TestBed.createComponent(PosSaleNoteComponent);component=fixture.componentInstance;await settle();
   });
@@ -285,7 +285,9 @@ describe("UX POS event-bound delivery",()=>{
       else if(close==='x')fixture.nativeElement.querySelector('[aria-label="Cerrar entrega de nota"]').click();
       else fixture.nativeElement.querySelector('.new-sale').click();
       await settle();expect(component.visible).toBe(false);expect(fixture.nativeElement.querySelector('[role="dialog"]')).toBeNull();
-      expect(session.invalidate).not.toHaveBeenCalled();expect(session.output).not.toHaveBeenCalled();expect(emitted.mock.calls.length).toBe(close==='new'?1:0);
+      expect(session.invalidate).not.toHaveBeenCalled();expect(session.output).not.toHaveBeenCalled();
+      if (close === "new") await expect.poll(() => emitted.mock.calls.length).toBe(1);
+      else expect(emitted).not.toHaveBeenCalled();
       session.note.set({...session.note(),total:'S/ 999.00'});fixture.componentRef.setInput('delivery',{...delivery()});await settle();
       expect(component.visible).toBe(false);expect(session.load).toHaveBeenCalledTimes(1);
     });

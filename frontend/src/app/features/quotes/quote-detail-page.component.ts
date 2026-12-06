@@ -1,5 +1,5 @@
 import { CommonModule } from "@angular/common";
-import { Component, OnInit } from "@angular/core";
+import { ChangeDetectorRef, Component, OnInit, inject } from "@angular/core";
 import { ActivatedRoute, RouterLink } from "@angular/router";
 import { forkJoin } from "rxjs";
 
@@ -265,6 +265,8 @@ import {
           </div>
         </section>
       </section>
+    } @else if (errorMessage) {
+      <p class="ui-alert ui-alert--error" role="alert">{{ errorMessage }}</p>
     }
   `,
     styles: [
@@ -512,6 +514,8 @@ export class QuoteDetailPageComponent implements OnInit {
   errorMessage = "";
   successMessage = "";
 
+  private readonly changeDetector = inject(ChangeDetectorRef);
+
   constructor(
     private readonly route: ActivatedRoute,
     private readonly quoteService: QuoteService,
@@ -728,12 +732,14 @@ export class QuoteDetailPageComponent implements OnInit {
         for (const product of productsPage.content) {
           this.productById.set(product.id, product);
         }
+        this.changeDetector.markForCheck();
       },
       error: (error: unknown) => {
         this.errorMessage = toHttpErrorMessage(
           error,
           "No se pudo cargar el detalle de la cotizacion.",
         );
+        this.changeDetector.markForCheck();
       },
     });
   }

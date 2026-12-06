@@ -1,6 +1,6 @@
 import { CommonModule } from "@angular/common";
 import { HttpErrorResponse } from "@angular/common/http";
-import { Component } from "@angular/core";
+import { ChangeDetectorRef, inject, Component } from "@angular/core";
 import { FormBuilder, ReactiveFormsModule } from "@angular/forms";
 import { RouterLink } from "@angular/router";
 
@@ -1082,6 +1082,8 @@ export class ProductCleanupPreviewPageComponent {
   private lastPreviewPayload: ProductCleanupPreviewRequest | null = null;
   private lastPreviewCriteriaRaw = "";
 
+  private readonly changeDetector = inject(ChangeDetectorRef);
+
   constructor(
     private readonly formBuilder: FormBuilder,
     private readonly productCleanupService: ProductCleanupService,
@@ -1119,6 +1121,7 @@ export class ProductCleanupPreviewPageComponent {
         this.lastPreviewPayload = payload;
         this.lastPreviewCriteriaRaw = this.form.controls.productQuery.value ?? "";
         this.loading = false;
+        this.changeDetector.markForCheck();
       },
       error: (error) => {
         this.loading = false;
@@ -1128,6 +1131,7 @@ export class ProductCleanupPreviewPageComponent {
           error,
           "No se pudo consultar el preview de limpieza.",
         );
+        this.changeDetector.markForCheck();
       },
     });
   }
