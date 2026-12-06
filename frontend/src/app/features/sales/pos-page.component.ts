@@ -97,22 +97,30 @@ interface ProductSearchScope {
       <header class="pos-utility-header">
         <div class="pos-context" aria-live="polite">
           <span class="pos-verification-status" aria-atomic="true">{{ cartVerificationAnnouncement }}</span>
-          <strong [attr.data-state]="cashPhase">{{ cashStatusLabel }}<span *ngIf="currentCashSession"> · Sesión #{{ currentCashSession.id }}</span></strong>
+          <strong [attr.data-state]="cashPhase">{{ cashStatusLabel }}@if (currentCashSession) {
+            <span> · Sesión #{{ currentCashSession.id }}</span>
+          }</strong>
           <label class="pos-warehouse" [formGroup]="saleForm"><span>Almacén de salida:</span>
             <select formControlName="warehouseId" aria-label="Almacén de salida" [title]="selectedWarehouseLabel" [attr.disabled]="submitting || pendingSaleRequest || receiptRecovery ? '' : null">
               <option [ngValue]="null">Selecciona almacén</option>
-              <option *ngFor="let warehouse of warehouses" [ngValue]="warehouse.id">{{ warehouse.name || warehouse.code }}</option>
+              @for (warehouse of warehouses; track warehouse.id) {
+                <option [ngValue]="warehouse.id">{{ warehouse.name || warehouse.code }}</option>
+              }
             </select>
           </label>
           <details class="pos-cash-details" #cashDetails (keydown.escape)="cashDetails.open = false; cashSummary.focus(); $event.stopPropagation()">
             <summary #cashSummary>Ver caja</summary>
             <div class="pos-cash-card">
               <strong>{{ cashStatusLabel }}</strong>
-              <ng-container *ngIf="currentCashSession as session">
+              @if (currentCashSession; as session) {
                 <span>Sesión #{{ session.id }}</span>
-                <span *ngIf="session.openedAt">Apertura: {{ session.openedAt | date:'short' }}</span>
-              </ng-container>
-              <button *ngIf="cashPhase === 'error'" type="button" class="ui-button ui-button--secondary" (click)="refreshCashSession()">Reintentar caja</button>
+                @if (session.openedAt) {
+                  <span>Apertura: {{ session.openedAt | date:'short' }}</span>
+                }
+              }
+              @if (cashPhase === 'error') {
+                <button type="button" class="ui-button ui-button--secondary" (click)="refreshCashSession()">Reintentar caja</button>
+              }
               <a class="ui-button ui-button--secondary" [routerLink]="['/caja']">Abrir Caja</a>
             </div>
           </details>
@@ -141,55 +149,83 @@ interface ProductSearchScope {
             (clearSearch)="clearSearch($event)"
           ></app-pos-search-panel>
 
-          <section #recoveryResultNotice class="ui-alert ui-alert--info" *ngIf="visibleRecoveryResult as result" aria-label="Resultado de recuperación" tabindex="-1">
-            <p role="status" aria-live="polite">Venta #{{ result.saleId }} recuperada y confirmada.</p>
-            <p>{{ result.detail }}</p>
-            <a class="ui-button ui-button--secondary" [routerLink]="['/ventas', result.saleId]">Ver venta #{{ result.saleId }}</a>
-            <button type="button" class="ui-button ui-button--secondary" aria-label="Cerrar confirmación de recuperación" (click)="dismissRecoveryResult()">Cerrar aviso</button>
-          </section>
-
-          <div
-            class="message-stack"
-            *ngIf="activeErrorMessage || warningMessage || draftReviewMessage || showCartVerificationNotice || pendingSaleRequest || receiptRecovery || (discountAdjustmentMessage && !isFullCartOpen)"
-          >
-            <p class="ui-alert ui-alert--error" [attr.role]="priceReviewRequired ? null : 'alert'" *ngIf="activeErrorMessage && !isCheckoutModalOpen">
-              {{ activeErrorMessage }}
-            </p>
-            <p class="ui-alert ui-alert--info" *ngIf="warningMessage && (!receiptRecovery || warningMessage !== receiptRecoveryMessage)">
-              {{ warningMessage }}
-            </p>
-            <div class="ui-alert ui-alert--warning" *ngIf="priceReviewRequired && needsRevalidation && (pendingSaleRequest || receiptRecovery)" role="alert">
-              <strong>Los precios de esta venta cambiaron</strong>
-              <p id="price-review-instruction">Si mantienes el carrito, no podrás cobrar hasta revisar los precios actualizados</p>
-            </div>
-            <section class="cart-verification ui-alert ui-alert--info" *ngIf="showCartVerificationNotice && !isCheckoutModalOpen" aria-label="Condiciones de la compra">
-              <p [attr.role]="cartCheckPhase === 'error' || cartCheckPhase === 'blocked' ? 'alert' : 'status'" style="white-space:pre-line">{{ cartVerificationMessage }}</p>
-              <button #priceReviewButton class="ui-button ui-button--secondary" type="button" [disabled]="revalidating" (click)="revalidateCart()">{{ revalidating ? 'Verificando compra…' : cartCheckPhase === 'error' ? 'Reintentar verificación' : cartCheckPhase === 'changes' ? 'Revisar cambios' : 'Comprobar condiciones' }}</button>
+          @if (visibleRecoveryResult; as result) {
+            <section #recoveryResultNotice class="ui-alert ui-alert--info" aria-label="Resultado de recuperación" tabindex="-1">
+              <p role="status" aria-live="polite">Venta #{{ result.saleId }} recuperada y confirmada.</p>
+              <p>{{ result.detail }}</p>
+              <a class="ui-button ui-button--secondary" [routerLink]="['/ventas', result.saleId]">Ver venta #{{ result.saleId }}</a>
+              <button type="button" class="ui-button ui-button--secondary" aria-label="Cerrar confirmación de recuperación" (click)="dismissRecoveryResult()">Cerrar aviso</button>
             </section>
-            <p class="ui-alert ui-alert--warning" role="alert" *ngIf="pendingSaleRequest && !preparationRejected">{{ pendingPreparedVerified ? "Compra preparada, aún no confirmada. Reanuda o cancela explícitamente con su caja original." : "No se pudo confirmar el resultado de esta compra. No repitas el cobro. Comprueba la misma operación antes de reanudar o cancelar la preparación." }}</p>
-            <p class="ui-alert ui-alert--warning" role="alert" *ngIf="pendingSaleRequest && preparationRejected">El servidor rechazó la preparación antes de guardarla. No se registró una venta. Puedes descartarla explícitamente para corregir el carrito.</p>
-            <button *ngIf="pendingSaleRequest && preparationRejected" type="button" class="ui-button ui-button--secondary"
-              [disabled]="submitting" (click)="discardRejectedPreparation()">Descartar preparación rechazada y editar</button>
-            <p class="ui-alert ui-alert--warning" role="status" *ngIf="receiptRecovery && !pendingSaleRequest">{{ receiptRecoveryMessage }}</p>
+          }
 
-            <button *ngIf="pendingSaleRequest && preparationMissing" type="button" class="ui-button ui-button--secondary"
-              [disabled]="submitting" (click)="retryMissingPreparation()">Preparar la misma operación</button>
-            <button *ngIf="pendingSaleRequest && preparedOnServer && pendingPreparedVerified" type="button" class="ui-button ui-button--secondary"
-              [disabled]="submitting" (click)="confirmPreparedResume()">Reanudar preparación conservada</button>
-            <button *ngIf="pendingSaleRequest && preparedOnServer && pendingPreparedVerified" type="button" class="ui-button ui-button--secondary"
-              [disabled]="submitting" (click)="cancelPendingPreparation()">Cancelar preparación para revisar el carrito</button>
-            <button *ngIf="pendingSaleRequest || receiptRecovery" type="button" class="ui-button ui-button--secondary"
-              [disabled]="submitting" (click)="leaveOperationInServer()">Dejar pendiente y empezar otra venta</button>
-            <p
-              class="ui-alert ui-alert--info"
-              *ngIf="discountAdjustmentMessage && !isFullCartOpen"
-              role="status"
-              aria-live="polite"
+          @if (activeErrorMessage || warningMessage || draftReviewMessage || showCartVerificationNotice || pendingSaleRequest || receiptRecovery || (discountAdjustmentMessage && !isFullCartOpen)) {
+            <div
+              class="message-stack"
             >
-              {{ discountAdjustmentMessage }}
-            </p>
+              @if (activeErrorMessage && !isCheckoutModalOpen) {
+                <p class="ui-alert ui-alert--error" [attr.role]="priceReviewRequired ? null : 'alert'">
+                  {{ activeErrorMessage }}
+                </p>
+              }
+              @if (warningMessage && (!receiptRecovery || warningMessage !== receiptRecoveryMessage)) {
+                <p class="ui-alert ui-alert--info">
+                  {{ warningMessage }}
+                </p>
+              }
+              @if (priceReviewRequired && needsRevalidation && (pendingSaleRequest || receiptRecovery)) {
+                <div class="ui-alert ui-alert--warning" role="alert">
+                  <strong>Los precios de esta venta cambiaron</strong>
+                  <p id="price-review-instruction">Si mantienes el carrito, no podrás cobrar hasta revisar los precios actualizados</p>
+                </div>
+              }
+              @if (showCartVerificationNotice && !isCheckoutModalOpen) {
+                <section class="cart-verification ui-alert ui-alert--info" aria-label="Condiciones de la compra">
+                  <p [attr.role]="cartCheckPhase === 'error' || cartCheckPhase === 'blocked' ? 'alert' : 'status'" style="white-space:pre-line">{{ cartVerificationMessage }}</p>
+                  <button #priceReviewButton class="ui-button ui-button--secondary" type="button" [disabled]="revalidating" (click)="revalidateCart()">{{ revalidating ? 'Verificando compra…' : cartCheckPhase === 'error' ? 'Reintentar verificación' : cartCheckPhase === 'changes' ? 'Revisar cambios' : 'Comprobar condiciones' }}</button>
+                </section>
+              }
+              @if (pendingSaleRequest && !preparationRejected) {
+                <p class="ui-alert ui-alert--warning" role="alert">{{ pendingPreparedVerified ? "Compra preparada, aún no confirmada. Reanuda o cancela explícitamente con su caja original." : "No se pudo confirmar el resultado de esta compra. No repitas el cobro. Comprueba la misma operación antes de reanudar o cancelar la preparación." }}</p>
+              }
+              @if (pendingSaleRequest && preparationRejected) {
+                <p class="ui-alert ui-alert--warning" role="alert">El servidor rechazó la preparación antes de guardarla. No se registró una venta. Puedes descartarla explícitamente para corregir el carrito.</p>
+              }
+              @if (pendingSaleRequest && preparationRejected) {
+                <button type="button" class="ui-button ui-button--secondary"
+                  [disabled]="submitting" (click)="discardRejectedPreparation()">Descartar preparación rechazada y editar</button>
+              }
+              @if (receiptRecovery && !pendingSaleRequest) {
+                <p class="ui-alert ui-alert--warning" role="status">{{ receiptRecoveryMessage }}</p>
+              }
 
-          </div>
+              @if (pendingSaleRequest && preparationMissing) {
+                <button type="button" class="ui-button ui-button--secondary"
+                  [disabled]="submitting" (click)="retryMissingPreparation()">Preparar la misma operación</button>
+              }
+              @if (pendingSaleRequest && preparedOnServer && pendingPreparedVerified) {
+                <button type="button" class="ui-button ui-button--secondary"
+                  [disabled]="submitting" (click)="confirmPreparedResume()">Reanudar preparación conservada</button>
+              }
+              @if (pendingSaleRequest && preparedOnServer && pendingPreparedVerified) {
+                <button type="button" class="ui-button ui-button--secondary"
+                  [disabled]="submitting" (click)="cancelPendingPreparation()">Cancelar preparación para revisar el carrito</button>
+              }
+              @if (pendingSaleRequest || receiptRecovery) {
+                <button type="button" class="ui-button ui-button--secondary"
+                  [disabled]="submitting" (click)="leaveOperationInServer()">Dejar pendiente y empezar otra venta</button>
+              }
+              @if (discountAdjustmentMessage && !isFullCartOpen) {
+                <p
+                  class="ui-alert ui-alert--info"
+                  role="status"
+                  aria-live="polite"
+                >
+                  {{ discountAdjustmentMessage }}
+                </p>
+              }
+
+            </div>
+          }
 
           <app-pos-search-results
             [searchResults]="searchResults"
@@ -201,20 +237,22 @@ interface ProductSearchScope {
         </main>
 
         <aside #purchasePanel class="checkout-panel" aria-label="Carrito y cobro" tabindex="-1">
-          <app-pos-cart-panel
-            [editingBlocked]="submitting || !!pendingSaleRequest || !!receiptRecovery"
-            [cart]="cart"
-            [cartTitle]="cartTitle"
-            [lineTotals]="cartLineTotals"
-            (openFullCart)="openFullCart()"
-            (cancelSale)="confirmDiscardCart()"
-            (decrease)="decreaseQuantity($event)"
-            (increase)="increaseQuantity($event)"
-            (remove)="removeFromCart($event)"
-            (quantityFocus)="selectQuantityInput($event)"
-            (setQuantity)="setQuantity($event.index, $event.value, $event.input)"
-            (setDiscount)="setDiscount($event.index, $event.value)"
-          ></app-pos-cart-panel>
+          @for (presentation of [{key: purchasePresentationKey}]; track presentation.key) {
+            <app-pos-cart-panel
+              [editingBlocked]="submitting || !!pendingSaleRequest || !!receiptRecovery"
+              [cart]="cart"
+              [cartTitle]="cartTitle"
+              [lineTotals]="cartLineTotals"
+              (openFullCart)="openFullCart()"
+              (cancelSale)="confirmDiscardCart()"
+              (decrease)="decreaseQuantity($event)"
+              (increase)="increaseQuantity($event)"
+              (remove)="removeFromCart($event)"
+              (quantityFocus)="selectQuantityInput($event)"
+              (setQuantity)="setQuantity($event.index, $event.value, $event.input)"
+              (setDiscount)="setDiscount($event.index, $event.value)"
+            ></app-pos-cart-panel>
+          }
 
           <app-pos-totals-summary
             [total]="total"
@@ -235,19 +273,21 @@ interface ProductSearchScope {
             >
               {{ submitting ? "Cobrando..." : checkoutButtonLabel }}
             </button>
-            <a
-              *ngIf="showGoToBillingAction"
-              class="ui-button ui-button--secondary pos-button sale-link"
-              [routerLink]="['/facturacion/comprobantes']"
-            >
-              Ir a Comprobantes
-            </a>
+            @if (showGoToBillingAction) {
+              <a
+                class="ui-button ui-button--secondary pos-button sale-link"
+                [routerLink]="['/facturacion/comprobantes']"
+              >
+                Ir a Comprobantes
+              </a>
+            }
           </footer>
         </aside>
       </div>
 
       <app-pos-checkout-modal
         [isOpen]="isCheckoutModalOpen"
+        [paymentPresentationKey]="purchasePresentationKey"
         [payments]="payments"
         [paymentAmountErrors]="paymentAmountErrors"
         [receiptType]="receiptType"
@@ -315,18 +355,24 @@ interface ProductSearchScope {
         (setDiscount)="setDiscount($event.index, $event.value)"
       ></app-pos-full-cart-modal>
       <app-pos-sale-note [delivery]="confirmedDelivery" (newSale)="focusNewSale()" (closed)="focusNewSale()"></app-pos-sale-note>
-      <div *ngIf="recoveryAdoption" class="recovery-decision-backdrop" role="alertdialog" aria-modal="true"
-        aria-labelledby="recovery-decision-title" aria-describedby="recovery-decision-description"
-        appPosDialogFocus (posDialogClose)="cancelRecoverySelection()">
-        <section class="ui-card recovery-decision">
-          <h2 id="recovery-decision-title">Tienes otra compra en curso</h2>
-          <p id="recovery-decision-description">{{ recoveryAdoption.operation.state === 'PREPARED' ? 'Para recuperar esta preparación necesitas resolver primero la compra actual. No se guardará automáticamente.' : 'Para continuar este documento necesitas resolver primero la compra actual. No se guardará automáticamente.' }}</p>
-          <p role="alert" *ngIf="recoverySelectionError">{{ recoverySelectionError }}</p>
-          <p role="status" *ngIf="!submitting && !canConfirmRecoveryAdoption">La compra o la sesión cambió. Vuelve a tu compra y consulta la preparación nuevamente.</p>
-          <button type="button" class="ui-button ui-button--primary" (click)="cancelRecoverySelection()">Volver a mi compra</button>
-          <button type="button" class="ui-button ui-button--danger" [disabled]="submitting || !canConfirmRecoveryAdoption" (click)="confirmRecoveryAdoption()">{{ recoveryAdoption.operation.state === 'PREPARED' ? 'Descartar mi borrador y recuperar esta preparación' : 'Descartar mi borrador y continuar este documento' }}</button>
-        </section>
-      </div>
+      @if (recoveryAdoption) {
+        <div class="recovery-decision-backdrop" role="alertdialog" aria-modal="true"
+          aria-labelledby="recovery-decision-title" aria-describedby="recovery-decision-description"
+          appPosDialogFocus (posDialogClose)="cancelRecoverySelection()">
+          <section class="ui-card recovery-decision">
+            <h2 id="recovery-decision-title">Tienes otra compra en curso</h2>
+            <p id="recovery-decision-description">{{ recoveryAdoption.operation.state === 'PREPARED' ? 'Para recuperar esta preparación necesitas resolver primero la compra actual. No se guardará automáticamente.' : 'Para continuar este documento necesitas resolver primero la compra actual. No se guardará automáticamente.' }}</p>
+            @if (recoverySelectionError) {
+              <p role="alert">{{ recoverySelectionError }}</p>
+            }
+            @if (!submitting && !canConfirmRecoveryAdoption) {
+              <p role="status">La compra o la sesión cambió. Vuelve a tu compra y consulta la preparación nuevamente.</p>
+            }
+            <button type="button" class="ui-button ui-button--primary" (click)="cancelRecoverySelection()">Volver a mi compra</button>
+            <button type="button" class="ui-button ui-button--danger" [disabled]="submitting || !canConfirmRecoveryAdoption" (click)="confirmRecoveryAdoption()">{{ recoveryAdoption.operation.state === 'PREPARED' ? 'Descartar mi borrador y recuperar esta preparación' : 'Descartar mi borrador y continuar este documento' }}</button>
+          </section>
+        </div>
+      }
     </section>
   `,
     styleUrl: "./pos-page.component.css",
@@ -2210,6 +2256,19 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
   get cartVerificationMessage(): string {
     if (this.pendingSaleRequest || this.receiptRecovery || !this.cart.length || !this.needsRevalidation) return "";
     return this.cartCheckMessage || "Comprueba las condiciones de la compra antes de cobrar. Conservamos tus productos y pagos.";
+  }
+
+  private purchasePresentationContext = "";
+  private purchasePresentationRevision = 0;
+
+  get purchasePresentationKey(): number {
+    const operationId = this.pendingSaleRequest?.operationId ?? this.receiptRecovery?.operationId;
+    const context = JSON.stringify([this.cartVerificationContext(), operationId]);
+    if (context !== this.purchasePresentationContext) {
+      this.purchasePresentationContext = context;
+      this.purchasePresentationRevision++;
+    }
+    return this.purchasePresentationRevision;
   }
 
   private cartVerificationContext(): string {

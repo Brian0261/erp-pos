@@ -37,27 +37,29 @@ import { PosCartItem } from "../data/pos-ui.models";
         </div>
       </header>
 
-      <div class="cart-list" *ngIf="cart.length > 0; else emptyCart"><fieldset class="cart-edit-group" [disabled]="editingBlocked">
-        <app-pos-cart-item
-          *ngFor="let item of cart; let index = index"
-          [item]="item"
-          [index]="index"
-          [lineTotal]="lineTotals[index]"
-          (decrease)="decrease.emit($event)"
-          (increase)="increase.emit($event)"
-          (remove)="remove.emit($event)"
-          (quantityFocus)="quantityFocus.emit($event)"
-          (setQuantity)="setQuantity.emit($event)"
-          (setDiscount)="setDiscount.emit($event)"
-        ></app-pos-cart-item></fieldset>
-      </div>
-
-      <ng-template #emptyCart>
+      @if (cart.length > 0) {
+        <div class="cart-list"><fieldset class="cart-edit-group" [disabled]="editingBlocked">
+          @for (item of cart; track item.productId; let index = $index) {
+            <app-pos-cart-item
+              [item]="item"
+              [index]="index"
+              [lineTotal]="lineTotals[index]"
+              (decrease)="decrease.emit($event)"
+              (increase)="increase.emit($event)"
+              (remove)="remove.emit($event)"
+              (quantityFocus)="quantityFocus.emit($event)"
+              (setQuantity)="setQuantity.emit($event)"
+              (setDiscount)="setDiscount.emit($event)"
+            ></app-pos-cart-item>
+          }</fieldset>
+        </div>
+      } @else {
         <div class="empty-cart">
           <strong>Carrito vacío</strong>
           <span>Escanea o busca un producto para empezar.</span>
         </div>
-      </ng-template>
+      }
+
     </section>
   `,
     styles: [`

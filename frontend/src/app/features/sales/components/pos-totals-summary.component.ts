@@ -20,14 +20,18 @@ import { Component, Input } from "@angular/core";
           <span>Descuento</span>
           <strong>S/ {{ (discountTotal | number: "1.2-2") ?? '—' }}</strong>
         </article>
-        <article *ngIf="showSettlement">
-          <span>Pagado</span>
-          <strong>S/ {{ (paidTotal | number: "1.2-2") ?? '—' }}</strong>
-        </article>
-        <article class="total-change" *ngIf="showSettlement">
-          <span>Vuelto</span>
-          <strong>S/ {{ (change | number: "1.2-2") ?? '—' }}</strong>
-        </article>
+        @if (showSettlement) {
+          <article>
+            <span>Pagado</span>
+            <strong>S/ {{ (paidTotal | number: "1.2-2") ?? '—' }}</strong>
+          </article>
+        }
+        @if (showSettlement) {
+          <article class="total-change">
+            <span>Vuelto</span>
+            <strong>S/ {{ (change | number: "1.2-2") ?? '—' }}</strong>
+          </article>
+        }
       </div>
     </section>
   `,

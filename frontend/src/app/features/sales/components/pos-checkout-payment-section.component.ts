@@ -24,75 +24,82 @@ import { calculatePosRemaining } from "../utils/pos-calculations";
 
       <div class="payment-total"><span>Total de venta</span><strong>S/ {{ (total | number: "1.2-2") ?? '—' }}</strong></div>
       <div class="payment-list">
-        <article
-          class="payment-line"
-          *ngFor="let payment of payments; let index = index"
-        >
-          <label class="mini-field">
-            <span>Método *</span>
-            <select
-              [value]="payment.paymentMethod"
-              (change)="
-                updatePaymentMethod.emit({
-                  index,
-                  value: $any($event.target).value,
-                })
-              "
-            >
-              <option value="CASH">Efectivo</option>
-              <option value="CARD">Tarjeta</option>
-              <option value="TRANSFER">Transferencia</option>
-            </select>
-          </label>
-          <label class="mini-field">
-            <span>Monto *</span>
-            <input
-              type="number"
-              min="0"
-              step="0.01"
-              aria-label="Monto *"
-              [attr.aria-invalid]="amountErrors[index] ? 'true' : null"
-              [attr.aria-describedby]="amountErrors[index] ? 'payment-amount-error-' + index : null"
-              [value]="payment.amountInput ?? payment.amount"
-              (input)="
-                updatePaymentAmount.emit({
-                  index,
-                  value: $any($event.target).value,
-                })
-              "
-            />
-            <small class="payment-amount-error" *ngIf="amountErrors[index]" [id]="'payment-amount-error-' + index">Ingresa un monto válido.</small>
-          </label>
-          <label class="mini-field mini-field--wide">
-            <span>Referencia</span>
-            <input
-              type="text"
-              [value]="payment.reference"
-              (input)="
-                updatePaymentReference.emit({
-                  index,
-                  value: $any($event.target).value,
-                })
-              "
-              maxlength="120"
-              placeholder="Opcional"
-            />
-          </label>
-          <button
-            type="button"
-            class="ui-button ui-button--secondary payment-panel__remove-button"
-            (click)="removePayment.emit(index)"
-            [disabled]="payments.length === 1"
+        @for (payment of payments; track trackPayment(payment, $index); let index = $index) {
+          <article
+            class="payment-line"
           >
-            Quitar
-          </button>
-        </article>
+            <label class="mini-field">
+              <span>Método *</span>
+              <select
+                [value]="payment.paymentMethod"
+                (change)="
+                  updatePaymentMethod.emit({
+                    index,
+                    value: $any($event.target).value,
+                  })
+                "
+              >
+                <option value="CASH">Efectivo</option>
+                <option value="CARD">Tarjeta</option>
+                <option value="TRANSFER">Transferencia</option>
+              </select>
+            </label>
+            <label class="mini-field">
+              <span>Monto *</span>
+              <input
+                type="number"
+                min="0"
+                step="0.01"
+                aria-label="Monto *"
+                [attr.aria-invalid]="amountErrors[index] ? 'true' : null"
+                [attr.aria-describedby]="amountErrors[index] ? 'payment-amount-error-' + index : null"
+                [value]="payment.amountInput ?? payment.amount"
+                (input)="
+                  updatePaymentAmount.emit({
+                    index,
+                    value: $any($event.target).value,
+                  })
+                "
+              />
+              @if (amountErrors[index]) {
+                <small class="payment-amount-error" [id]="'payment-amount-error-' + index">Ingresa un monto válido.</small>
+              }
+            </label>
+            <label class="mini-field mini-field--wide">
+              <span>Referencia</span>
+              <input
+                type="text"
+                [value]="payment.reference"
+                (input)="
+                  updatePaymentReference.emit({
+                    index,
+                    value: $any($event.target).value,
+                  })
+                "
+                maxlength="120"
+                placeholder="Opcional"
+              />
+            </label>
+            <button
+              type="button"
+              class="ui-button ui-button--secondary payment-panel__remove-button"
+              (click)="removePayment.emit(index)"
+              [disabled]="payments.length === 1"
+            >
+              Quitar
+            </button>
+          </article>
+        }
       </div>
 
       <div class="payment-panel__metrics" aria-label="Resumen de pagos">
         <span>Pagos ingresados <strong>S/ {{ (paidTotal | number: "1.2-2") ?? '—' }}</strong></span>
-        <span *ngIf="pendingAmount > 0">Pendiente <strong>S/ {{ (pendingAmount | number: "1.2-2") ?? '—' }}</strong></span>
-        <span *ngIf="change > 0">Vuelto <strong>S/ {{ (change | number: "1.2-2") ?? '—' }}</strong></span>
+        @if (pendingAmount > 0) {
+          <span>Pendiente <strong>S/ {{ (pendingAmount | number: "1.2-2") ?? '—' }}</strong></span>
+        }
+        @if (change > 0) {
+          <span>Vuelto <strong>S/ {{ (change | number: "1.2-2") ?? '—' }}</strong></span>
+        }
       </div>
     </section>
   `,
@@ -222,6 +229,15 @@ export class PosCheckoutPaymentSectionComponent {
   @Input() amountErrors: string[] = [];
   @Input({ required: true }) paidTotal = 0;
   @Input({ required: true }) change = 0;
+
+  @Input() frozenPayments = false;
+
+  trackPayment(payment: PaymentLine, index: number): PaymentLine | string {
+    // A verified, read-only command preserves order and may repeat the same payment values.
+    return this.frozenPayments
+      ? JSON.stringify([index, payment.paymentMethod, payment.amount, payment.reference, payment.amountInput])
+      : payment;
+  }
 
   @Output() readonly addPayment = new EventEmitter<void>();
   @Output() readonly removePayment = new EventEmitter<number>();

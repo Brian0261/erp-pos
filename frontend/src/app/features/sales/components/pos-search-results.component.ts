@@ -15,39 +15,49 @@ import { PosProductResponse } from "../data/sales.models";
         <span class="results-count">{{ loading ? "Buscando…" : failed ? "Consulta no disponible" : searchResults.length + " resultados" }}</span>
       </header>
 
-      <p class="result-hint" *ngIf="searchResults.length > 1">
-        Hay varias coincidencias. Revisa nombre, código, precio y stock antes de
-        tocar Agregar.
-      </p>
+      @if (searchResults.length > 1) {
+        <p class="result-hint">
+          Hay varias coincidencias. Revisa nombre, código, precio y stock antes de
+          tocar Agregar.
+        </p>
+      }
 
-      <div class="empty-results" [attr.role]="loading || searched || failed ? 'status' : null" *ngIf="loading || failed || searchResults.length === 0">
-        <strong>{{ loading ? "Buscando productos" : failed ? "No se pudo consultar" : searched ? "Sin coincidencias para la búsqueda" : "Busca o agrega un producto" }}</strong>
-        <span>{{ failed ? "Reintenta la búsqueda; no se ha agregado ningún producto." : "Enter busca por nombre. Agregar por código usa el SKU o barcode exacto." }}</span>
-      </div>
+      @if (loading || failed || searchResults.length === 0) {
+        <div class="empty-results" [attr.role]="loading || searched || failed ? 'status' : null">
+          <strong>{{ loading ? "Buscando productos" : failed ? "No se pudo consultar" : searched ? "Sin coincidencias para la búsqueda" : "Busca o agrega un producto" }}</strong>
+          <span>{{ failed ? "Reintenta la búsqueda; no se ha agregado ningún producto." : "Enter busca por nombre. Agregar por código usa el SKU o barcode exacto." }}</span>
+        </div>
+      }
 
-      <div class="results-grid" *ngIf="!loading && !failed && searchResults.length > 0">
-        <article class="result-card" *ngFor="let result of searchResults">
-          <div class="result-card__body">
-            <h3>{{ result.name }}</h3>
-            <p class="result-card__sku">{{ result.sku }}<span *ngIf="result.barcode"> · Cód. {{ result.barcode }}</span></p>
-          </div>
-          <span class="result-meta__stock">Stock: {{ result.stockAvailable | number:'1.0-3' }}</span>
-          <div class="result-card__action">
-            <p class="result-price">
-              S/ {{ result.salePrice | number: "1.2-2" }}
-            </p>
-            <button
-              type="button"
-              class="ui-button ui-button--primary pos-button pos-button--add result-add-button"
-              (click)="addProduct.emit(result)"
-              [disabled]="result.stockAvailable <= 0"
+      @if (!loading && !failed && searchResults.length > 0) {
+        <div class="results-grid">
+          @for (result of searchResults; track result) {
+            <article class="result-card">
+              <div class="result-card__body">
+                <h3>{{ result.name }}</h3>
+                <p class="result-card__sku">{{ result.sku }}@if (result.barcode) {
+                  <span> · Cód. {{ result.barcode }}</span>
+                }</p>
+              </div>
+              <span class="result-meta__stock">Stock: {{ result.stockAvailable | number:'1.0-3' }}</span>
+              <div class="result-card__action">
+                <p class="result-price">
+                  S/ {{ result.salePrice | number: "1.2-2" }}
+                </p>
+                <button
+                  type="button"
+                  class="ui-button ui-button--primary pos-button pos-button--add result-add-button"
+                  (click)="addProduct.emit(result)"
+                  [disabled]="result.stockAvailable <= 0"
 
-            >
-              {{ result.stockAvailable <= 0 ? "Sin stock" : "Agregar" }}
-            </button>
-          </div>
-        </article>
-      </div>
+                >
+                  {{ result.stockAvailable <= 0 ? "Sin stock" : "Agregar" }}
+                </button>
+              </div>
+            </article>
+          }
+        </div>
+      }
     </section>
   `,
     styles: [`

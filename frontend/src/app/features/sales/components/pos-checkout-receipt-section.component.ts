@@ -54,119 +54,145 @@ import { PosReceiptType } from "../data/pos-ui.models";
 
       <p class="receipt-explanation">{{ receiptType === 'TICKET' ? 'Documento comercial interno. La nota PDF es opcional.' : 'Se solicitará el documento electrónico después de registrar la venta. La aceptación fiscal se verifica por separado.' }}</p>
 
-      <div class="receipt-customer-grid" *ngIf="receiptType !== 'TICKET'">
-        <label class="mini-field mini-field--wide">
-          <span>Serie de comprobante *</span>
-          <select
-            [value]="receiptSeriesId"
-            (change)="updateReceiptSeriesId.emit($any($event.target).value)"
-            (blur)="markTouched('series')"
+      @if (receiptType !== 'TICKET') {
+        <div class="receipt-customer-grid">
+          <label class="mini-field mini-field--wide">
+            <span>Serie de comprobante *</span>
+            <select
+              [value]="receiptSeriesId"
+              (change)="updateReceiptSeriesId.emit($any($event.target).value)"
+              (blur)="markTouched('series')"
+            >
+              <option value="" [selected]="!receiptSeriesId">Selecciona serie</option>
+              @for (row of filteredBillingSeries; track row.id) {
+                <option [value]="row.id" [selected]="receiptSeriesId === ('' + row.id)">
+                  {{ row.series }}
+                </option>
+              }
+            </select>
+            @if (shouldShowSeriesError) {
+              <small class="field-inline-error">
+                Debes seleccionar una serie para solicitar el documento.
+              </small>
+            }
+          </label>
+        </div>
+      }
+
+      @if (showNoSeriesMessage) {
+        <div class="receipt-no-series">
+          <p class="field-inline-error">
+            {{ noSeriesMessage }}
+          </p>
+        </div>
+      }
+
+      @if (receiptType === 'RECEIPT') {
+        <div class="receipt-customer-grid">
+          <label class="mini-field">
+            <span>Documento (DNI)</span>
+            <input
+              type="text"
+              inputmode="numeric"
+              [value]="receiptCustomerDocument"
+              maxlength="8"
+              (input)="updateReceiptCustomerDocument.emit($any($event.target).value)"
+              (blur)="markTouched('boletaDocument')"
+              (keydown)="receiptNumericKeydown.emit($event)"
+              placeholder="Opcional"
+            />
+            @if (shouldShowBoletaDniError) {
+              <small class="field-inline-error">
+                El DNI debe tener exactamente 8 dígitos.
+              </small>
+            }
+          </label>
+          <label class="mini-field mini-field--wide">
+            <span>Nombre del cliente</span>
+            <input
+              type="text"
+              [value]="receiptCustomerName"
+              maxlength="180"
+              (input)="updateReceiptCustomerName.emit($any($event.target).value)"
+              placeholder="Opcional"
+            />
+          </label>
+        </div>
+      }
+
+      @if (receiptType === 'INVOICE') {
+        <div class="receipt-customer-grid">
+          <label class="mini-field">
+            <span>RUC *</span>
+            <input
+              type="text"
+              inputmode="numeric"
+              [value]="receiptCustomerDocument"
+              maxlength="11"
+              (input)="updateReceiptCustomerDocument.emit($any($event.target).value)"
+              (blur)="markTouched('invoiceDocument')"
+              (keydown)="receiptNumericKeydown.emit($event)"
+              placeholder="11 dígitos"
+            />
+            @if (!shouldShowInvoiceRucError) {
+              <small class="field-inline-helper">
+                11 dígitos
+              </small>
+            }
+            @if (shouldShowInvoiceRucError) {
+              <small class="field-inline-error">
+                El RUC debe tener exactamente 11 dígitos.
+              </small>
+            }
+          </label>
+          <label class="mini-field mini-field--wide">
+            <span>Razón social *</span>
+            <input
+              type="text"
+              [value]="receiptCustomerName"
+              maxlength="180"
+              (input)="updateReceiptCustomerName.emit($any($event.target).value)"
+              (blur)="markTouched('invoiceBusinessName')"
+              placeholder="Requerido para factura"
+            />
+            @if (!shouldShowInvoiceBusinessNameError) {
+              <small class="field-inline-helper">
+                Requerido para factura
+              </small>
+            }
+            @if (shouldShowInvoiceBusinessNameError) {
+              <small class="field-inline-error">
+                La razón social es obligatoria.
+              </small>
+            }
+          </label>
+        </div>
+      }
+
+      @if (receiptType === 'INVOICE') {
+        <div class="receipt-extra">
+          <button
+            type="button"
+            class="ui-button ui-button--secondary receipt-extra-toggle"
+            (click)="toggleFiscalDetails.emit()"
           >
-            <option value="" [selected]="!receiptSeriesId">Selecciona serie</option>
-            <option *ngFor="let row of filteredBillingSeries" [value]="row.id" [selected]="receiptSeriesId === ('' + row.id)">
-              {{ row.series }}
-            </option>
-          </select>
-          <small class="field-inline-error" *ngIf="shouldShowSeriesError">
-            Debes seleccionar una serie para solicitar el documento.
-          </small>
-        </label>
-      </div>
+            {{ showFiscalDetails ? "Ocultar" : "Mostrar" }} datos fiscales adicionales
+          </button>
 
-      <div class="receipt-no-series" *ngIf="showNoSeriesMessage">
-        <p class="field-inline-error">
-          {{ noSeriesMessage }}
-        </p>
-      </div>
-
-      <div class="receipt-customer-grid" *ngIf="receiptType === 'RECEIPT'">
-        <label class="mini-field">
-          <span>Documento (DNI)</span>
-          <input
-            type="text"
-            inputmode="numeric"
-            [value]="receiptCustomerDocument"
-            maxlength="8"
-            (input)="updateReceiptCustomerDocument.emit($any($event.target).value)"
-            (blur)="markTouched('boletaDocument')"
-            (keydown)="receiptNumericKeydown.emit($event)"
-            placeholder="Opcional"
-          />
-          <small class="field-inline-error" *ngIf="shouldShowBoletaDniError">
-            El DNI debe tener exactamente 8 dígitos.
-          </small>
-        </label>
-        <label class="mini-field mini-field--wide">
-          <span>Nombre del cliente</span>
-          <input
-            type="text"
-            [value]="receiptCustomerName"
-            maxlength="180"
-            (input)="updateReceiptCustomerName.emit($any($event.target).value)"
-            placeholder="Opcional"
-          />
-        </label>
-      </div>
-
-      <div class="receipt-customer-grid" *ngIf="receiptType === 'INVOICE'">
-        <label class="mini-field">
-          <span>RUC *</span>
-          <input
-            type="text"
-            inputmode="numeric"
-            [value]="receiptCustomerDocument"
-            maxlength="11"
-            (input)="updateReceiptCustomerDocument.emit($any($event.target).value)"
-            (blur)="markTouched('invoiceDocument')"
-            (keydown)="receiptNumericKeydown.emit($event)"
-            placeholder="11 dígitos"
-          />
-          <small class="field-inline-helper" *ngIf="!shouldShowInvoiceRucError">
-            11 dígitos
-          </small>
-          <small class="field-inline-error" *ngIf="shouldShowInvoiceRucError">
-            El RUC debe tener exactamente 11 dígitos.
-          </small>
-        </label>
-        <label class="mini-field mini-field--wide">
-          <span>Razón social *</span>
-          <input
-            type="text"
-            [value]="receiptCustomerName"
-            maxlength="180"
-            (input)="updateReceiptCustomerName.emit($any($event.target).value)"
-            (blur)="markTouched('invoiceBusinessName')"
-            placeholder="Requerido para factura"
-          />
-          <small class="field-inline-helper" *ngIf="!shouldShowInvoiceBusinessNameError">
-            Requerido para factura
-          </small>
-          <small class="field-inline-error" *ngIf="shouldShowInvoiceBusinessNameError">
-            La razón social es obligatoria.
-          </small>
-        </label>
-      </div>
-
-      <div class="receipt-extra" *ngIf="receiptType === 'INVOICE'">
-        <button
-          type="button"
-          class="ui-button ui-button--secondary receipt-extra-toggle"
-          (click)="toggleFiscalDetails.emit()"
-        >
-          {{ showFiscalDetails ? "Ocultar" : "Mostrar" }} datos fiscales adicionales
-        </button>
-
-        <label class="mini-field" *ngIf="showFiscalDetails">
-          <span>Dirección fiscal</span>
-          <input
-            type="text"
-            [value]="receiptCustomerAddress"
-            maxlength="240"
-            (input)="updateReceiptCustomerAddress.emit($any($event.target).value)"
-            placeholder="Opcional en esta fase"
-          />
-        </label>
-      </div>
+          @if (showFiscalDetails) {
+            <label class="mini-field">
+              <span>Dirección fiscal</span>
+              <input
+                type="text"
+                [value]="receiptCustomerAddress"
+                maxlength="240"
+                (input)="updateReceiptCustomerAddress.emit($any($event.target).value)"
+                placeholder="Opcional en esta fase"
+              />
+            </label>
+          }
+        </div>
+      }
     </section>
   `,
     styles: [

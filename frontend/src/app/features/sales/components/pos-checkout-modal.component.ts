@@ -27,105 +27,121 @@ import { ConfirmDialogService } from "../../../shared/dialogs/confirm-dialog.ser
         PosCheckoutReceiptSectionComponent,
     ],
     template: `
-    <section
-      class="checkout-modal-backdrop"
-      *ngIf="isOpen"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="checkout-modal-title"
-      (click)="handleClose()"
-    >
-      <article #checkoutPanel class="checkout-modal" [class.checkout-modal--internal]="receiptType === 'TICKET'" (click)="$event.stopPropagation()">
-        <header class="checkout-modal__header">
-          <div class="checkout-modal__header-copy">
-            <h2 id="checkout-modal-title">Cobrar venta</h2>
-            <p class="checkout-modal__summary">
-              {{ cartItemsCountLabel }} · Revisa el documento y los pagos
-            </p>
-          </div>
-          <button
-            type="button"
-            class="ui-button ui-button--secondary checkout-modal__close"
-            (click)="handleClose()"
-          >
-            Cerrar
-          </button>
-        </header>
-
-        <div class="checkout-modal__body">
-          <div #operationNotice class="checkout-modal__notice" tabindex="-1" *ngIf="errorMessage || recoveryMessage || verificationMessage">
-            <p class="ui-alert ui-alert--error" role="alert" *ngIf="errorMessage">{{ errorMessage }}</p>
-            <p class="ui-alert ui-alert--warning" role="status" *ngIf="recoveryMessage">{{ recoveryMessage }}</p>
-            <p class="ui-alert ui-alert--info" role="status" *ngIf="verificationMessage">{{ verificationMessage }}</p>
-          </div>
-          <fieldset class="checkout-modal__content-grid" [class.checkout-modal__content-grid--internal]="receiptType === 'TICKET'" [disabled]="submitting || recoveryActive">
-            <div class="checkout-modal__receipt-column">
-              <app-pos-checkout-receipt-section
-                [receiptType]="receiptType"
-                [receiptSeriesId]="receiptSeriesId"
-                [receiptCustomerDocument]="receiptCustomerDocument"
-                [receiptCustomerName]="receiptCustomerName"
-                [receiptCustomerAddress]="receiptCustomerAddress"
-                [showFiscalDetails]="showFiscalDetails"
-                [filteredBillingSeries]="filteredBillingSeries"
-                [receiptSeriesInvalid]="receiptSeriesInvalid"
-                [showNoSeriesMessage]="showNoSeriesMessage"
-                [noSeriesMessage]="noSeriesMessage"
-                [boletaDniInvalid]="boletaDniInvalid"
-                [invoiceRucInvalid]="invoiceRucInvalid"
-                [invoiceBusinessNameInvalid]="invoiceBusinessNameInvalid"
-                [receiptValidationError]="receiptValidationError"
-                [submitAttempted]="submitAttempted"
-                (updateReceiptType)="handleReceiptTypeChange($event)"
-                (updateReceiptSeriesId)="updateReceiptSeriesId.emit($event)"
-                (updateReceiptCustomerDocument)="updateReceiptCustomerDocument.emit($event)"
-                (updateReceiptCustomerName)="updateReceiptCustomerName.emit($event)"
-                (updateReceiptCustomerAddress)="updateReceiptCustomerAddress.emit($event)"
-                (toggleFiscalDetails)="toggleFiscalDetails.emit()"
-                (receiptNumericKeydown)="receiptNumericKeydown.emit($event)"
-              ></app-pos-checkout-receipt-section>
+    @if (isOpen) {
+      <section
+        class="checkout-modal-backdrop"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="checkout-modal-title"
+        (click)="handleClose()"
+      >
+        <article #checkoutPanel class="checkout-modal" [class.checkout-modal--internal]="receiptType === 'TICKET'" (click)="$event.stopPropagation()">
+          <header class="checkout-modal__header">
+            <div class="checkout-modal__header-copy">
+              <h2 id="checkout-modal-title">Cobrar venta</h2>
+              <p class="checkout-modal__summary">
+                {{ cartItemsCountLabel }} · Revisa el documento y los pagos
+              </p>
             </div>
+            <button
+              type="button"
+              class="ui-button ui-button--secondary checkout-modal__close"
+              (click)="handleClose()"
+            >
+              Cerrar
+            </button>
+          </header>
 
-            <div class="checkout-modal__payment-column">
-              <app-pos-checkout-payment-section
-                [payments]="payments"
-                [amountErrors]="paymentAmountErrors"
-                [total]="total"
-                [paidTotal]="paidTotal"
-                [change]="change"
-                (addPayment)="addPayment.emit()"
-                (removePayment)="removePayment.emit($event)"
-                (updatePaymentMethod)="updatePaymentMethod.emit($event)"
-                (updatePaymentAmount)="updatePaymentAmount.emit($event)"
-                (updatePaymentReference)="updatePaymentReference.emit($event)"
-              ></app-pos-checkout-payment-section>
+          <div class="checkout-modal__body">
+            @if (errorMessage || recoveryMessage || verificationMessage) {
+              <div #operationNotice class="checkout-modal__notice" tabindex="-1">
+                @if (errorMessage) {
+                  <p class="ui-alert ui-alert--error" role="alert">{{ errorMessage }}</p>
+                }
+                @if (recoveryMessage) {
+                  <p class="ui-alert ui-alert--warning" role="status">{{ recoveryMessage }}</p>
+                }
+                @if (verificationMessage) {
+                  <p class="ui-alert ui-alert--info" role="status">{{ verificationMessage }}</p>
+                }
+              </div>
+            }
+            <fieldset class="checkout-modal__content-grid" [class.checkout-modal__content-grid--internal]="receiptType === 'TICKET'" [disabled]="submitting || recoveryActive">
+              <div class="checkout-modal__receipt-column">
+                <app-pos-checkout-receipt-section
+                  [receiptType]="receiptType"
+                  [receiptSeriesId]="receiptSeriesId"
+                  [receiptCustomerDocument]="receiptCustomerDocument"
+                  [receiptCustomerName]="receiptCustomerName"
+                  [receiptCustomerAddress]="receiptCustomerAddress"
+                  [showFiscalDetails]="showFiscalDetails"
+                  [filteredBillingSeries]="filteredBillingSeries"
+                  [receiptSeriesInvalid]="receiptSeriesInvalid"
+                  [showNoSeriesMessage]="showNoSeriesMessage"
+                  [noSeriesMessage]="noSeriesMessage"
+                  [boletaDniInvalid]="boletaDniInvalid"
+                  [invoiceRucInvalid]="invoiceRucInvalid"
+                  [invoiceBusinessNameInvalid]="invoiceBusinessNameInvalid"
+                  [receiptValidationError]="receiptValidationError"
+                  [submitAttempted]="submitAttempted"
+                  (updateReceiptType)="handleReceiptTypeChange($event)"
+                  (updateReceiptSeriesId)="updateReceiptSeriesId.emit($event)"
+                  (updateReceiptCustomerDocument)="updateReceiptCustomerDocument.emit($event)"
+                  (updateReceiptCustomerName)="updateReceiptCustomerName.emit($event)"
+                  (updateReceiptCustomerAddress)="updateReceiptCustomerAddress.emit($event)"
+                  (toggleFiscalDetails)="toggleFiscalDetails.emit()"
+                  (receiptNumericKeydown)="receiptNumericKeydown.emit($event)"
+                ></app-pos-checkout-receipt-section>
+              </div>
 
-            </div>
-          </fieldset>
-        </div>
+              <div class="checkout-modal__payment-column">
+                @for (presentation of [{key: paymentPresentationKey}]; track presentation.key) {
+                  <app-pos-checkout-payment-section
+                    [payments]="payments"
+                    [frozenPayments]="recoveryActive"
+                    [amountErrors]="paymentAmountErrors"
+                    [total]="total"
+                    [paidTotal]="paidTotal"
+                    [change]="change"
+                    (addPayment)="addPayment.emit()"
+                    (removePayment)="removePayment.emit($event)"
+                    (updatePaymentMethod)="updatePaymentMethod.emit($event)"
+                    (updatePaymentAmount)="updatePaymentAmount.emit($event)"
+                    (updatePaymentReference)="updatePaymentReference.emit($event)"
+                  ></app-pos-checkout-payment-section>
+                }
 
-        <footer class="checkout-modal__actions">
-          <p class="checkout-review" *ngIf="!recoveryActive && !recoveryMessage">Al confirmar se registrarán la venta y sus pagos.</p>
-          <p id="checkout-block-reason" class="checkout-block-reason" role="status" *ngIf="reviewBlockedReason || receiptValidationSummary">{{ reviewBlockedReason || receiptValidationSummary }}</p>
-          <button
-            type="button"
-            class="ui-button ui-button--secondary checkout-modal__action"
-            (click)="handleClose()"
-          >
-            Seguir editando
-          </button>
-          <button
-            type="button"
-            class="ui-button ui-button--primary checkout-modal__action checkout-modal__action--primary"
-            [disabled]="finalizeBlocked"
-            [attr.aria-describedby]="reviewBlockedReason || receiptValidationSummary ? 'checkout-block-reason' : null"
-            (click)="handleFinalize()"
-          >
-            {{ submitting ? "Procesando…" : recoveryActive || recoveryMessage ? checkoutButtonLabel : 'Confirmar venta' }}
-          </button>
-        </footer>
-      </article>
-    </section>
+              </div>
+            </fieldset>
+          </div>
+
+          <footer class="checkout-modal__actions">
+            @if (!recoveryActive && !recoveryMessage) {
+              <p class="checkout-review">Al confirmar se registrarán la venta y sus pagos.</p>
+            }
+            @if (reviewBlockedReason || receiptValidationSummary) {
+              <p id="checkout-block-reason" class="checkout-block-reason" role="status">{{ reviewBlockedReason || receiptValidationSummary }}</p>
+            }
+            <button
+              type="button"
+              class="ui-button ui-button--secondary checkout-modal__action"
+              (click)="handleClose()"
+            >
+              Seguir editando
+            </button>
+            <button
+              type="button"
+              class="ui-button ui-button--primary checkout-modal__action checkout-modal__action--primary"
+              [disabled]="finalizeBlocked"
+              [attr.aria-describedby]="reviewBlockedReason || receiptValidationSummary ? 'checkout-block-reason' : null"
+              (click)="handleFinalize()"
+            >
+              {{ submitting ? "Procesando…" : recoveryActive || recoveryMessage ? checkoutButtonLabel : 'Confirmar venta' }}
+            </button>
+          </footer>
+        </article>
+      </section>
+    }
   `,
     styles: [
         `
@@ -350,6 +366,7 @@ export class PosCheckoutModalComponent implements OnChanges, OnDestroy {
   @ViewChild("operationNotice")
   set operationNotice(ref: ElementRef<HTMLElement> | undefined) { this.notice = ref?.nativeElement; }
   @Input({ required: true }) isOpen = false;
+  @Input() paymentPresentationKey = 0;
   @Input({ required: true }) payments: PaymentLine[] = [];
   @Input() paymentAmountErrors: string[] = [];
   @Input({ required: true }) receiptType: PosReceiptType = "TICKET";

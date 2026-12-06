@@ -14,141 +14,154 @@ import { canPosStep, posUnitPriceText } from "../utils/pos-calculations";
     selector: "app-pos-full-cart-modal",
     imports: [CommonModule, PosDialogFocusDirective],
     template: `
-    <section
-      class="full-cart-backdrop"
-      *ngIf="isOpen"
-      role="dialog"
-      aria-modal="true"
-      appPosDialogFocus (posDialogClose)="close.emit()"
-      aria-labelledby="full-cart-title"
-    >
-      <article class="full-cart-modal">
-        <header class="full-cart-header">
-          <div>
-            <h2 id="full-cart-title">Carrito completo</h2>
-            <span class="full-cart-count">{{ cartCountLabel }}</span>
-          </div>
-          <div class="full-cart-summary">
-            <span>Total actual</span>
-            <strong>S/ {{ (total | number: "1.2-2") ?? '—' }}</strong>
-          </div>
-          <button
-            type="button"
-            class="ui-button ui-button--secondary pos-button pos-button--quiet"
-            (click)="close.emit()"
-          >
-            Cerrar
-          </button>
-          <p
-            class="ui-alert ui-alert--info full-cart-adjustment"
-            *ngIf="discountAdjustmentMessage"
-            role="status"
-            aria-live="polite"
-          >
-            {{ discountAdjustmentMessage }}
-          </p>
-        </header>
-        <p class="ui-alert ui-alert--error" *ngIf="validationMessage" role="alert">{{ validationMessage }}</p>
-
-        <div class="full-cart-empty" *ngIf="cart.length === 0">
-          <strong>Carrito vacío</strong>
-          <span>Agrega productos desde el POS para revisar la venta.</span>
-        </div>
-
-        <div class="full-cart-list" *ngIf="cart.length > 0">
-          <article
-            class="full-cart-row"
-            *ngFor="let item of cart; let index = index; trackBy: trackProduct"
-          >
-            <div class="full-cart-product">
-              <h3>{{ item.name }}</h3>
-              <div class="full-cart-product-meta-row">
-                <p *ngIf="(item.sku || '').trim()" class="full-cart-sku">SKU {{ item.sku }}</p>
-                <span class="full-cart-product-price">
-                  P.U. S/ {{ unitPriceText(item) }}
-                </span>
-                <span *ngIf="item.barcode?.trim() && item.barcode?.trim() !== (item.sku || '').trim()" class="full-cart-barcode-note">
-                  Código de barras: {{ item.barcode }}
-                </span>
-              </div>
+    @if (isOpen) {
+      <section
+        class="full-cart-backdrop"
+        role="dialog"
+        aria-modal="true"
+        appPosDialogFocus (posDialogClose)="close.emit()"
+        aria-labelledby="full-cart-title"
+      >
+        <article class="full-cart-modal">
+          <header class="full-cart-header">
+            <div>
+              <h2 id="full-cart-title">Carrito completo</h2>
+              <span class="full-cart-count">{{ cartCountLabel }}</span>
             </div>
-
-            <fieldset class="full-cart-actions" [disabled]="editingBlocked">
-              <label class="mini-field full-cart-quantity">
-                <span>Cant.</span>
-                <div class="quantity-tools">
-                  <button
-                    type="button"
-                    class="ui-button quantity-stepper"
-                    aria-label="Disminuir cantidad"
-                    (click)="decrease.emit(index)"
-                    [disabled]="!canStep(item, -1)"
-                  >
-                    -
-                  </button>
-                  <input
-                    type="number"
-                    [min]="quantityStep(item.quantityPolicy)"
-                    [step]="quantityStep(item.quantityPolicy)"
-                    [attr.inputmode]="item.quantityPolicy === 'DECIMAL_2' ? 'decimal' : 'numeric'"
-                    aria-label="Cantidad del producto"
-                    [value]="item.quantityInput ?? item.quantity"
-                    (focus)="quantityFocus.emit($any($event.target))"
-                    (click)="quantityFocus.emit($any($event.target))"
-                    (input)="
-                      setQuantity.emit({
-                        index: index,
-                        value: $any($event.target).value,
-                        input: $any($event.target),
-                      })
-                    "
-                  />
-                  <button
-                    type="button"
-                    class="ui-button quantity-stepper"
-                    aria-label="Aumentar cantidad"
-                    (click)="increase.emit(index)"
-                    [disabled]="!canStep(item, 1)"
-                  >
-                    +
-                  </button>
-                </div>
-              </label>
-
-              <label class="mini-field full-cart-discount">
-                <span title="Importe total descontado de esta línea">Descuento (S/)</span>
-                <input
-                  type="number"
-                  min="0"
-                  step="0.01"
-                  aria-label="Descuento del producto"
-                  [value]="item.discountInput ?? item.discountAmount"
-                  (input)="
-                    setDiscount.emit({
-                      index: index,
-                      value: $any($event.target).value,
-                    })
-                  "
-                />
-              </label>
-
-              <div class="full-cart-line">
-                <span>Importe</span>
-                <strong>S/ {{ (lineTotals[index] | number: "1.2-2") ?? '—' }}</strong>
-              </div>
-
-              <button
-                type="button"
-                class="ui-button ui-button--secondary pos-button pos-button--small full-cart-remove"
-                (click)="remove.emit(index)"
+            <div class="full-cart-summary">
+              <span>Total actual</span>
+              <strong>S/ {{ (total | number: "1.2-2") ?? '—' }}</strong>
+            </div>
+            <button
+              type="button"
+              class="ui-button ui-button--secondary pos-button pos-button--quiet"
+              (click)="close.emit()"
+            >
+              Cerrar
+            </button>
+            @if (discountAdjustmentMessage) {
+              <p
+                class="ui-alert ui-alert--info full-cart-adjustment"
+                role="status"
+                aria-live="polite"
               >
-                Quitar
-              </button>
-            </fieldset>
-          </article>
-        </div>
-      </article>
-    </section>
+                {{ discountAdjustmentMessage }}
+              </p>
+            }
+          </header>
+          @if (validationMessage) {
+            <p class="ui-alert ui-alert--error" role="alert">{{ validationMessage }}</p>
+          }
+
+          @if (cart.length === 0) {
+            <div class="full-cart-empty">
+              <strong>Carrito vacío</strong>
+              <span>Agrega productos desde el POS para revisar la venta.</span>
+            </div>
+          }
+
+          @if (cart.length > 0) {
+            <div class="full-cart-list">
+              @for (item of cart; track trackProduct($index, item); let index = $index) {
+                <article
+                  class="full-cart-row"
+                >
+                  <div class="full-cart-product">
+                    <h3>{{ item.name }}</h3>
+                    <div class="full-cart-product-meta-row">
+                      @if ((item.sku || '').trim()) {
+                        <p class="full-cart-sku">SKU {{ item.sku }}</p>
+                      }
+                      <span class="full-cart-product-price">
+                        P.U. S/ {{ unitPriceText(item) }}
+                      </span>
+                      @if (item.barcode?.trim() && item.barcode?.trim() !== (item.sku || '').trim()) {
+                        <span class="full-cart-barcode-note">
+                          Código de barras: {{ item.barcode }}
+                        </span>
+                      }
+                    </div>
+                  </div>
+
+                  <fieldset class="full-cart-actions" [disabled]="editingBlocked">
+                    <label class="mini-field full-cart-quantity">
+                      <span>Cant.</span>
+                      <div class="quantity-tools">
+                        <button
+                          type="button"
+                          class="ui-button quantity-stepper"
+                          aria-label="Disminuir cantidad"
+                          (click)="decrease.emit(index)"
+                          [disabled]="!canStep(item, -1)"
+                        >
+                          -
+                        </button>
+                        <input
+                          type="number"
+                          [min]="quantityStep(item.quantityPolicy)"
+                          [step]="quantityStep(item.quantityPolicy)"
+                          [attr.inputmode]="item.quantityPolicy === 'DECIMAL_2' ? 'decimal' : 'numeric'"
+                          aria-label="Cantidad del producto"
+                          [value]="item.quantityInput ?? item.quantity"
+                          (focus)="quantityFocus.emit($any($event.target))"
+                          (click)="quantityFocus.emit($any($event.target))"
+                          (input)="
+                            setQuantity.emit({
+                              index: index,
+                              value: $any($event.target).value,
+                              input: $any($event.target),
+                            })
+                          "
+                        />
+                        <button
+                          type="button"
+                          class="ui-button quantity-stepper"
+                          aria-label="Aumentar cantidad"
+                          (click)="increase.emit(index)"
+                          [disabled]="!canStep(item, 1)"
+                        >
+                          +
+                        </button>
+                      </div>
+                    </label>
+
+                    <label class="mini-field full-cart-discount">
+                      <span title="Importe total descontado de esta línea">Descuento (S/)</span>
+                      <input
+                        type="number"
+                        min="0"
+                        step="0.01"
+                        aria-label="Descuento del producto"
+                        [value]="item.discountInput ?? item.discountAmount"
+                        (input)="
+                          setDiscount.emit({
+                            index: index,
+                            value: $any($event.target).value,
+                          })
+                        "
+                      />
+                    </label>
+
+                    <div class="full-cart-line">
+                      <span>Importe</span>
+                      <strong>S/ {{ (lineTotals[index] | number: "1.2-2") ?? '—' }}</strong>
+                    </div>
+
+                    <button
+                      type="button"
+                      class="ui-button ui-button--secondary pos-button pos-button--small full-cart-remove"
+                      (click)="remove.emit(index)"
+                    >
+                      Quitar
+                    </button>
+                  </fieldset>
+                </article>
+              }
+            </div>
+          }
+        </article>
+      </section>
+    }
   `,
     styles: [
         `
