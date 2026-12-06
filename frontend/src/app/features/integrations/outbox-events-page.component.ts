@@ -51,18 +51,28 @@ interface ActionIntent {
         </div>
       </header>
 
-      <p class="ui-alert ui-alert--error" role="alert" *ngIf="permissionMessage">
-        {{ permissionMessage }}
-      </p>
-      <p class="ui-alert ui-alert--error" role="alert" *ngIf="errorMessage">
-        {{ errorMessage }}
-      </p>
-      <p class="ui-alert ui-alert--success" role="status" *ngIf="successMessage">
-        {{ successMessage }}
-      </p>
+      @if (permissionMessage) {
+        <p class="ui-alert ui-alert--error" role="alert">
+          {{ permissionMessage }}
+        </p>
+      }
+      @if (errorMessage) {
+        <p class="ui-alert ui-alert--error" role="alert">
+          {{ errorMessage }}
+        </p>
+      }
+      @if (successMessage) {
+        <p class="ui-alert ui-alert--success" role="status">
+          {{ successMessage }}
+        </p>
+      }
 
-      <p role="status" *ngIf="loading">{{ loadingMessage }}</p>
-      <p class="ui-alert" role="status" *ngIf="uncertaintyMessage">{{ uncertaintyMessage }}</p>
+      @if (loading) {
+        <p role="status">{{ loadingMessage }}</p>
+      }
+      @if (uncertaintyMessage) {
+        <p class="ui-alert" role="status">{{ uncertaintyMessage }}</p>
+      }
 
       <section class="ui-module-section">
         <header class="ui-module-section__head">
@@ -78,9 +88,11 @@ interface ActionIntent {
             <span>Status</span>
             <select formControlName="status">
               <option value="">Todos</option>
-              <option *ngFor="let status of statuses" [value]="status">
-                {{ status }}
-              </option>
+              @for (status of statuses; track status) {
+                <option [value]="status">
+                  {{ status }}
+                </option>
+              }
             </select>
           </label>
 
@@ -88,9 +100,11 @@ interface ActionIntent {
             <span>EventType</span>
             <select formControlName="eventType">
               <option value="">Todos</option>
-              <option *ngFor="let eventType of eventTypes" [value]="eventType">
-                {{ eventType }}
-              </option>
+              @for (eventType of eventTypes; track eventType) {
+                <option [value]="eventType">
+                  {{ eventType }}
+                </option>
+              }
             </select>
           </label>
 
@@ -114,33 +128,35 @@ interface ActionIntent {
         </form>
       </section>
 
-      <section class="ui-kpi-grid" *ngIf="canView">
-        <article class="ui-kpi-card">
-          <p class="ui-kpi-label">Eventos del listado</p>
-          <p class="ui-kpi-value">{{ events.length }}</p>
-        </article>
-        <article class="ui-kpi-card">
-          <p class="ui-kpi-label">PENDING</p>
-          <p class="ui-kpi-value">{{ countByStatus("PENDING") }}</p>
-          <p class="kpi-chip">
-            <span class="ui-chip ui-chip--warning">PENDING</span>
-          </p>
-        </article>
-        <article class="ui-kpi-card">
-          <p class="ui-kpi-label">PUBLISHED</p>
-          <p class="ui-kpi-value">{{ countByStatus("PUBLISHED") }}</p>
-          <p class="kpi-chip">
-            <span class="ui-chip ui-chip--success">PUBLISHED</span>
-          </p>
-        </article>
-        <article class="ui-kpi-card">
-          <p class="ui-kpi-label">FAILED</p>
-          <p class="ui-kpi-value">{{ countByStatus("FAILED") }}</p>
-          <p class="kpi-chip">
-            <span class="ui-chip ui-chip--danger">FAILED</span>
-          </p>
-        </article>
-      </section>
+      @if (canView) {
+        <section class="ui-kpi-grid">
+          <article class="ui-kpi-card">
+            <p class="ui-kpi-label">Eventos del listado</p>
+            <p class="ui-kpi-value">{{ events.length }}</p>
+          </article>
+          <article class="ui-kpi-card">
+            <p class="ui-kpi-label">PENDING</p>
+            <p class="ui-kpi-value">{{ countByStatus("PENDING") }}</p>
+            <p class="kpi-chip">
+              <span class="ui-chip ui-chip--warning">PENDING</span>
+            </p>
+          </article>
+          <article class="ui-kpi-card">
+            <p class="ui-kpi-label">PUBLISHED</p>
+            <p class="ui-kpi-value">{{ countByStatus("PUBLISHED") }}</p>
+            <p class="kpi-chip">
+              <span class="ui-chip ui-chip--success">PUBLISHED</span>
+            </p>
+          </article>
+          <article class="ui-kpi-card">
+            <p class="ui-kpi-label">FAILED</p>
+            <p class="ui-kpi-value">{{ countByStatus("FAILED") }}</p>
+            <p class="kpi-chip">
+              <span class="ui-chip ui-chip--danger">FAILED</span>
+            </p>
+          </article>
+        </section>
+      }
 
       <section class="ui-module-section">
         <header class="ui-module-section__head">
@@ -162,58 +178,62 @@ interface ActionIntent {
               </tr>
             </thead>
             <tbody>
-              <tr *ngFor="let row of events; trackBy: trackEvent">
-                <td>{{ row.id }}</td>
-                <td>{{ row.eventType }}</td>
-                <td>{{ row.aggregateType }}:{{ row.aggregateId }}</td>
-                <td>
-                  <span class="ui-chip" [ngClass]="statusChipClass(row.status)">
-                    {{ row.status }}
-                  </span>
-                </td>
-                <td>{{ row.retryCount }}</td>
-                <td>{{ row.createdAt | date: "yyyy-MM-dd HH:mm" }}</td>
-                <td>
-                  {{
-                    row.publishedAt
-                      ? (row.publishedAt | date: "yyyy-MM-dd HH:mm")
-                      : "-"
-                  }}
-                </td>
-                <td>
-                  <div class="ui-table-actions">
-                    <a
-                      class="ui-button ui-button--secondary outbox-action-btn"
-                      [routerLink]="['/integraciones/eventos', row.id]"
-                    >
-                      Ver detalle
-                    </a>
-                    <button
-                      type="button"
-                      class="ui-button ui-button--secondary outbox-action-btn"
-                      [disabled]="loading || !canActOn(row)"
-                      (click)="markPublished(row)"
-                    >
-                      {{ isUncertain(row.id) ? "Mark published (nuevo intento)" : "Mark published" }}
-                    </button>
-                    <button
-                      type="button"
-                      class="ui-button ui-button--primary outbox-action-btn"
-                      [disabled]="loading || !canActOn(row)"
-                      (click)="retry(row)"
-                    >
-                      {{ isUncertain(row.id) ? "Retry (nuevo intento)" : "Retry" }}
-                    </button>
-                  </div>
-                </td>
-              </tr>
-              <tr *ngIf="canView && !loading && events.length === 0">
-                <td colspan="8" class="ui-table__empty">
-                  <div class="ui-empty-state">
-                    No hay eventos para los filtros seleccionados.
-                  </div>
-                </td>
-              </tr>
+              @for (row of events; track trackEvent($index, row)) {
+                <tr>
+                  <td>{{ row.id }}</td>
+                  <td>{{ row.eventType }}</td>
+                  <td>{{ row.aggregateType }}:{{ row.aggregateId }}</td>
+                  <td>
+                    <span class="ui-chip" [ngClass]="statusChipClass(row.status)">
+                      {{ row.status }}
+                    </span>
+                  </td>
+                  <td>{{ row.retryCount }}</td>
+                  <td>{{ row.createdAt | date: "yyyy-MM-dd HH:mm" }}</td>
+                  <td>
+                    {{
+                      row.publishedAt
+                        ? (row.publishedAt | date: "yyyy-MM-dd HH:mm")
+                        : "-"
+                    }}
+                  </td>
+                  <td>
+                    <div class="ui-table-actions">
+                      <a
+                        class="ui-button ui-button--secondary outbox-action-btn"
+                        [routerLink]="['/integraciones/eventos', row.id]"
+                      >
+                        Ver detalle
+                      </a>
+                      <button
+                        type="button"
+                        class="ui-button ui-button--secondary outbox-action-btn"
+                        [disabled]="loading || !canActOn(row)"
+                        (click)="markPublished(row)"
+                      >
+                        {{ isUncertain(row.id) ? "Mark published (nuevo intento)" : "Mark published" }}
+                      </button>
+                      <button
+                        type="button"
+                        class="ui-button ui-button--primary outbox-action-btn"
+                        [disabled]="loading || !canActOn(row)"
+                        (click)="retry(row)"
+                      >
+                        {{ isUncertain(row.id) ? "Retry (nuevo intento)" : "Retry" }}
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              }
+              @if (canView && !loading && events.length === 0) {
+                <tr>
+                  <td colspan="8" class="ui-table__empty">
+                    <div class="ui-empty-state">
+                      No hay eventos para los filtros seleccionados.
+                    </div>
+                  </td>
+                </tr>
+              }
             </tbody>
           </table>
         </div>
