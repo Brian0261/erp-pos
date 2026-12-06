@@ -1,6 +1,6 @@
 import { HttpInterceptorFn, HttpRequest, provideHttpClient, withInterceptors } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
-import { provideZoneChangeDetection } from "@angular/core";
+import { provideZonelessChangeDetection } from "@angular/core";
 import { Observable, Observer } from "rxjs";
 import { userEvent } from "vitest/browser";
 import { TestBed } from "@angular/core/testing";
@@ -337,7 +337,7 @@ describe("CashRegisterPageComponent lookup ownership", () => {
     localStorage.setItem(storageKey, ownerToken);
     TestBed.configureTestingModule({
       imports: [CashRegisterPageComponent],
-      providers: [provideZoneChangeDetection(), provideHttpClient(withInterceptors([jwtInterceptor])), provideHttpClientTesting()],
+      providers: [provideZonelessChangeDetection(), provideHttpClient(withInterceptors([jwtInterceptor])), provideHttpClientTesting()],
     });
     http = TestBed.inject(HttpTestingController);
     dialog = TestBed.inject(ConfirmDialogService);

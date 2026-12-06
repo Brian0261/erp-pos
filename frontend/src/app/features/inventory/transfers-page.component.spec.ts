@@ -1,6 +1,6 @@
 import { provideHttpClient, withInterceptors } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
-import { provideZoneChangeDetection } from "@angular/core";
+import { provideZonelessChangeDetection } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { provideRouter } from "@angular/router";
 import { of, Subject } from "rxjs";
@@ -38,7 +38,7 @@ describe("TransfersPageComponent confirmation ownership", () => {
     localStorage.setItem(storageKey, actorA);
     TestBed.configureTestingModule({
       providers: [
-        provideZoneChangeDetection(), provideRouter([]),
+        provideZonelessChangeDetection(), provideRouter([]),
         provideHttpClient(withInterceptors([jwtInterceptor])), provideHttpClientTesting(),
         {
           provide: WarehouseService,

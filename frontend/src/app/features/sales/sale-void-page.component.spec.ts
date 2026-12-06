@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mocked } from "vitest";
 import { HttpErrorResponse } from "@angular/common/http";
-import { provideZoneChangeDetection } from "@angular/core";
+import { provideZonelessChangeDetection } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { provideRouter, Router } from "@angular/router";
 import { RouterTestingHarness } from "@angular/router/testing";
@@ -33,7 +33,7 @@ describe("Sale void verification and recovery", () => {
     documents = { listBySaleId: vi.fn<ElectronicDocumentService["listBySaleId"]>() }; documents.listBySaleId.mockReturnValue(of([]));
     dialog = { confirm: vi.fn<ConfirmDialogService["confirm"]>() }; dialog.confirm.mockResolvedValue(true);
     await TestBed.configureTestingModule({ providers: [
-      provideZoneChangeDetection(),
+      provideZonelessChangeDetection(),
       provideRouter([{ path: "ventas/:id/anular", component: SaleVoidPageComponent }, { path: "ventas/:id", children: [] }]),
       { provide: SalesService, useValue: sales }, { provide: CashRegisterService, useValue: cash },
       { provide: ElectronicDocumentService, useValue: documents }, { provide: ConfirmDialogService, useValue: dialog },

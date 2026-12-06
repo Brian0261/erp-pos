@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mocked } from "vitest";
 import { provideHttpClient } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
-import { provideZoneChangeDetection } from "@angular/core";
+import { provideZonelessChangeDetection } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { provideRouter } from "@angular/router";
 import { EMPTY, of, Subject, throwError } from "rxjs";
@@ -27,7 +27,7 @@ describe("A owner operation discovery", () => {
       getToken: vi.fn<AuthService["getToken"]>(() => token),
       me: vi.fn<AuthService["me"]>().mockReturnValue(of({ id: "owner", username: "qa", email: "qa@example.test", roles: ["CAJERO"] })),
     };
-    await TestBed.configureTestingModule({ imports: [SaleOperationRecoveryComponent], providers: [provideZoneChangeDetection(), provideRouter([]), provideHttpClient(), provideHttpClientTesting(),
+    await TestBed.configureTestingModule({ imports: [SaleOperationRecoveryComponent], providers: [provideZonelessChangeDetection(), provideRouter([]), provideHttpClient(), provideHttpClientTesting(),
       { provide: SaleOperationsService, useValue: operations },
       { provide: AuthService, useValue: { ...auth, credentialChanges$: EMPTY } }] }).compileComponents();
     fixture = TestBed.createComponent(SaleOperationRecoveryComponent); panel = fixture.componentInstance; http = TestBed.inject(HttpTestingController); await settle();

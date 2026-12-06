@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mocked } from 'vitest';
-import { provideZoneChangeDetection } from "@angular/core";
+import { provideZonelessChangeDetection } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { of } from "rxjs";
 import { Unit } from "./data/catalog.models";
@@ -25,7 +25,7 @@ describe("UnitsPageComponent explicit quantity classification", () => {
     service.update.mockReturnValue(of(unit));
     service.changeStatus.mockReturnValue(of(unit));
     await TestBed.configureTestingModule({ imports: [UnitsPageComponent], providers: [
-      provideZoneChangeDetection(), { provide: UnitService, useValue: service },
+      provideZonelessChangeDetection(), { provide: UnitService, useValue: service },
       { provide: ConfirmDialogService, useValue: { confirm: () => Promise.resolve(false) } },
     ] }).compileComponents();
     const fixture = TestBed.createComponent(UnitsPageComponent);

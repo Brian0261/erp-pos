@@ -3,7 +3,7 @@ import { jwtInterceptor } from '../../core/interceptors/jwt.interceptor';
 import { HttpInterceptorFn, provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { provideZoneChangeDetection } from '@angular/core';
+import { provideZonelessChangeDetection } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { EMPTY, Subject, finalize, share } from 'rxjs';
@@ -31,7 +31,7 @@ describe('ReportsDashboardPageComponent', () => {
     TestBed.configureTestingModule({
       imports: [ReportsDashboardPageComponent],
       providers: [
-        provideZoneChangeDetection(),
+        provideZonelessChangeDetection(),
         provideRouter([]),
         { provide: AuthService, useValue: { credentialChanges$: EMPTY, getToken: () => 'synthetic-existing-reports-owner', me: () => profile.asObservable() } },
       ],
@@ -171,7 +171,7 @@ describe('S2 Reports dashboard ownership in Chromium', () => {
     };
     TestBed.configureTestingModule({
       imports: [ReportsDashboardPageComponent],
-      providers: [provideRouter([]), provideZoneChangeDetection(), provideHttpClient(withInterceptors([keepLateResponse, jwtInterceptor])),
+      providers: [provideRouter([]), provideZonelessChangeDetection(), provideHttpClient(withInterceptors([keepLateResponse, jwtInterceptor])),
         provideHttpClientTesting()],
     });
     auth = TestBed.inject(AuthService);

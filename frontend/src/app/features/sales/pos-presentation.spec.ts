@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mocked } from "vitest";
 import { HttpErrorResponse, provideHttpClient } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
-import { provideZoneChangeDetection, signal, type WritableSignal } from "@angular/core";
+import { provideZonelessChangeDetection, signal, type WritableSignal } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { provideRouter } from "@angular/router";
 import { EMPTY, of, Subject, throwError } from "rxjs";
@@ -44,7 +44,7 @@ describe("UX POS workspace presentation", () => {
       lookup: vi.fn<PosService["lookup"]>().mockReturnValue(of(product)),
     };
     confirm = { confirm: vi.fn<ConfirmDialogService["confirm"]>().mockResolvedValue(false) };
-    await TestBed.configureTestingModule({imports:[PosPageComponent],providers:[provideZoneChangeDetection(),provideRouter([]),provideHttpClient(),provideHttpClientTesting(),
+    await TestBed.configureTestingModule({imports:[PosPageComponent],providers:[provideZonelessChangeDetection(),provideRouter([]),provideHttpClient(),provideHttpClientTesting(),
       {provide:AuthService,useValue:{credentialChanges$: EMPTY, getToken:()=>token,me:()=>of({id:"synthetic-owner",roles:["CAJERO"]})}},
       {provide:WarehouseService,useValue:{list:()=>of([{id:1,code:"SYN",name:"Synthetic store",active:true}])}},
       {provide:CashRegisterService,useValue:cash},{provide:PosService,useValue:pos},{provide:ConfirmDialogService,useValue:confirm},
@@ -252,7 +252,7 @@ describe("UX POS event-bound delivery",()=>{
       isReadyFor: id => id === 81 && session.phase() === "ready" && !session.error(),
     };
     documents = { listBySaleId: vi.fn<ElectronicDocumentService["listBySaleId"]>().mockReturnValue(of([])) };
-    await TestBed.configureTestingModule({imports:[PosSaleNoteComponent],providers:[provideZoneChangeDetection(),provideRouter([]),
+    await TestBed.configureTestingModule({imports:[PosSaleNoteComponent],providers:[provideZonelessChangeDetection(),provideRouter([]),
       {provide:AuthService,useValue:{credentialChanges$: EMPTY, getToken:()=>token}},{provide:ElectronicDocumentService,useValue:documents}]})
       .overrideComponent(PosSaleNoteComponent,{set:{providers:[{provide:NoteSession,useValue:session}]}}).compileComponents();
     fixture=TestBed.createComponent(PosSaleNoteComponent);component=fixture.componentInstance;await settle();

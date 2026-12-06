@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { provideZoneChangeDetection } from "@angular/core";
+import { provideZonelessChangeDetection } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 
 import { ConfirmDialogComponent } from "./confirm-dialog.component";
@@ -9,7 +9,7 @@ describe("ConfirmDialogComponent keyboard boundary", () => {
   it("preserves Tab wrapping, normal navigation, disabled filtering and dialog ARIA", async () => {
     await TestBed.configureTestingModule({
       imports: [ConfirmDialogComponent],
-      providers: [provideZoneChangeDetection()],
+      providers: [provideZonelessChangeDetection()],
     }).compileComponents();
     const fixture = TestBed.createComponent(ConfirmDialogComponent);
     const service = TestBed.inject(ConfirmDialogService);
@@ -96,7 +96,7 @@ describe("ConfirmDialogComponent bounded content and focus", () => {
   };
   beforeEach(async () => {
     await TestBed.configureTestingModule({ imports: [ConfirmDialogComponent],
-      providers: [provideZoneChangeDetection()] }).compileComponents();
+      providers: [provideZonelessChangeDetection()] }).compileComponents();
     fixture = TestBed.createComponent(ConfirmDialogComponent);
     service = TestBed.inject(ConfirmDialogService);
     fixture.detectChanges();

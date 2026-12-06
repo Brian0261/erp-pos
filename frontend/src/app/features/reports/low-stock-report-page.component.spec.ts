@@ -4,7 +4,7 @@ import { userEvent } from 'vitest/browser';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HttpInterceptorFn, provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting, TestRequest } from '@angular/common/http/testing';
-import { provideZoneChangeDetection } from '@angular/core';
+import { provideZonelessChangeDetection } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { EMPTY, Subject, finalize, share } from 'rxjs';
 import { UserProfile } from '../../core/auth/auth.models';
@@ -39,7 +39,7 @@ describe('LowStockReportPageComponent', () => {
     TestBed.configureTestingModule({
       imports: [LowStockReportPageComponent],
       providers: [
-        provideZoneChangeDetection(),
+        provideZonelessChangeDetection(),
         provideHttpClient(),
         provideHttpClientTesting(),
         { provide: AuthService, useValue: { credentialChanges$: EMPTY, getToken: () => 'synthetic-existing-reports-owner', me: () => profile.asObservable() } },
@@ -264,7 +264,7 @@ describe('S2 Stock bajo ownership in Chromium', () => {
     };
     TestBed.configureTestingModule({
       imports: [LowStockReportPageComponent],
-      providers: [provideZoneChangeDetection(), provideHttpClient(withInterceptors([observe, jwtInterceptor])),
+      providers: [provideZonelessChangeDetection(), provideHttpClient(withInterceptors([observe, jwtInterceptor])),
         provideHttpClientTesting()],
     });
     http = TestBed.inject(HttpTestingController);

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mocked } from 'vitest';
-import { provideZoneChangeDetection } from '@angular/core';
+import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { EMPTY, of, Subject, throwError } from 'rxjs';
 import { AuthService } from '../../core/auth/auth.service';
@@ -20,7 +20,7 @@ describe('Sales report commercial dates and session', () => {
     reports.sales.mockReturnValue(of(report));
     await TestBed.configureTestingModule({
       providers: [
-        provideZoneChangeDetection(),
+        provideZonelessChangeDetection(),
         { provide: AuthService, useValue: { credentialChanges$: EMPTY, getToken: () => token, me: () => of({ roles: ['ADMIN'] }) } },
         { provide: ReportsService, useValue: reports },
       ],
