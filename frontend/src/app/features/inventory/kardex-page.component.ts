@@ -46,235 +46,260 @@ type MovementKind =
       </header>
 
       <div class="inventory-live" role="status" aria-atomic="true" data-status="inventory" [class.inventory-live-empty]="!statusMessage">
-        <p class="ui-alert ui-alert--info" *ngIf="statusMessage">{{ statusMessage }}</p>
+        @if (statusMessage) {
+          <p class="ui-alert ui-alert--info">{{ statusMessage }}</p>
+        }
       </div>
       <div role="alert" aria-atomic="true" [class.inventory-live-empty]="!errorMessage">
-        <p class="ui-alert ui-alert--error" *ngIf="errorMessage">{{ errorMessage }}</p>
+        @if (errorMessage) {
+          <p class="ui-alert ui-alert--error">{{ errorMessage }}</p>
+        }
       </div>
       <div role="status" aria-atomic="true" [class.inventory-live-empty]="!warehouseMessage">
-        <p class="ui-alert ui-alert--info" *ngIf="warehouseMessage">{{ warehouseMessage }}</p>
+        @if (warehouseMessage) {
+          <p class="ui-alert ui-alert--info">{{ warehouseMessage }}</p>
+        }
       </div>
 
-      <section class="ui-module-section" *ngIf="canView">
-        <header class="ui-module-section__head">
-          <h2 class="ui-module-section__title">Filtros de consulta</h2>
-        </header>
+      @if (canView) {
+        <section class="ui-module-section">
+          <header class="ui-module-section__head">
+            <h2 class="ui-module-section__title">Filtros de consulta</h2>
+          </header>
 
-        <form class="kardex-filters" [formGroup]="filtersForm" (ngSubmit)="search()">
-          <div class="kardex-filters__row kardex-filters__row--product">
-            <app-product-autocomplete
-              class="kardex-product"
-              [placeholder]="'Buscar producto por nombre, SKU o código de barras'"
-              [minChars]="2"
-              [limit]="10"
-              [activeOnly]="true"
-              [compact]="true"
-              [allowClear]="false"
-              [showSelectedCard]="false"
-              [selectedProduct]="selectedProduct"
-              [lookupContext]="lookupContext"
-              (lookupSessionInvalidated)="retireSession()"
-              (productSelected)="onProductSelected($event)"
-              (input)="onProductInput($event)"
-              (cleared)="clearProductSelection()"
-            ></app-product-autocomplete>
-          </div>
+          <form class="kardex-filters" [formGroup]="filtersForm" (ngSubmit)="search()">
+            <div class="kardex-filters__row kardex-filters__row--product">
+              <app-product-autocomplete
+                class="kardex-product"
+                [placeholder]="'Buscar producto por nombre, SKU o código de barras'"
+                [minChars]="2"
+                [limit]="10"
+                [activeOnly]="true"
+                [compact]="true"
+                [allowClear]="false"
+                [showSelectedCard]="false"
+                [selectedProduct]="selectedProduct"
+                [lookupContext]="lookupContext"
+                (lookupSessionInvalidated)="retireSession()"
+                (productSelected)="onProductSelected($event)"
+                (input)="onProductInput($event)"
+                (cleared)="clearProductSelection()"
+              ></app-product-autocomplete>
+            </div>
 
-          <div class="kardex-filters__row kardex-filters__row--secondary">
-            <label class="ui-field">
-              <span>Almacén</span>
-              <select formControlName="warehouseId" [title]="selectedWarehouseTitle">
-                <option [ngValue]="null">Todos</option>
-                <option
-                  *ngFor="let warehouse of warehouses"
-                  [ngValue]="warehouse.id"
-                  [title]="warehouseTitle(warehouse)"
+            <div class="kardex-filters__row kardex-filters__row--secondary">
+              <label class="ui-field">
+                <span>Almacén</span>
+                <select formControlName="warehouseId" [title]="selectedWarehouseTitle">
+                  <option [ngValue]="null">Todos</option>
+                  @for (warehouse of warehouses; track warehouse.id) {
+                    <option
+                      [ngValue]="warehouse.id"
+                      [title]="warehouseTitle(warehouse)"
+                    >
+                      {{ warehouseDisplayLabel(warehouse) }}
+                    </option>
+                  }
+                </select>
+              </label>
+
+              <label class="ui-field">
+                <span>Desde</span>
+                <input type="date" formControlName="from" />
+              </label>
+
+              <label class="ui-field">
+                <span>Hasta</span>
+                <input type="date" formControlName="to" />
+              </label>
+
+              <div class="kardex-actions">
+                <button
+                  type="submit"
+                  class="ui-button ui-button--primary"
+                  [disabled]="loading"
                 >
-                  {{ warehouseDisplayLabel(warehouse) }}
-                </option>
-              </select>
-            </label>
-
-            <label class="ui-field">
-              <span>Desde</span>
-              <input type="date" formControlName="from" />
-            </label>
-
-            <label class="ui-field">
-              <span>Hasta</span>
-              <input type="date" formControlName="to" />
-            </label>
-
-            <div class="kardex-actions">
-              <button
-                type="submit"
-                class="ui-button ui-button--primary"
-                [disabled]="loading"
-              >
-                Buscar
-              </button>
-              <button
-                type="button"
-                class="ui-button ui-button--secondary"
-                (click)="clearFilters()"
-                [disabled]="loading"
-              >
-                Limpiar
-              </button>
-            </div>
-          </div>
-
-          <p class="field-error field-error--visible" *ngIf="dateRangeErrorMessage">
-            {{ dateRangeErrorMessage }}
-          </p>
-        </form>
-      </section>
-
-      <section class="ui-module-section" *ngIf="hasResult">
-        <header class="ui-module-section__head">
-          <h2 class="ui-module-section__title">Detalle de movimientos</h2>
-          <span class="ui-chip ui-chip--neutral">{{ totalElements }} registros</span>
-        </header>
-
-        <div class="ui-table-wrapper kardex-table-wrapper" *ngIf="!loading">
-          <table class="ui-table kardex-table">
-            <colgroup>
-              <col class="col-date" />
-              <col class="col-product" />
-              <col class="col-warehouse" />
-              <col class="col-movement" />
-              <col class="col-quantity" />
-              <col class="col-variation" />
-              <col class="col-stock-before" />
-              <col class="col-stock-after" />
-              <col class="col-reason" />
-              <col class="col-user" />
-            </colgroup>
-            <thead>
-              <tr>
-                <th>Fecha</th>
-                <th>Producto</th>
-                <th>Almacén</th>
-                <th>Movimiento</th>
-                <th>Cantidad</th>
-                <th>Variación</th>
-                <th>Stock antes</th>
-                <th>Stock después</th>
-                <th>Motivo</th>
-                <th>Usuario</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr *ngFor="let row of movements">
-                <td class="cell-date" [title]="formatDateTime(row.createdAt)">
-                  {{ row.createdAt | date: "dd/MM/yyyy HH:mm" }}
-                </td>
-                <td class="cell-product" [title]="productTitle(row)">
-                  <div class="cell-product__body">
-                    <strong>{{ row.productName || productFallback(row.productId) }}</strong>
-                    <span *ngIf="row.productSku || row.productBarcode">
-                      {{ productSubtitle(row) }}
-                    </span>
-                  </div>
-                </td>
-                <td class="cell-warehouse" [title]="warehouseTitleFromRow(row)">
-                  <div class="cell-warehouse__body">
-                    {{ row.warehouseName || warehouseFallback(row.warehouseId) }}
-                  </div>
-                </td>
-                <td>
-                  <span
-                    class="ui-chip"
-                    [ngClass]="movementChipClass(row.movementType)"
-                    [title]="row.movementType"
-                  >
-                    {{ movementLabel(row.movementType) }}
-                  </span>
-                </td>
-                <td class="cell-number">
-                  {{ numberOf(row.quantity) | number: "1.0-3" }}
-                </td>
-                <td class="cell-number">
-                  <span
-                    class="variation"
-                    [class.variation--positive]="stockDelta(row) > 0"
-                    [class.variation--negative]="stockDelta(row) < 0"
-                    [title]="stockDelta(row) > 0 ? 'Variación positiva' : stockDelta(row) < 0 ? 'Variación negativa' : 'Sin variación'"
-                  >
-                    {{ stockDelta(row) > 0 ? '+' : '' }}{{ numberOf(stockDelta(row)) | number: "1.0-3" }}
-                  </span>
-                </td>
-                <td class="cell-number">
-                  {{ numberOf(row.previousStock) | number: "1.0-3" }}
-                </td>
-                <td class="cell-number">
-                  {{ numberOf(row.newStock) | number: "1.0-3" }}
-                </td>
-                <td class="cell-reason" [title]="row.reason || '-'">
-                  {{ row.reason || '-' }}
-                </td>
-                <td class="cell-user">{{ row.createdBy || '-' }}</td>
-              </tr>
-              <tr *ngIf="!loading && movements.length === 0">
-                <td colspan="10" class="ui-table__empty">
-                  <div class="ui-empty-state">
-                    No hay movimientos para los filtros seleccionados.
-                  </div>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-
-        <footer class="pagination" *ngIf="!loading">
-          <p class="ui-muted pagination-copy">
-            Pagina {{ page + 1 }} de {{ totalPages }} - {{ totalElements }} resultados
-          </p>
-
-          <div class="pagination-actions">
-            <div class="page-jump" *ngIf="totalPages > 1">
-              <label class="page-jump__label" for="pageJumpInput">Ir a pág.</label>
-              <input
-                id="pageJumpInput"
-                class="page-jump__input"
-                type="text"
-                inputmode="numeric"
-                pattern="[0-9]*"
-                [value]="pageJumpValue"
-                (input)="onPageJumpInput($event)"
-                (keydown)="onPageJumpKeydown($event)"
-                [attr.aria-invalid]="!isPageJumpValid()"
-                [disabled]="loading"
-              />
-              <button
-                type="button"
-                class="ui-button ui-button--secondary page-jump__button"
-                (click)="goToPageJump()"
-                [disabled]="!isPageJumpValid() || loading"
-              >
-                Ir
-              </button>
+                  Buscar
+                </button>
+                <button
+                  type="button"
+                  class="ui-button ui-button--secondary"
+                  (click)="clearFilters()"
+                  [disabled]="loading"
+                >
+                  Limpiar
+                </button>
+              </div>
             </div>
 
-            <button
-              type="button"
-              class="ui-button ui-button--secondary"
-              (click)="previousPage()"
-              [disabled]="page === 0 || loading"
-            >
-              Anterior
-            </button>
-            <button
-              type="button"
-              class="ui-button ui-button--secondary"
-              (click)="nextPage()"
-              [disabled]="page + 1 >= totalPages || loading"
-            >
-              Siguiente
-            </button>
-          </div>
-        </footer>
-      </section>
+            @if (dateRangeErrorMessage) {
+              <p class="field-error field-error--visible">
+                {{ dateRangeErrorMessage }}
+              </p>
+            }
+          </form>
+        </section>
+      }
+
+      @if (hasResult) {
+        <section class="ui-module-section">
+          <header class="ui-module-section__head">
+            <h2 class="ui-module-section__title">Detalle de movimientos</h2>
+            <span class="ui-chip ui-chip--neutral">{{ totalElements }} registros</span>
+          </header>
+
+          @if (!loading) {
+            <div class="ui-table-wrapper kardex-table-wrapper">
+              <table class="ui-table kardex-table">
+                <colgroup>
+                  <col class="col-date" />
+                  <col class="col-product" />
+                  <col class="col-warehouse" />
+                  <col class="col-movement" />
+                  <col class="col-quantity" />
+                  <col class="col-variation" />
+                  <col class="col-stock-before" />
+                  <col class="col-stock-after" />
+                  <col class="col-reason" />
+                  <col class="col-user" />
+                </colgroup>
+                <thead>
+                  <tr>
+                    <th>Fecha</th>
+                    <th>Producto</th>
+                    <th>Almacén</th>
+                    <th>Movimiento</th>
+                    <th>Cantidad</th>
+                    <th>Variación</th>
+                    <th>Stock antes</th>
+                    <th>Stock después</th>
+                    <th>Motivo</th>
+                    <th>Usuario</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (row of movements; track row.id) {
+                    <tr>
+                      <td class="cell-date" [title]="formatDateTime(row.createdAt)">
+                        {{ row.createdAt | date: "dd/MM/yyyy HH:mm" }}
+                      </td>
+                      <td class="cell-product" [title]="productTitle(row)">
+                        <div class="cell-product__body">
+                          <strong>{{ row.productName || productFallback(row.productId) }}</strong>
+                          @if (row.productSku || row.productBarcode) {
+                            <span>
+                              {{ productSubtitle(row) }}
+                            </span>
+                          }
+                        </div>
+                      </td>
+                      <td class="cell-warehouse" [title]="warehouseTitleFromRow(row)">
+                        <div class="cell-warehouse__body">
+                          {{ row.warehouseName || warehouseFallback(row.warehouseId) }}
+                        </div>
+                      </td>
+                      <td>
+                        <span
+                          class="ui-chip"
+                          [ngClass]="movementChipClass(row.movementType)"
+                          [title]="row.movementType"
+                        >
+                          {{ movementLabel(row.movementType) }}
+                        </span>
+                      </td>
+                      <td class="cell-number">
+                        {{ numberOf(row.quantity) | number: "1.0-3" }}
+                      </td>
+                      <td class="cell-number">
+                        <span
+                          class="variation"
+                          [class.variation--positive]="stockDelta(row) > 0"
+                          [class.variation--negative]="stockDelta(row) < 0"
+                          [title]="stockDelta(row) > 0 ? 'Variación positiva' : stockDelta(row) < 0 ? 'Variación negativa' : 'Sin variación'"
+                        >
+                          {{ stockDelta(row) > 0 ? '+' : '' }}{{ numberOf(stockDelta(row)) | number: "1.0-3" }}
+                        </span>
+                      </td>
+                      <td class="cell-number">
+                        {{ numberOf(row.previousStock) | number: "1.0-3" }}
+                      </td>
+                      <td class="cell-number">
+                        {{ numberOf(row.newStock) | number: "1.0-3" }}
+                      </td>
+                      <td class="cell-reason" [title]="row.reason || '-'">
+                        {{ row.reason || '-' }}
+                      </td>
+                      <td class="cell-user">{{ row.createdBy || '-' }}</td>
+                    </tr>
+                  }
+                  @if (!loading && movements.length === 0) {
+                    <tr>
+                      <td colspan="10" class="ui-table__empty">
+                        <div class="ui-empty-state">
+                          No hay movimientos para los filtros seleccionados.
+                        </div>
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          }
+
+          @if (!loading) {
+            <footer class="pagination">
+              <p class="ui-muted pagination-copy">
+                Pagina {{ page + 1 }} de {{ totalPages }} - {{ totalElements }} resultados
+              </p>
+
+              <div class="pagination-actions">
+                @if (totalPages > 1) {
+                  <div class="page-jump">
+                    <label class="page-jump__label" for="pageJumpInput">Ir a pág.</label>
+                    <input
+                      id="pageJumpInput"
+                      class="page-jump__input"
+                      type="text"
+                      inputmode="numeric"
+                      pattern="[0-9]*"
+                      [value]="pageJumpValue"
+                      (input)="onPageJumpInput($event)"
+                      (keydown)="onPageJumpKeydown($event)"
+                      [attr.aria-invalid]="!isPageJumpValid()"
+                      [disabled]="loading"
+                    />
+                    <button
+                      type="button"
+                      class="ui-button ui-button--secondary page-jump__button"
+                      (click)="goToPageJump()"
+                      [disabled]="!isPageJumpValid() || loading"
+                    >
+                      Ir
+                    </button>
+                  </div>
+                }
+
+                <button
+                  type="button"
+                  class="ui-button ui-button--secondary"
+                  (click)="previousPage()"
+                  [disabled]="page === 0 || loading"
+                >
+                  Anterior
+                </button>
+                <button
+                  type="button"
+                  class="ui-button ui-button--secondary"
+                  (click)="nextPage()"
+                  [disabled]="page + 1 >= totalPages || loading"
+                >
+                  Siguiente
+                </button>
+              </div>
+            </footer>
+          }
+        </section>
+      }
     </section>
   `,
     styles: [

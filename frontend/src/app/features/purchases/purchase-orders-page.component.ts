@@ -30,13 +30,14 @@ import { SupplierService } from "./data/supplier.service";
             hasta recepcion total o cancelacion.
           </p>
         </div>
-        <a
-          *ngIf="canManage"
-          class="ui-button ui-button--primary"
-          [routerLink]="['/compras/ordenes/nueva']"
-        >
-          Nueva orden
-        </a>
+        @if (canManage) {
+          <a
+            class="ui-button ui-button--primary"
+            [routerLink]="['/compras/ordenes/nueva']"
+          >
+            Nueva orden
+          </a>
+        }
       </header>
 
       <form
@@ -48,9 +49,11 @@ import { SupplierService } from "./data/supplier.service";
           <span>Estado</span>
           <select formControlName="status">
             <option value="">Todos</option>
-            <option *ngFor="let status of statusOptions" [value]="status">
-              {{ statusLabel(status) }}
-            </option>
+            @for (status of statusOptions; track status) {
+              <option [value]="status">
+                {{ statusLabel(status) }}
+              </option>
+            }
           </select>
         </label>
 
@@ -58,9 +61,11 @@ import { SupplierService } from "./data/supplier.service";
           <span>Proveedor</span>
           <select formControlName="supplierId">
             <option [ngValue]="null">Todos</option>
-            <option *ngFor="let supplier of suppliers" [ngValue]="supplier.id">
-              {{ supplier.name }}
-            </option>
+            @for (supplier of suppliers; track supplier.id) {
+              <option [ngValue]="supplier.id">
+                {{ supplier.name }}
+              </option>
+            }
           </select>
         </label>
 
@@ -88,93 +93,109 @@ import { SupplierService } from "./data/supplier.service";
         </div>
       </form>
 
-      <p class="ui-alert ui-alert--error" *ngIf="errorMessage">
-        {{ errorMessage }}
-      </p>
-      <p class="ui-alert ui-alert--success" *ngIf="successMessage">
-        {{ successMessage }}
-      </p>
-      <p class="ui-alert ui-alert--info" *ngIf="loading">Cargando ordenes...</p>
+      @if (errorMessage) {
+        <p class="ui-alert ui-alert--error">
+          {{ errorMessage }}
+        </p>
+      }
+      @if (successMessage) {
+        <p class="ui-alert ui-alert--success">
+          {{ successMessage }}
+        </p>
+      }
+      @if (loading) {
+        <p class="ui-alert ui-alert--info">Cargando ordenes...</p>
+      }
 
-      <div class="ui-table-wrapper" *ngIf="!loading">
-        <table class="ui-table orders-table">
-          <thead>
-            <tr>
-              <th>Orden</th>
-              <th>Fecha orden</th>
-              <th>Proveedor</th>
-              <th>Almacen</th>
-              <th>Estado</th>
-              <th>Total</th>
-              <th>Acciones</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr *ngFor="let order of orders">
-              <td class="cell-order" [title]="'Orden #' + order.id">#{{ order.id }}</td>
-              <td>{{ order.orderDate | date: "yyyy-MM-dd" }}</td>
-              <td class="cell-ellipsis" [title]="supplierName(order.supplierId)">{{ supplierName(order.supplierId) }}</td>
-              <td class="cell-ellipsis" [title]="warehouseName(order.warehouseId)">{{ warehouseName(order.warehouseId) }}</td>
-              <td>
-                <span
-                  class="ui-badge status-badge"
-                  [ngClass]="statusClass(order.status)"
-                >
-                  {{ statusLabel(order.status) }}
-                </span>
-              </td>
-              <td class="amount">{{ order.totalAmount | number: "1.2-2" }}</td>
-              <td class="row-actions">
-                <a
-                  class="ui-button ui-button--secondary"
-                  [routerLink]="['/compras/ordenes', order.id]"
-                >
-                  Detalle
-                </a>
-                <a
-                  *ngIf="canEdit(order)"
-                  class="ui-button ui-button--secondary"
-                  [routerLink]="['/compras/ordenes', order.id, 'editar']"
-                >
-                  Editar
-                </a>
-                <a
-                  *ngIf="canReceive(order)"
-                  class="ui-button ui-button--primary"
-                  [routerLink]="['/compras/ordenes', order.id, 'recibir']"
-                >
-                  Recibir
-                </a>
-                <button
-                  type="button"
-                  class="ui-button ui-button--primary"
-                  *ngIf="canApprove(order)"
-                  (click)="approve(order)"
-                  [disabled]="actionOrderId === order.id"
-                >
-                  Aprobar
-                </button>
-                <button
-                  type="button"
-                  class="ui-button ui-button--danger"
-                  *ngIf="canCancel(order)"
-                  (click)="cancel(order)"
-                  [disabled]="actionOrderId === order.id"
-                >
-                  Cancelar
-                </button>
-              </td>
-            </tr>
-            <tr *ngIf="orders.length === 0">
-              <td colspan="7" class="ui-table__empty">
-                <div class="ui-empty-state">
-                  No hay ordenes para los filtros aplicados.
-                </div>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+      @if (!loading) {
+        <div class="ui-table-wrapper">
+          <table class="ui-table orders-table">
+            <thead>
+              <tr>
+                <th>Orden</th>
+                <th>Fecha orden</th>
+                <th>Proveedor</th>
+                <th>Almacen</th>
+                <th>Estado</th>
+                <th>Total</th>
+                <th>Acciones</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (order of orders; track order.id) {
+                <tr>
+                  <td class="cell-order" [title]="'Orden #' + order.id">#{{ order.id }}</td>
+                  <td>{{ order.orderDate | date: "yyyy-MM-dd" }}</td>
+                  <td class="cell-ellipsis" [title]="supplierName(order.supplierId)">{{ supplierName(order.supplierId) }}</td>
+                  <td class="cell-ellipsis" [title]="warehouseName(order.warehouseId)">{{ warehouseName(order.warehouseId) }}</td>
+                  <td>
+                    <span
+                      class="ui-badge status-badge"
+                      [ngClass]="statusClass(order.status)"
+                    >
+                      {{ statusLabel(order.status) }}
+                    </span>
+                  </td>
+                  <td class="amount">{{ order.totalAmount | number: "1.2-2" }}</td>
+                  <td class="row-actions">
+                    <a
+                      class="ui-button ui-button--secondary"
+                      [routerLink]="['/compras/ordenes', order.id]"
+                    >
+                      Detalle
+                    </a>
+                    @if (canEdit(order)) {
+                      <a
+                        class="ui-button ui-button--secondary"
+                        [routerLink]="['/compras/ordenes', order.id, 'editar']"
+                      >
+                        Editar
+                      </a>
+                    }
+                    @if (canReceive(order)) {
+                      <a
+                        class="ui-button ui-button--primary"
+                        [routerLink]="['/compras/ordenes', order.id, 'recibir']"
+                      >
+                        Recibir
+                      </a>
+                    }
+                    @if (canApprove(order)) {
+                      <button
+                        type="button"
+                        class="ui-button ui-button--primary"
+                        (click)="approve(order)"
+                        [disabled]="actionOrderId === order.id"
+                      >
+                        Aprobar
+                      </button>
+                    }
+                    @if (canCancel(order)) {
+                      <button
+                        type="button"
+                        class="ui-button ui-button--danger"
+                        (click)="cancel(order)"
+                        [disabled]="actionOrderId === order.id"
+                      >
+                        Cancelar
+                      </button>
+                    }
+                  </td>
+                </tr>
+              }
+              @if (orders.length === 0) {
+                <tr>
+                  <td colspan="7" class="ui-table__empty">
+                    <div class="ui-empty-state">
+                      No hay ordenes para los filtros aplicados.
+                    </div>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
     </section>
   `,
     styles: [

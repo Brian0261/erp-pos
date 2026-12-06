@@ -49,47 +49,56 @@ import { WarehouseService } from "./data/warehouse.service";
             (productSelected)="selectProduct($event)"
             (cleared)="clearSelectedProduct()"
           ></app-product-autocomplete>
-          <small class="field-error" *ngIf="isInvalid('productId')"
-            >Producto es obligatorio.</small
-          >
+          @if (isInvalid('productId')) {
+            <small class="field-error"
+              >Producto es obligatorio.</small
+            >
+          }
         </label>
 
-        <div class="selected-product full" *ngIf="selectedProduct">
-          <div class="selected-product__copy">
-            <span class="selected-product__label">Producto seleccionado</span>
-            <strong>{{ selectedProduct.name }}</strong>
-            <span>SKU: {{ selectedProduct.sku }}</span>
-            <span *ngIf="selectedProduct.barcode"
-              >Codigo: {{ selectedProduct.barcode }}</span
-            >
-          </div>
+        @if (selectedProduct) {
+          <div class="selected-product full">
+            <div class="selected-product__copy">
+              <span class="selected-product__label">Producto seleccionado</span>
+              <strong>{{ selectedProduct.name }}</strong>
+              <span>SKU: {{ selectedProduct.sku }}</span>
+              @if (selectedProduct.barcode) {
+                <span
+                  >Codigo: {{ selectedProduct.barcode }}</span
+                >
+              }
+            </div>
 
-          <button
-            type="button"
-            class="ui-button ui-button--secondary selected-product__clear"
-            (click)="clearSelectedProduct()"
-            [disabled]="saving"
-          >
-            Limpiar producto
-          </button>
-        </div>
+            <button
+              type="button"
+              class="ui-button ui-button--secondary selected-product__clear"
+              (click)="clearSelectedProduct()"
+              [disabled]="saving"
+            >
+              Limpiar producto
+            </button>
+          </div>
+        }
 
         <div class="grid-two full">
           <label class="field">
             <span>Almacen *</span>
             <select formControlName="warehouseId" [title]="selectedWarehouseLabel">
               <option [ngValue]="null">Selecciona un almacen</option>
-              <option
-                *ngFor="let warehouse of warehouses"
-                [ngValue]="warehouse.id"
-                [title]="warehouse.code + ' - ' + warehouse.name"
-              >
-                {{ getWarehouseDisplayLabel(warehouse) }}
-              </option>
+              @for (warehouse of warehouses; track warehouse.id) {
+                <option
+                  [ngValue]="warehouse.id"
+                  [title]="warehouse.code + ' - ' + warehouse.name"
+                >
+                  {{ getWarehouseDisplayLabel(warehouse) }}
+                </option>
+              }
             </select>
-            <small class="field-error" *ngIf="isInvalid('warehouseId')"
-              >Almacen es obligatorio.</small
-            >
+            @if (isInvalid('warehouseId')) {
+              <small class="field-error"
+                >Almacen es obligatorio.</small
+              >
+            }
           </label>
 
           <label class="field">
@@ -104,9 +113,11 @@ import { WarehouseService } from "./data/warehouse.service";
               placeholder="1"
               (keydown)="blockInvalidQuantityKeys($event)"
             />
-            <small class="field-error" *ngIf="isInvalid('quantity')">
-              Cantidad es obligatoria y debe ser un entero mayor que 0.
-            </small>
+            @if (isInvalid('quantity')) {
+              <small class="field-error">
+                Cantidad es obligatoria y debe ser un entero mayor que 0.
+              </small>
+            }
           </label>
         </div>
 
@@ -117,9 +128,11 @@ import { WarehouseService } from "./data/warehouse.service";
             formControlName="reason"
             placeholder="Describe el contexto de la carga inicial"
           ></textarea>
-          <small class="field-error" *ngIf="isInvalid('reason')"
-            >Motivo es obligatorio.</small
-          >
+          @if (isInvalid('reason')) {
+            <small class="field-error"
+              >Motivo es obligatorio.</small
+            >
+          }
         </label>
 
         <div class="actions full">
@@ -133,12 +146,16 @@ import { WarehouseService } from "./data/warehouse.service";
         </div>
       </form>
 
-      <p class="ui-alert ui-alert--error" *ngIf="errorMessage">
-        {{ errorMessage }}
-      </p>
-      <p class="ui-alert ui-alert--success" *ngIf="successMessage">
-        {{ successMessage }}
-      </p>
+      @if (errorMessage) {
+        <p class="ui-alert ui-alert--error">
+          {{ errorMessage }}
+        </p>
+      }
+      @if (successMessage) {
+        <p class="ui-alert ui-alert--success">
+          {{ successMessage }}
+        </p>
+      }
     </section>
   `,
     styles: [

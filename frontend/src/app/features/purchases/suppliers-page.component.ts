@@ -49,14 +49,15 @@ type SupplierFormMode = "create" | "edit";
         </label>
 
         <div class="search-actions">
-          <button
-            *ngIf="canManage"
-            type="button"
-            class="ui-button ui-button--primary"
-            (click)="openCreatePanel()"
-          >
-            Nuevo proveedor
-          </button>
+          @if (canManage) {
+            <button
+              type="button"
+              class="ui-button ui-button--primary"
+              (click)="openCreatePanel()"
+            >
+              Nuevo proveedor
+            </button>
+          }
           <button type="submit" class="ui-button ui-button--secondary">
             Buscar
           </button>
@@ -70,183 +71,206 @@ type SupplierFormMode = "create" | "edit";
         </div>
       </form>
 
-      <p class="ui-alert ui-alert--error" *ngIf="errorMessage">
-        {{ errorMessage }}
-      </p>
-      <p class="ui-alert ui-alert--success" *ngIf="successMessage">
-        {{ successMessage }}
-      </p>
-      <p class="ui-alert ui-alert--info" *ngIf="loading">
-        Cargando proveedores...
-      </p>
+      @if (errorMessage) {
+        <p class="ui-alert ui-alert--error">
+          {{ errorMessage }}
+        </p>
+      }
+      @if (successMessage) {
+        <p class="ui-alert ui-alert--success">
+          {{ successMessage }}
+        </p>
+      }
+      @if (loading) {
+        <p class="ui-alert ui-alert--info">
+          Cargando proveedores...
+        </p>
+      }
 
-      <div class="ui-table-wrapper" *ngIf="!loading">
-        <table class="ui-table suppliers-table">
-          <thead>
-            <tr>
-              <th>Documento</th>
-              <th>Nombre</th>
-              <th>Contacto</th>
-              <th>Telefono</th>
-              <th>Email</th>
-              <th>Estado</th>
-              <th *ngIf="canManage">Acciones</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr *ngFor="let supplier of suppliers">
-              <td class="cell-ellipsis" [title]="supplier.documentNumber || '-'">{{ supplier.documentNumber || "-" }}</td>
-              <td class="cell-ellipsis cell-name" [title]="supplier.name">{{ supplier.name }}</td>
-              <td class="cell-ellipsis" [title]="supplier.contactName || '-'">{{ supplier.contactName || "-" }}</td>
-              <td class="cell-ellipsis" [title]="supplier.phone || '-'">{{ supplier.phone || "-" }}</td>
-              <td class="cell-ellipsis" [title]="supplier.email || '-'">{{ supplier.email || "-" }}</td>
-              <td>
-                <span
-                  class="ui-badge"
-                  [class.ui-badge--success]="supplier.active"
-                  [class.ui-badge--danger]="!supplier.active"
-                >
-                  {{ supplier.active ? "Activo" : "Inactivo" }}
-                </span>
-              </td>
-              <td *ngIf="canManage" class="actions-col">
-                <button
-                  type="button"
-                  class="ui-button ui-button--secondary"
-                  (click)="startEdit(supplier)"
-                  [disabled]="saving"
-                >
-                  Editar
-                </button>
-                <button
-                  *ngIf="supplier.active"
-                  type="button"
-                  class="ui-button ui-button--danger"
-                  (click)="changeStatus(supplier, false)"
-                  [disabled]="statusChangingId === supplier.id"
-                >
-                  {{
-                    statusChangingId === supplier.id
-                      ? "Desactivando..."
-                      : "Desactivar"
-                  }}
-                </button>
-                <button
-                  *ngIf="!supplier.active"
-                  type="button"
-                  class="ui-button ui-button--secondary"
-                  (click)="changeStatus(supplier, true)"
-                  [disabled]="statusChangingId === supplier.id"
-                >
-                  {{
-                    statusChangingId === supplier.id
-                      ? "Reactivando..."
-                      : "Reactivar"
-                  }}
-                </button>
-              </td>
-            </tr>
-            <tr *ngIf="suppliers.length === 0">
-              <td [attr.colspan]="canManage ? 7 : 6" class="ui-table__empty">
-                <div class="ui-empty-state">
-                  No hay proveedores registrados.
-                </div>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+      @if (!loading) {
+        <div class="ui-table-wrapper">
+          <table class="ui-table suppliers-table">
+            <thead>
+              <tr>
+                <th>Documento</th>
+                <th>Nombre</th>
+                <th>Contacto</th>
+                <th>Telefono</th>
+                <th>Email</th>
+                <th>Estado</th>
+                @if (canManage) {
+                  <th>Acciones</th>
+                }
+              </tr>
+            </thead>
+            <tbody>
+              @for (supplier of suppliers; track supplier.id) {
+                <tr>
+                  <td class="cell-ellipsis" [title]="supplier.documentNumber || '-'">{{ supplier.documentNumber || "-" }}</td>
+                  <td class="cell-ellipsis cell-name" [title]="supplier.name">{{ supplier.name }}</td>
+                  <td class="cell-ellipsis" [title]="supplier.contactName || '-'">{{ supplier.contactName || "-" }}</td>
+                  <td class="cell-ellipsis" [title]="supplier.phone || '-'">{{ supplier.phone || "-" }}</td>
+                  <td class="cell-ellipsis" [title]="supplier.email || '-'">{{ supplier.email || "-" }}</td>
+                  <td>
+                    <span
+                      class="ui-badge"
+                      [class.ui-badge--success]="supplier.active"
+                      [class.ui-badge--danger]="!supplier.active"
+                    >
+                      {{ supplier.active ? "Activo" : "Inactivo" }}
+                    </span>
+                  </td>
+                  @if (canManage) {
+                    <td class="actions-col">
+                      <button
+                        type="button"
+                        class="ui-button ui-button--secondary"
+                        (click)="startEdit(supplier)"
+                        [disabled]="saving"
+                      >
+                        Editar
+                      </button>
+                      @if (supplier.active) {
+                        <button
+                          type="button"
+                          class="ui-button ui-button--danger"
+                          (click)="changeStatus(supplier, false)"
+                          [disabled]="statusChangingId === supplier.id"
+                        >
+                          {{
+                            statusChangingId === supplier.id
+                              ? "Desactivando..."
+                              : "Desactivar"
+                          }}
+                        </button>
+                      }
+                      @if (!supplier.active) {
+                        <button
+                          type="button"
+                          class="ui-button ui-button--secondary"
+                          (click)="changeStatus(supplier, true)"
+                          [disabled]="statusChangingId === supplier.id"
+                        >
+                          {{
+                            statusChangingId === supplier.id
+                              ? "Reactivando..."
+                              : "Reactivar"
+                          }}
+                        </button>
+                      }
+                    </td>
+                  }
+                </tr>
+              }
+              @if (suppliers.length === 0) {
+                <tr>
+                  <td [attr.colspan]="canManage ? 7 : 6" class="ui-table__empty">
+                    <div class="ui-empty-state">
+                      No hay proveedores registrados.
+                    </div>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
 
-      <section
-        class="supplier-drawer-backdrop"
-        *ngIf="panelOpen && canManage"
-        (click)="closePanel()"
-      >
-        <article
-          class="ui-card supplier-drawer"
-          role="dialog"
-          aria-modal="true"
-          [attr.aria-labelledby]="'supplier-drawer-title'"
-          (click)="$event.stopPropagation()"
+      @if (panelOpen && canManage) {
+        <section
+          class="supplier-drawer-backdrop"
+          (click)="closePanel()"
         >
-          <header class="supplier-drawer__head">
-            <div>
-              <span class="ui-chip ui-chip--warning" *ngIf="isEditing">Edicion</span>
-              <h2 id="supplier-drawer-title">{{ panelTitle }}</h2>
-              <p>{{ panelDescription }}</p>
-            </div>
-            <button
-              type="button"
-              class="ui-button ui-button--secondary"
-              (click)="closePanel()"
-              [disabled]="saving"
-            >
-              Cerrar
-            </button>
-          </header>
-
-          <form [formGroup]="form" (ngSubmit)="submit()" class="form-grid">
-            <label class="field">
-              <span>Documento</span>
-              <input type="text" formControlName="documentNumber" maxlength="40" />
-              <small class="field-error field-error--hidden" aria-hidden="true">&nbsp;</small>
-            </label>
-
-            <label class="field">
-              <span>Nombre *</span>
-              <input type="text" formControlName="name" maxlength="180" />
-              <small class="field-error" [class.field-error--hidden]="!isInvalid('name')">Nombre es obligatorio.</small>
-            </label>
-
-            <label class="field">
-              <span>Contacto</span>
-              <input type="text" formControlName="contactName" maxlength="120" />
-              <small class="field-error field-error--hidden" aria-hidden="true">&nbsp;</small>
-            </label>
-
-            <label class="field">
-              <span>Telefono</span>
-              <input type="text" formControlName="phone" maxlength="40" />
-              <small class="field-error field-error--hidden" aria-hidden="true">&nbsp;</small>
-            </label>
-
-            <label class="field">
-              <span>Email</span>
-              <input type="email" formControlName="email" maxlength="160" />
-              <small class="field-error" [class.field-error--hidden]="!isInvalid('email')">Email invalido.</small>
-            </label>
-
-            <label class="field full">
-              <span>Direccion</span>
-              <textarea rows="3" formControlName="address" maxlength="300"></textarea>
-              <small class="field-error field-error--hidden" aria-hidden="true">&nbsp;</small>
-            </label>
-
-            <label class="checkbox-field full" *ngIf="isEditing">
-              <input type="checkbox" formControlName="active" />
-              Proveedor activo
-            </label>
-
-            <div class="form-actions full">
+          <article
+            class="ui-card supplier-drawer"
+            role="dialog"
+            aria-modal="true"
+            [attr.aria-labelledby]="'supplier-drawer-title'"
+            (click)="$event.stopPropagation()"
+          >
+            <header class="supplier-drawer__head">
+              <div>
+                @if (isEditing) {
+                  <span class="ui-chip ui-chip--warning">Edicion</span>
+                }
+                <h2 id="supplier-drawer-title">{{ panelTitle }}</h2>
+                <p>{{ panelDescription }}</p>
+              </div>
               <button
                 type="button"
                 class="ui-button ui-button--secondary"
                 (click)="closePanel()"
                 [disabled]="saving"
               >
-                Cancelar
+                Cerrar
               </button>
-              <button
-                type="submit"
-                class="ui-button ui-button--primary"
-                [disabled]="saving"
-              >
-                {{ saving ? savingLabel : submitButtonLabel }}
-              </button>
-            </div>
-          </form>
-        </article>
-      </section>
+            </header>
+
+            <form [formGroup]="form" (ngSubmit)="submit()" class="form-grid">
+              <label class="field">
+                <span>Documento</span>
+                <input type="text" formControlName="documentNumber" maxlength="40" />
+                <small class="field-error field-error--hidden" aria-hidden="true">&nbsp;</small>
+              </label>
+
+              <label class="field">
+                <span>Nombre *</span>
+                <input type="text" formControlName="name" maxlength="180" />
+                <small class="field-error" [class.field-error--hidden]="!isInvalid('name')">Nombre es obligatorio.</small>
+              </label>
+
+              <label class="field">
+                <span>Contacto</span>
+                <input type="text" formControlName="contactName" maxlength="120" />
+                <small class="field-error field-error--hidden" aria-hidden="true">&nbsp;</small>
+              </label>
+
+              <label class="field">
+                <span>Telefono</span>
+                <input type="text" formControlName="phone" maxlength="40" />
+                <small class="field-error field-error--hidden" aria-hidden="true">&nbsp;</small>
+              </label>
+
+              <label class="field">
+                <span>Email</span>
+                <input type="email" formControlName="email" maxlength="160" />
+                <small class="field-error" [class.field-error--hidden]="!isInvalid('email')">Email invalido.</small>
+              </label>
+
+              <label class="field full">
+                <span>Direccion</span>
+                <textarea rows="3" formControlName="address" maxlength="300"></textarea>
+                <small class="field-error field-error--hidden" aria-hidden="true">&nbsp;</small>
+              </label>
+
+              @if (isEditing) {
+                <label class="checkbox-field full">
+                  <input type="checkbox" formControlName="active" />
+                  Proveedor activo
+                </label>
+              }
+
+              <div class="form-actions full">
+                <button
+                  type="button"
+                  class="ui-button ui-button--secondary"
+                  (click)="closePanel()"
+                  [disabled]="saving"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  class="ui-button ui-button--primary"
+                  [disabled]="saving"
+                >
+                  {{ saving ? savingLabel : submitButtonLabel }}
+                </button>
+              </div>
+            </form>
+          </article>
+        </section>
+      }
     </section>
   `,
     styles: [

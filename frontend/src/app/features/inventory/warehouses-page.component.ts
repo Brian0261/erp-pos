@@ -43,9 +43,11 @@ import { WarehouseService } from "./data/warehouse.service";
         />
         <select formControlName="type">
           <option [ngValue]="null">Selecciona un tipo</option>
-          <option *ngFor="let type of warehouseTypes" [ngValue]="type">
-            {{ warehouseTypeLabel(type) }}
-          </option>
+          @for (type of warehouseTypes; track type) {
+            <option [ngValue]="type">
+              {{ warehouseTypeLabel(type) }}
+            </option>
+          }
         </select>
 
         <div class="field-action">
@@ -56,15 +58,16 @@ import { WarehouseService } from "./data/warehouse.service";
           >
             {{ submitButtonLabel }}
           </button>
-          <button
-            *ngIf="isEditing"
-            type="button"
-            class="ui-button ui-button--secondary"
-            [disabled]="saving || !canManageWarehouses"
-            (click)="cancelEdit()"
-          >
-            Cancelar
-          </button>
+          @if (isEditing) {
+            <button
+              type="button"
+              class="ui-button ui-button--secondary"
+              [disabled]="saving || !canManageWarehouses"
+              (click)="cancelEdit()"
+            >
+              Cancelar
+            </button>
+          }
         </div>
 
         <div class="field-feedback" aria-live="polite">
@@ -81,15 +84,21 @@ import { WarehouseService } from "./data/warehouse.service";
         </div>
       </form>
 
-      <p class="ui-alert ui-alert--info" *ngIf="!canManageWarehouses">
-        Tu rol puede consultar almacenes, pero no crear, editar ni desactivar.
-      </p>
-      <p class="ui-alert ui-alert--error" *ngIf="errorMessage">
-        {{ errorMessage }}
-      </p>
-      <p class="ui-alert ui-alert--success" *ngIf="successMessage">
-        {{ successMessage }}
-      </p>
+      @if (!canManageWarehouses) {
+        <p class="ui-alert ui-alert--info">
+          Tu rol puede consultar almacenes, pero no crear, editar ni desactivar.
+        </p>
+      }
+      @if (errorMessage) {
+        <p class="ui-alert ui-alert--error">
+          {{ errorMessage }}
+        </p>
+      }
+      @if (successMessage) {
+        <p class="ui-alert ui-alert--success">
+          {{ successMessage }}
+        </p>
+      }
 
       <div class="ui-table-wrapper">
         <table class="ui-table inventory-table">
@@ -103,55 +112,61 @@ import { WarehouseService } from "./data/warehouse.service";
             </tr>
           </thead>
           <tbody>
-            <tr *ngFor="let warehouse of warehouses">
-              <td class="cell-code">{{ warehouse.code }}</td>
-              <td>{{ warehouse.name }}</td>
-              <td>
-                  <span class="ui-badge">{{ warehouseTypeLabel(warehouse.type) }}</span>
+            @for (warehouse of warehouses; track warehouse.id) {
+              <tr>
+                <td class="cell-code">{{ warehouse.code }}</td>
+                <td>{{ warehouse.name }}</td>
+                <td>
+                    <span class="ui-badge">{{ warehouseTypeLabel(warehouse.type) }}</span>
+                  </td>
+                <td>
+                  <span
+                    class="ui-badge"
+                    [class.ui-badge--success]="warehouse.active"
+                    [class.ui-badge--danger]="!warehouse.active"
+                  >
+                    {{ warehouse.active ? "Activa" : "Inactiva" }}
+                  </span>
                 </td>
-              <td>
-                <span
-                  class="ui-badge"
-                  [class.ui-badge--success]="warehouse.active"
-                  [class.ui-badge--danger]="!warehouse.active"
-                >
-                  {{ warehouse.active ? "Activa" : "Inactiva" }}
-                </span>
-              </td>
-              <td class="actions">
-                <button
-                  type="button"
-                  class="ui-button ui-button--secondary"
-                  [disabled]="saving || !canManageWarehouses"
-                  (click)="editWarehouse(warehouse)"
-                >
-                  Editar
-                </button>
-                <button
-                  *ngIf="warehouse.active"
-                  type="button"
-                  class="ui-button ui-button--danger"
-                  [disabled]="saving || !canManageWarehouses"
-                  (click)="changeStatus(warehouse, false)"
-                >
-                  Desactivar
-                </button>
-                <button
-                  *ngIf="!warehouse.active"
-                  type="button"
-                  class="ui-button ui-button--secondary"
-                  [disabled]="saving || !canManageWarehouses"
-                  (click)="changeStatus(warehouse, true)"
-                >
-                  Reactivar
-                </button>
-              </td>
-            </tr>
-            <tr *ngIf="warehouses.length === 0">
-              <td colspan="5" class="ui-table__empty">
-                <div class="ui-empty-state">No hay almacenes registrados.</div>
-              </td>
-            </tr>
+                <td class="actions">
+                  <button
+                    type="button"
+                    class="ui-button ui-button--secondary"
+                    [disabled]="saving || !canManageWarehouses"
+                    (click)="editWarehouse(warehouse)"
+                  >
+                    Editar
+                  </button>
+                  @if (warehouse.active) {
+                    <button
+                      type="button"
+                      class="ui-button ui-button--danger"
+                      [disabled]="saving || !canManageWarehouses"
+                      (click)="changeStatus(warehouse, false)"
+                    >
+                      Desactivar
+                    </button>
+                  }
+                  @if (!warehouse.active) {
+                    <button
+                      type="button"
+                      class="ui-button ui-button--secondary"
+                      [disabled]="saving || !canManageWarehouses"
+                      (click)="changeStatus(warehouse, true)"
+                    >
+                      Reactivar
+                    </button>
+                  }
+                </td>
+              </tr>
+            }
+            @if (warehouses.length === 0) {
+              <tr>
+                <td colspan="5" class="ui-table__empty">
+                  <div class="ui-empty-state">No hay almacenes registrados.</div>
+                </td>
+              </tr>
+            }
           </tbody>
         </table>
       </div>

@@ -86,115 +86,133 @@ import { QuoteResponse, QuoteStatus } from "./data/quotes.models";
         </div>
       </form>
 
-      <p class="ui-alert ui-alert--error" *ngIf="errorMessage">
-        {{ errorMessage }}
-      </p>
-      <p class="ui-alert ui-alert--success" *ngIf="successMessage">
-        {{ successMessage }}
-      </p>
-      <p class="ui-alert ui-alert--info" *ngIf="loading">
-        Cargando cotizaciones...
-      </p>
+      @if (errorMessage) {
+        <p class="ui-alert ui-alert--error">
+          {{ errorMessage }}
+        </p>
+      }
+      @if (successMessage) {
+        <p class="ui-alert ui-alert--success">
+          {{ successMessage }}
+        </p>
+      }
+      @if (loading) {
+        <p class="ui-alert ui-alert--info">
+          Cargando cotizaciones...
+        </p>
+      }
 
-      <div class="ui-table-wrapper" *ngIf="!loading">
-        <table class="ui-table quotes-table">
-          <colgroup>
-            <col class="col-number" />
-            <col class="col-customer" />
-            <col class="col-status" />
-            <col class="col-amount" />
-            <col class="col-date" />
-            <col class="col-actions" />
-          </colgroup>
-          <thead>
-            <tr>
-              <th>Cotizacion</th>
-              <th>Cliente</th>
-              <th>Estado</th>
-              <th>Total</th>
-              <th>Vencimiento</th>
-              <th>Acciones</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr *ngFor="let quote of quotes">
-              <td class="cell-number">{{ quote.quoteNumber }}</td>
-              <td class="cell-customer" [title]="quote.customerName">
-                <div class="customer-inner">
-                  <strong>{{ quote.customerName }}</strong>
-                  <span class="customer-meta">
-                    {{ quote.customerDocument || "Sin documento" }}
-                  </span>
-                </div>
-              </td>
-              <td class="cell-status">
-                <span
-                  class="ui-badge status-badge"
-                  [ngClass]="statusClass(quote.status)"
-                >
-                  {{ statusLabel(quote.status) }}
-                </span>
-              </td>
-              <td class="cell-amount">{{ formatCurrency(quote.totalAmount) }}</td>
-              <td class="cell-date">
-                <div class="date-inner">
-                  {{ formatLocalDate(quote.expiresAt) }}
-                  <span class="expired-note" *ngIf="isExpired(quote)">
-                    Vencida
-                  </span>
-                </div>
-              </td>
-              <td class="cell-actions">
-                <a
-                  class="ui-button ui-button--secondary"
-                  [routerLink]="['/cotizaciones', quote.id]"
-                >
-                  Ver detalle
-                </a>
-                <a
-                  *ngIf="canEdit(quote)"
-                  class="ui-button ui-button--secondary"
-                  [routerLink]="['/cotizaciones', quote.id, 'editar']"
-                >
-                  Editar
-                </a>
-                <button
-                  *ngIf="canSend(quote)"
-                  type="button"
-                  class="ui-button ui-button--primary"
-                  [disabled]="processingQuoteId === quote.id"
-                  (click)="sendQuote(quote)"
-                >
-                  Enviar
-                </button>
-                <button
-                  *ngIf="canCancel(quote)"
-                  type="button"
-                  class="ui-button ui-button--danger"
-                  [disabled]="processingQuoteId === quote.id"
-                  (click)="cancelQuote(quote)"
-                >
-                  Cancelar
-                </button>
-                <a
-                  *ngIf="canConvert(quote)"
-                  class="ui-button ui-button--primary"
-                  [routerLink]="['/cotizaciones', quote.id, 'convertir']"
-                >
-                  Convertir
-                </a>
-              </td>
-            </tr>
-            <tr *ngIf="quotes.length === 0">
-              <td colspan="6" class="ui-table__empty">
-                <div class="ui-empty-state">
-                  No hay cotizaciones para los filtros seleccionados.
-                </div>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
+      @if (!loading) {
+        <div class="ui-table-wrapper">
+          <table class="ui-table quotes-table">
+            <colgroup>
+              <col class="col-number" />
+              <col class="col-customer" />
+              <col class="col-status" />
+              <col class="col-amount" />
+              <col class="col-date" />
+              <col class="col-actions" />
+            </colgroup>
+            <thead>
+              <tr>
+                <th>Cotizacion</th>
+                <th>Cliente</th>
+                <th>Estado</th>
+                <th>Total</th>
+                <th>Vencimiento</th>
+                <th>Acciones</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (quote of quotes; track quote.id) {
+                <tr>
+                  <td class="cell-number">{{ quote.quoteNumber }}</td>
+                  <td class="cell-customer" [title]="quote.customerName">
+                    <div class="customer-inner">
+                      <strong>{{ quote.customerName }}</strong>
+                      <span class="customer-meta">
+                        {{ quote.customerDocument || "Sin documento" }}
+                      </span>
+                    </div>
+                  </td>
+                  <td class="cell-status">
+                    <span
+                      class="ui-badge status-badge"
+                      [ngClass]="statusClass(quote.status)"
+                    >
+                      {{ statusLabel(quote.status) }}
+                    </span>
+                  </td>
+                  <td class="cell-amount">{{ formatCurrency(quote.totalAmount) }}</td>
+                  <td class="cell-date">
+                    <div class="date-inner">
+                      {{ formatLocalDate(quote.expiresAt) }}
+                      @if (isExpired(quote)) {
+                        <span class="expired-note">
+                          Vencida
+                        </span>
+                      }
+                    </div>
+                  </td>
+                  <td class="cell-actions">
+                    <a
+                      class="ui-button ui-button--secondary"
+                      [routerLink]="['/cotizaciones', quote.id]"
+                    >
+                      Ver detalle
+                    </a>
+                    @if (canEdit(quote)) {
+                      <a
+                        class="ui-button ui-button--secondary"
+                        [routerLink]="['/cotizaciones', quote.id, 'editar']"
+                      >
+                        Editar
+                      </a>
+                    }
+                    @if (canSend(quote)) {
+                      <button
+                        type="button"
+                        class="ui-button ui-button--primary"
+                        [disabled]="processingQuoteId === quote.id"
+                        (click)="sendQuote(quote)"
+                      >
+                        Enviar
+                      </button>
+                    }
+                    @if (canCancel(quote)) {
+                      <button
+                        type="button"
+                        class="ui-button ui-button--danger"
+                        [disabled]="processingQuoteId === quote.id"
+                        (click)="cancelQuote(quote)"
+                      >
+                        Cancelar
+                      </button>
+                    }
+                    @if (canConvert(quote)) {
+                      <a
+                        class="ui-button ui-button--primary"
+                        [routerLink]="['/cotizaciones', quote.id, 'convertir']"
+                      >
+                        Convertir
+                      </a>
+                    }
+                  </td>
+                </tr>
+              }
+              @if (quotes.length === 0) {
+                <tr>
+                  <td colspan="6" class="ui-table__empty">
+                    <div class="ui-empty-state">
+                      No hay cotizaciones para los filtros seleccionados.
+                    </div>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+      }
     </section>
   `,
     styles: [

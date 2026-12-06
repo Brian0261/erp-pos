@@ -58,73 +58,86 @@ let productAutocompleteUid = 0;
             (keydown)="onKeydown($event)"
           />
 
-          <button
-            *ngIf="allowClear && (queryControl.value.trim() || displaySelectedProduct)"
-            type="button"
-            class="product-autocomplete__clear"
-            (mousedown)="$event.preventDefault()"
-            (click)="clear()"
-            [disabled]="disabled"
-          >
-            Limpiar
-          </button>
+          @if (allowClear && (queryControl.value.trim() || displaySelectedProduct)) {
+            <button
+              type="button"
+              class="product-autocomplete__clear"
+              (mousedown)="$event.preventDefault()"
+              (click)="clear()"
+              [disabled]="disabled"
+            >
+              Limpiar
+            </button>
+          }
         </div>
       </label>
 
-      <div
-        class="product-autocomplete__selected"
-        *ngIf="showSelectedCard && displaySelectedProduct"
-      >
-        <div class="product-autocomplete__selected-copy">
-          <span class="product-autocomplete__selected-label">Producto seleccionado</span>
-          <strong>{{ displaySelectedProduct.name }}</strong>
-          <span>SKU: {{ displaySelectedProduct.sku }}</span>
-          <span *ngIf="displaySelectedProduct.barcode">Código: {{ displaySelectedProduct.barcode }}</span>
+      @if (showSelectedCard && displaySelectedProduct) {
+        <div
+          class="product-autocomplete__selected"
+        >
+          <div class="product-autocomplete__selected-copy">
+            <span class="product-autocomplete__selected-label">Producto seleccionado</span>
+            <strong>{{ displaySelectedProduct.name }}</strong>
+            <span>SKU: {{ displaySelectedProduct.sku }}</span>
+            @if (displaySelectedProduct.barcode) {
+              <span>Código: {{ displaySelectedProduct.barcode }}</span>
+            }
+          </div>
+
+          @if (allowClear) {
+            <button
+              type="button"
+              class="product-autocomplete__selected-clear ui-button ui-button--secondary"
+              (click)="clear()"
+              [disabled]="disabled"
+            >
+              Limpiar selección
+            </button>
+          }
         </div>
+      }
 
-        <button
-          *ngIf="allowClear"
-          type="button"
-          class="product-autocomplete__selected-clear ui-button ui-button--secondary"
-          (click)="clear()"
-          [disabled]="disabled"
+      @if (panelVisible) {
+        <div
+          class="product-autocomplete__panel"
+          [id]="listboxId"
+          role="listbox"
         >
-          Limpiar selección
-        </button>
-      </div>
+          @if (loading) {
+            <p class="product-autocomplete__state">Buscando...</p>
+          }
 
-      <div
-        class="product-autocomplete__panel"
-        *ngIf="panelVisible"
-        [id]="listboxId"
-        role="listbox"
-      >
-        <p class="product-autocomplete__state" *ngIf="loading">Buscando...</p>
+          @if (!loading && errorMessage) {
+            <p class="product-autocomplete__state product-autocomplete__state--error">
+              {{ errorMessage }}
+            </p>
+          }
 
-        <p class="product-autocomplete__state product-autocomplete__state--error" *ngIf="!loading && errorMessage">
-          {{ errorMessage }}
-        </p>
+          @if (!loading && !errorMessage && queryControl.value.trim().length >= minChars && results.length === 0) {
+            <p class="product-autocomplete__state">
+              Sin resultados.
+            </p>
+          }
 
-        <p class="product-autocomplete__state" *ngIf="!loading && !errorMessage && queryControl.value.trim().length >= minChars && results.length === 0">
-          Sin resultados.
-        </p>
-
-        <button
-          #optionEl
-          type="button"
-          class="product-autocomplete__option"
-          *ngFor="let product of results; let i = index"
-          role="option"
-          [attr.id]="optionId(i)"
-          [attr.aria-selected]="i === activeIndex"
-          [class.product-autocomplete__option--active]="i === activeIndex"
-          (mouseenter)="setActiveIndex(i)"
-          (mousedown)="selectProduct(product, $event)"
-        >
-          <strong>{{ product.name }}</strong>
-          <span>{{ productSubtitle(product) }}</span>
-        </button>
-      </div>
+          @for (product of results; track product.id; let i = $index) {
+            <button
+              #optionEl
+              type="button"
+              class="product-autocomplete__option"
+              role="option"
+              [attr.id]="optionId(i)"
+              [attr.aria-selected]="i === activeIndex"
+              [class.product-autocomplete__option--active]="i === activeIndex"
+              (mouseenter)="setActiveIndex(i)"
+              (mousedown)="selectProduct(product, $event)"
+            >
+              <strong>{{ product.name }}</strong>
+              <span>{{ productSubtitle(product) }}</span>
+            </button>
+          }
+        </div>
+      }
     </div>
   `,
     styles: [

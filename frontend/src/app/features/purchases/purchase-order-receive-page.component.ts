@@ -39,212 +39,232 @@ type ProductDisplayInfo = {
     selector: "app-purchase-order-receive-page",
     imports: [CommonModule, ReactiveFormsModule, RouterLink],
     template: `
-    <section class="ui-card receive-page" *ngIf="order">
-      <header class="ui-page-head">
-        <div>
-          <p class="ui-page-kicker">Compras InkToy</p>
-          <h1 class="ui-page-title">Recepcion de orden #{{ order.id }}</h1>
-          <p class="ui-page-description">
-            Registra el ingreso parcial o total respetando cantidades pendientes
-            por item.
-          </p>
-        </div>
+    @if (order) {
+      <section class="ui-card receive-page">
+        <header class="ui-page-head">
+          <div>
+            <p class="ui-page-kicker">Compras InkToy</p>
+            <h1 class="ui-page-title">Recepcion de orden #{{ order.id }}</h1>
+            <p class="ui-page-description">
+              Registra el ingreso parcial o total respetando cantidades pendientes
+              por item.
+            </p>
+          </div>
 
-        <div class="header-actions">
-          <span
-            class="ui-badge status-badge"
-            [ngClass]="{
-              'status-approved': order.status === 'APPROVED',
-              'status-partially': order.status === 'PARTIALLY_RECEIVED',
-              'status-received': order.status === 'RECEIVED',
-              'status-cancelled': order.status === 'CANCELLED',
-              'status-draft': order.status === 'DRAFT',
-            }"
+          <div class="header-actions">
+            <span
+              class="ui-badge status-badge"
+              [ngClass]="{
+                'status-approved': order.status === 'APPROVED',
+                'status-partially': order.status === 'PARTIALLY_RECEIVED',
+                'status-received': order.status === 'RECEIVED',
+                'status-cancelled': order.status === 'CANCELLED',
+                'status-draft': order.status === 'DRAFT',
+              }"
+            >
+              {{ statusLabel(order.status) }}
+            </span>
+            <a
+              class="ui-button ui-button--secondary"
+              [routerLink]="['/compras/ordenes', order.id]"
+            >
+              Volver al detalle
+            </a>
+          </div>
+        </header>
+
+        <section class="summary-grid">
+          <article class="summary-card">
+            <h2>Datos generales</h2>
+            <p>
+              <span class="label">Proveedor</span>
+              <strong class="text-ellipsis" [title]="supplierName(order.supplierId)">
+                {{ supplierName(order.supplierId) }}
+              </strong>
+            </p>
+            <p>
+              <span class="label">Almacen</span>
+              <strong class="text-ellipsis" [title]="warehouseTitle(order.warehouseId)">
+                {{ warehouseName(order.warehouseId) }}
+              </strong>
+            </p>
+            <p>
+              <span class="label">Fecha orden</span>
+              <strong>{{ formatLocalDate(order.orderDate) }}</strong>
+            </p>
+            @if (order.expectedDate) {
+              <p>
+                <span class="label">Fecha esperada</span>
+                <strong>{{ formatLocalDate(order.expectedDate) }}</strong>
+              </p>
+            }
+          </article>
+
+          <article class="summary-card">
+            <h2>Totales y seguimiento</h2>
+            <p>
+              <span class="label">Total</span>
+              <strong class="amount">{{ formatCurrency(order.totalAmount) }}</strong>
+            </p>
+            <p>
+              <span class="label">Items</span>
+              <strong>{{ orderItems().length }}</strong>
+            </p>
+            @if (order.notes) {
+              <p>
+                <span class="label">Notas</span>
+                <strong class="text-ellipsis" [title]="order.notes">{{ order.notes }}</strong>
+              </p>
+            }
+          </article>
+        </section>
+
+        @if (!isReceivableStatus(order.status)) {
+          <p
+            class="ui-alert ui-alert--error"
           >
-            {{ statusLabel(order.status) }}
-          </span>
-          <a
-            class="ui-button ui-button--secondary"
-            [routerLink]="['/compras/ordenes', order.id]"
+            Solo se puede recibir una orden en estado aprobada o recepcion parcial.
+          </p>
+        }
+        @if (errorMessage) {
+          <p class="ui-alert ui-alert--error">
+            {{ errorMessage }}
+          </p>
+        }
+        @if (successMessage) {
+          <p class="ui-alert ui-alert--success">
+            {{ successMessage }}
+          </p>
+        }
+
+        @if (isReceivableStatus(order.status)) {
+          <form
+            [formGroup]="form"
+            (ngSubmit)="submit()"
+            class="form-layout"
           >
-            Volver al detalle
-          </a>
-        </div>
-      </header>
+            <section class="form-section">
+              <header class="section-head">
+                <h2>Datos de recepcion</h2>
+              </header>
 
-      <section class="summary-grid">
-        <article class="summary-card">
-          <h2>Datos generales</h2>
-          <p>
-            <span class="label">Proveedor</span>
-            <strong class="text-ellipsis" [title]="supplierName(order.supplierId)">
-              {{ supplierName(order.supplierId) }}
-            </strong>
-          </p>
-          <p>
-            <span class="label">Almacen</span>
-            <strong class="text-ellipsis" [title]="warehouseTitle(order.warehouseId)">
-              {{ warehouseName(order.warehouseId) }}
-            </strong>
-          </p>
-          <p>
-            <span class="label">Fecha orden</span>
-            <strong>{{ formatLocalDate(order.orderDate) }}</strong>
-          </p>
-          <p *ngIf="order.expectedDate">
-            <span class="label">Fecha esperada</span>
-            <strong>{{ formatLocalDate(order.expectedDate) }}</strong>
-          </p>
-        </article>
+              <div class="form-grid form-grid--two">
+                <label class="field">
+                  <span>Fecha de recepcion</span>
+                  <input type="date" formControlName="receiptDate" />
+                </label>
 
-        <article class="summary-card">
-          <h2>Totales y seguimiento</h2>
-          <p>
-            <span class="label">Total</span>
-            <strong class="amount">{{ formatCurrency(order.totalAmount) }}</strong>
-          </p>
-          <p>
-            <span class="label">Items</span>
-            <strong>{{ orderItems().length }}</strong>
-          </p>
-          <p *ngIf="order.notes">
-            <span class="label">Notas</span>
-            <strong class="text-ellipsis" [title]="order.notes">{{ order.notes }}</strong>
-          </p>
-        </article>
+                <label class="field full">
+                  <span>Notas</span>
+                  <textarea
+                    rows="3"
+                    maxlength="400"
+                    formControlName="notes"
+                  ></textarea>
+                </label>
+              </div>
+            </section>
+
+            <section class="form-section">
+              <header class="section-head">
+                <h2>Items pendientes</h2>
+              </header>
+
+              <div class="ui-table-wrapper">
+                <table class="ui-table receive-table">
+                  <colgroup>
+                    <col class="col-index" />
+                    <col class="col-product" />
+                    <col class="col-qty" />
+                    <col class="col-qty" />
+                    <col class="col-qty" />
+                    <col class="col-input" />
+                  </colgroup>
+                  <thead>
+                    <tr>
+                      <th class="th-index">Item</th>
+                      <th class="th-product">Producto</th>
+                      <th class="th-number">Ordenado</th>
+                      <th class="th-number">Recibido</th>
+                      <th class="th-number">Pendiente</th>
+                      <th class="th-number">Recibir ahora</th>
+                    </tr>
+                  </thead>
+                  <tbody formArrayName="items">
+                    @for (item of receiveItems; track item; let i = $index) {
+                      <tr [formGroupName]="i">
+                        <td class="cell-index">{{ i + 1 }}</td>
+                        <td class="cell-product" [title]="productTitle(item.productId)">
+                          <div class="cell-product__inner">
+                            <strong>{{ productName(item.productId) }}</strong>
+                            @if (productSecondary(item.productId)) {
+                              <span>
+                                {{ productSecondary(item.productId) }}
+                              </span>
+                            }
+                          </div>
+                        </td>
+                        <td class="cell-number">{{ formatQuantity(item.quantityOrdered) }}</td>
+                        <td class="cell-number">{{ formatQuantity(item.quantityReceived) }}</td>
+                        <td class="cell-number">{{ formatQuantity(item.quantityPending) }}</td>
+                        <td class="cell-input">
+                          <label class="field field--inline">
+                            <input
+                              type="text"
+                              inputmode="decimal"
+                              autocomplete="off"
+                              formControlName="quantityReceived"
+                              placeholder="0"
+                              (input)="onReceiveQuantityInput(i, $event)"
+                              (keydown)="blockInvalidDecimalKeys($event)"
+                              (blur)="normalizeReceiveQuantityOnBlur(i)"
+                            />
+                            <small class="field-error" [class.field-error--hidden]="!itemErrors[i]">
+                              {{ itemErrors[i] || "&nbsp;" }}
+                            </small>
+                          </label>
+                        </td>
+                      </tr>
+                    }
+                    @if (receiveItems.length === 0) {
+                      <tr>
+                        <td colspan="6" class="ui-table__empty">
+                          <div class="ui-empty-state">No hay items pendientes para recepcion.</div>
+                        </td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            </section>
+
+            <div class="form-actions">
+              <button
+                type="submit"
+                class="ui-button ui-button--primary"
+                [disabled]="saving"
+              >
+                {{ saving ? "Registrando..." : "Confirmar recepcion" }}
+              </button>
+            </div>
+          </form>
+        }
       </section>
+    }
 
-      <p
-        class="ui-alert ui-alert--error"
-        *ngIf="!isReceivableStatus(order.status)"
-      >
-        Solo se puede recibir una orden en estado aprobada o recepcion parcial.
-      </p>
-      <p class="ui-alert ui-alert--error" *ngIf="errorMessage">
-        {{ errorMessage }}
-      </p>
-      <p class="ui-alert ui-alert--success" *ngIf="successMessage">
-        {{ successMessage }}
-      </p>
-
-      <form
-        *ngIf="isReceivableStatus(order.status)"
-        [formGroup]="form"
-        (ngSubmit)="submit()"
-        class="form-layout"
-      >
-        <section class="form-section">
-          <header class="section-head">
-            <h2>Datos de recepcion</h2>
-          </header>
-
-          <div class="form-grid form-grid--two">
-            <label class="field">
-              <span>Fecha de recepcion</span>
-              <input type="date" formControlName="receiptDate" />
-            </label>
-
-            <label class="field full">
-              <span>Notas</span>
-              <textarea
-                rows="3"
-                maxlength="400"
-                formControlName="notes"
-              ></textarea>
-            </label>
-          </div>
-        </section>
-
-        <section class="form-section">
-          <header class="section-head">
-            <h2>Items pendientes</h2>
-          </header>
-
-          <div class="ui-table-wrapper">
-            <table class="ui-table receive-table">
-              <colgroup>
-                <col class="col-index" />
-                <col class="col-product" />
-                <col class="col-qty" />
-                <col class="col-qty" />
-                <col class="col-qty" />
-                <col class="col-input" />
-              </colgroup>
-              <thead>
-                <tr>
-                  <th class="th-index">Item</th>
-                  <th class="th-product">Producto</th>
-                  <th class="th-number">Ordenado</th>
-                  <th class="th-number">Recibido</th>
-                  <th class="th-number">Pendiente</th>
-                  <th class="th-number">Recibir ahora</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr *ngFor="let item of receiveItems; let i = index" [formGroupName]="i">
-                  <td class="cell-index">{{ i + 1 }}</td>
-                  <td class="cell-product" [title]="productTitle(item.productId)">
-                    <div class="cell-product__inner">
-                      <strong>{{ productName(item.productId) }}</strong>
-                      <span *ngIf="productSecondary(item.productId)">
-                        {{ productSecondary(item.productId) }}
-                      </span>
-                    </div>
-                  </td>
-                  <td class="cell-number">{{ formatQuantity(item.quantityOrdered) }}</td>
-                  <td class="cell-number">{{ formatQuantity(item.quantityReceived) }}</td>
-                  <td class="cell-number">{{ formatQuantity(item.quantityPending) }}</td>
-                  <td class="cell-input">
-                    <label class="field field--inline">
-                      <input
-                        type="text"
-                        inputmode="decimal"
-                        autocomplete="off"
-                        formControlName="quantityReceived"
-                        placeholder="0"
-                        (input)="onReceiveQuantityInput(i, $event)"
-                        (keydown)="blockInvalidDecimalKeys($event)"
-                        (blur)="normalizeReceiveQuantityOnBlur(i)"
-                      />
-                      <small class="field-error" [class.field-error--hidden]="!itemErrors[i]">
-                        {{ itemErrors[i] || "&nbsp;" }}
-                      </small>
-                    </label>
-                  </td>
-                </tr>
-                <tr *ngIf="receiveItems.length === 0">
-                  <td colspan="6" class="ui-table__empty">
-                    <div class="ui-empty-state">No hay items pendientes para recepcion.</div>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
-        </section>
-
-        <div class="form-actions">
-          <button
-            type="submit"
-            class="ui-button ui-button--primary"
-            [disabled]="saving"
-          >
-            {{ saving ? "Registrando..." : "Confirmar recepcion" }}
-          </button>
-        </div>
-      </form>
-    </section>
-
-    <section class="ui-card receive-page" *ngIf="!order && !loading">
-      <p class="ui-alert ui-alert--error">
-        No se encontro la orden solicitada.
-      </p>
-      <a
-        class="ui-button ui-button--secondary"
-        [routerLink]="['/compras/ordenes']"
-      >
-        Volver al listado
-      </a>
-    </section>
+    @if (!order && !loading) {
+      <section class="ui-card receive-page">
+        <p class="ui-alert ui-alert--error">
+          No se encontro la orden solicitada.
+        </p>
+        <a
+          class="ui-button ui-button--secondary"
+          [routerLink]="['/compras/ordenes']"
+        >
+          Volver al listado
+        </a>
+      </section>
+    }
   `,
     styles: [
         `
