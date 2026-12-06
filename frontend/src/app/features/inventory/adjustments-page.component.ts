@@ -34,12 +34,16 @@ const QUANTITY_PATTERN = /^(?:0\.[1-9]|[1-9]\d*(?:\.[0-9])?)$/;
         </div>
       </header>
 
-      <p class="ui-alert ui-alert--error" *ngIf="errorMessage">
-        {{ errorMessage }}
-      </p>
-      <p class="ui-alert ui-alert--success" *ngIf="successMessage">
-        {{ successMessage }}
-      </p>
+      @if (errorMessage) {
+        <p class="ui-alert ui-alert--error">
+          {{ errorMessage }}
+        </p>
+      }
+      @if (successMessage) {
+        <p class="ui-alert ui-alert--success">
+          {{ successMessage }}
+        </p>
+      }
 
       <form [formGroup]="form" (ngSubmit)="submit()" class="form-grid">
         <label class="field full">
@@ -71,38 +75,43 @@ const QUANTITY_PATTERN = /^(?:0\.[1-9]|[1-9]\d*(?:\.[0-9])?)$/;
           </small>
         </label>
 
-        <div class="selected-product full" *ngIf="selectedProduct">
-          <div class="selected-product__copy">
-            <span class="selected-product__label">Producto seleccionado</span>
-            <strong>{{ selectedProduct.name }}</strong>
-            <span>SKU: {{ selectedProduct.sku }}</span>
-            <span *ngIf="selectedProduct.barcode"
-              >Codigo: {{ selectedProduct.barcode }}</span
-            >
-          </div>
+        @if (selectedProduct) {
+          <div class="selected-product full">
+            <div class="selected-product__copy">
+              <span class="selected-product__label">Producto seleccionado</span>
+              <strong>{{ selectedProduct.name }}</strong>
+              <span>SKU: {{ selectedProduct.sku }}</span>
+              @if (selectedProduct.barcode) {
+                <span
+                  >Codigo: {{ selectedProduct.barcode }}</span
+                >
+              }
+            </div>
 
-          <button
-            type="button"
-            class="ui-button ui-button--secondary selected-product__clear"
-            (click)="clearSelectedProduct()"
-            [disabled]="saving"
-          >
-            Limpiar producto
-          </button>
-        </div>
+            <button
+              type="button"
+              class="ui-button ui-button--secondary selected-product__clear"
+              (click)="clearSelectedProduct()"
+              [disabled]="saving"
+            >
+              Limpiar producto
+            </button>
+          </div>
+        }
 
         <div class="grid-two full">
           <label class="field">
             <span>Almacen *</span>
             <select formControlName="warehouseId" [title]="selectedWarehouseLabel">
               <option [ngValue]="null">Selecciona un almacen</option>
-              <option
-                *ngFor="let warehouse of warehouses"
-                [ngValue]="warehouse.id"
-                [title]="getWarehouseTitle(warehouse)"
-              >
-                {{ getWarehouseDisplayLabel(warehouse) }}
-              </option>
+              @for (warehouse of warehouses; track warehouse.id) {
+                <option
+                  [ngValue]="warehouse.id"
+                  [title]="getWarehouseTitle(warehouse)"
+                >
+                  {{ getWarehouseDisplayLabel(warehouse) }}
+                </option>
+              }
             </select>
             <small class="field-error" [class.field-error--visible]="isInvalid('warehouseId')">
               Almacen es obligatorio.

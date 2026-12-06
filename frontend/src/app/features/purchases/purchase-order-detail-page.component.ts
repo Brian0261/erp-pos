@@ -25,182 +25,204 @@ type ProductDisplayInfo = {
     selector: "app-purchase-order-detail-page",
     imports: [CommonModule, RouterLink],
     template: `
-    <section class="ui-card order-detail-page" *ngIf="order">
-      <header class="ui-page-head">
-        <div>
-          <p class="ui-page-kicker">Compras InkToy</p>
-          <h1 class="ui-page-title">Orden de compra #{{ order.id }}</h1>
-          <p class="ui-page-description">
-            Consulta proveedor, almacen, estado de recepcion y totales por item.
+    @if (order) {
+      <section class="ui-card order-detail-page">
+        <header class="ui-page-head">
+          <div>
+            <p class="ui-page-kicker">Compras InkToy</p>
+            <h1 class="ui-page-title">Orden de compra #{{ order.id }}</h1>
+            <p class="ui-page-description">
+              Consulta proveedor, almacen, estado de recepcion y totales por item.
+            </p>
+          </div>
+
+          <div class="header-actions">
+            <span
+              class="ui-badge status-badge"
+              [ngClass]="{
+                'status-draft': order.status === 'DRAFT',
+                'status-approved': order.status === 'APPROVED',
+                'status-partially': order.status === 'PARTIALLY_RECEIVED',
+                'status-received': order.status === 'RECEIVED',
+                'status-cancelled': order.status === 'CANCELLED',
+              }"
+            >
+              {{ statusLabel(order.status) }}
+            </span>
+            <a
+              class="ui-button ui-button--secondary"
+              [routerLink]="['/compras/ordenes']"
+            >
+              Volver al listado
+            </a>
+          </div>
+        </header>
+
+        @if (errorMessage) {
+          <p class="ui-alert ui-alert--error">
+            {{ errorMessage }}
           </p>
+        }
+        @if (successMessage) {
+          <p class="ui-alert ui-alert--success">
+            {{ successMessage }}
+          </p>
+        }
+
+        <section class="summary-grid">
+          <article class="summary-card">
+            <h2>Datos generales</h2>
+            <p>
+              <span class="label">Proveedor</span>
+              <strong class="text-ellipsis" [title]="supplierName(order.supplierId)">
+                {{ supplierName(order.supplierId) }}
+              </strong>
+            </p>
+            <p>
+              <span class="label">Almacen</span>
+              <strong class="text-ellipsis" [title]="warehouseTitle(order.warehouseId)">
+                {{ warehouseName(order.warehouseId) }}
+              </strong>
+            </p>
+            <p>
+              <span class="label">Fecha orden</span>
+              <strong>{{ formatLocalDate(orderDateValue()) }}</strong>
+            </p>
+            @if (order.expectedDate) {
+              <p>
+                <span class="label">Fecha esperada</span>
+                <strong>{{ formatLocalDate(order.expectedDate) }}</strong>
+              </p>
+            }
+          </article>
+
+          <article class="summary-card">
+            <h2>Totales y seguimiento</h2>
+            <p>
+              <span class="label">Total</span>
+              <strong class="amount">{{ formatCurrency(totalAmountValue()) }}</strong>
+            </p>
+            <p>
+              <span class="label">Actualizado</span>
+              <strong>{{ formatLocalDateTime(order.updatedAt) || "-" }}</strong>
+            </p>
+            @if (order.notes) {
+              <p>
+                <span class="label">Notas</span>
+                <strong class="text-ellipsis" [title]="order.notes">{{ order.notes }}</strong>
+              </p>
+            }
+          </article>
+        </section>
+
+        @if (canManage) {
+          <section class="workflow-actions">
+            @if (order.status === 'DRAFT') {
+              <a
+                class="ui-button ui-button--secondary"
+                [routerLink]="['/compras/ordenes', order.id, 'editar']"
+              >
+                Editar orden
+              </a>
+            }
+            @if (order.status === 'DRAFT') {
+              <button
+                type="button"
+                class="ui-button ui-button--primary"
+                (click)="approve()"
+                [disabled]="savingAction"
+              >
+                Aprobar orden
+              </button>
+            }
+            @if (order.status === 'APPROVED' || order.status === 'PARTIALLY_RECEIVED') {
+              <a
+                class="ui-button ui-button--primary"
+                [routerLink]="['/compras/ordenes', order.id, 'recibir']"
+              >
+                Registrar recepcion
+              </a>
+            }
+            @if (order.status === 'DRAFT' || order.status === 'APPROVED') {
+              <button
+                type="button"
+                class="ui-button ui-button--danger"
+                (click)="cancel()"
+                [disabled]="savingAction"
+              >
+                Cancelar orden
+              </button>
+            }
+          </section>
+        }
+
+        <div class="ui-table-wrapper">
+          <table class="ui-table detail-table">
+            <colgroup>
+              <col class="col-index" />
+              <col class="col-product" />
+              <col class="col-qty" />
+              <col class="col-qty" />
+              <col class="col-qty" />
+              <col class="col-money" />
+              <col class="col-money" />
+            </colgroup>
+            <thead>
+              <tr>
+                <th class="th-index">Item</th>
+                <th class="th-product">Producto</th>
+                <th class="th-number">Ordenado</th>
+                <th class="th-number">Recibido</th>
+                <th class="th-number">Pendiente</th>
+                <th class="th-number">Costo unit.</th>
+                <th class="th-number">Subtotal</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (item of orderItems(); track item.id; let index = $index) {
+                <tr>
+                  <td class="cell-index">{{ index + 1 }}</td>
+                  <td class="cell-product" [title]="productTitle(item.productId)">
+                    <strong>{{ productName(item.productId) }}</strong>
+                    @if (productSecondary(item.productId)) {
+                      <span>
+                        {{ productSecondary(item.productId) }}
+                      </span>
+                    }
+                  </td>
+                  <td class="cell-number">{{ formatQuantity(item.quantityOrdered) }}</td>
+                  <td class="cell-number">{{ formatQuantity(item.quantityReceived) }}</td>
+                  <td class="cell-number">{{ formatQuantity(pending(item.quantityOrdered, item.quantityReceived)) }}</td>
+                  <td class="cell-number">{{ formatCurrency(item.unitCost) }}</td>
+                  <td class="cell-number">{{ formatCurrency(itemLineTotal(item)) }}</td>
+                </tr>
+              }
+              @if (orderItems().length === 0) {
+                <tr>
+                  <td colspan="7" class="ui-table__empty">
+                    <div class="ui-empty-state">No hay ítems registrados para esta orden.</div>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
         </div>
-
-        <div class="header-actions">
-          <span
-            class="ui-badge status-badge"
-            [ngClass]="{
-              'status-draft': order.status === 'DRAFT',
-              'status-approved': order.status === 'APPROVED',
-              'status-partially': order.status === 'PARTIALLY_RECEIVED',
-              'status-received': order.status === 'RECEIVED',
-              'status-cancelled': order.status === 'CANCELLED',
-            }"
-          >
-            {{ statusLabel(order.status) }}
-          </span>
-          <a
-            class="ui-button ui-button--secondary"
-            [routerLink]="['/compras/ordenes']"
-          >
-            Volver al listado
-          </a>
-        </div>
-      </header>
-
-      <p class="ui-alert ui-alert--error" *ngIf="errorMessage">
-        {{ errorMessage }}
-      </p>
-      <p class="ui-alert ui-alert--success" *ngIf="successMessage">
-        {{ successMessage }}
-      </p>
-
-      <section class="summary-grid">
-        <article class="summary-card">
-          <h2>Datos generales</h2>
-          <p>
-            <span class="label">Proveedor</span>
-            <strong class="text-ellipsis" [title]="supplierName(order.supplierId)">
-              {{ supplierName(order.supplierId) }}
-            </strong>
-          </p>
-          <p>
-            <span class="label">Almacen</span>
-            <strong class="text-ellipsis" [title]="warehouseTitle(order.warehouseId)">
-              {{ warehouseName(order.warehouseId) }}
-            </strong>
-          </p>
-          <p>
-            <span class="label">Fecha orden</span>
-            <strong>{{ formatLocalDate(orderDateValue()) }}</strong>
-          </p>
-          <p *ngIf="order.expectedDate">
-            <span class="label">Fecha esperada</span>
-            <strong>{{ formatLocalDate(order.expectedDate) }}</strong>
-          </p>
-        </article>
-
-        <article class="summary-card">
-          <h2>Totales y seguimiento</h2>
-          <p>
-            <span class="label">Total</span>
-            <strong class="amount">{{ formatCurrency(totalAmountValue()) }}</strong>
-          </p>
-          <p>
-            <span class="label">Actualizado</span>
-            <strong>{{ formatLocalDateTime(order.updatedAt) || "-" }}</strong>
-          </p>
-          <p *ngIf="order.notes">
-            <span class="label">Notas</span>
-            <strong class="text-ellipsis" [title]="order.notes">{{ order.notes }}</strong>
-          </p>
-        </article>
       </section>
+    }
 
-      <section class="workflow-actions" *ngIf="canManage">
+    @if (!order && !loading) {
+      <section class="ui-card order-detail-page">
+        <p class="ui-alert ui-alert--error">
+          No se encontro la orden solicitada.
+        </p>
         <a
-          *ngIf="order.status === 'DRAFT'"
           class="ui-button ui-button--secondary"
-          [routerLink]="['/compras/ordenes', order.id, 'editar']"
+          [routerLink]="['/compras/ordenes']"
         >
-          Editar orden
+          Volver al listado
         </a>
-        <button
-          type="button"
-          class="ui-button ui-button--primary"
-          *ngIf="order.status === 'DRAFT'"
-          (click)="approve()"
-          [disabled]="savingAction"
-        >
-          Aprobar orden
-        </button>
-        <a
-          *ngIf="
-            order.status === 'APPROVED' || order.status === 'PARTIALLY_RECEIVED'
-          "
-          class="ui-button ui-button--primary"
-          [routerLink]="['/compras/ordenes', order.id, 'recibir']"
-        >
-          Registrar recepcion
-        </a>
-        <button
-          type="button"
-          class="ui-button ui-button--danger"
-          *ngIf="order.status === 'DRAFT' || order.status === 'APPROVED'"
-          (click)="cancel()"
-          [disabled]="savingAction"
-        >
-          Cancelar orden
-        </button>
       </section>
-
-      <div class="ui-table-wrapper">
-        <table class="ui-table detail-table">
-          <colgroup>
-            <col class="col-index" />
-            <col class="col-product" />
-            <col class="col-qty" />
-            <col class="col-qty" />
-            <col class="col-qty" />
-            <col class="col-money" />
-            <col class="col-money" />
-          </colgroup>
-          <thead>
-            <tr>
-              <th class="th-index">Item</th>
-              <th class="th-product">Producto</th>
-              <th class="th-number">Ordenado</th>
-              <th class="th-number">Recibido</th>
-              <th class="th-number">Pendiente</th>
-              <th class="th-number">Costo unit.</th>
-              <th class="th-number">Subtotal</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr *ngFor="let item of orderItems(); let index = index">
-              <td class="cell-index">{{ index + 1 }}</td>
-              <td class="cell-product" [title]="productTitle(item.productId)">
-                <strong>{{ productName(item.productId) }}</strong>
-                <span *ngIf="productSecondary(item.productId)">
-                  {{ productSecondary(item.productId) }}
-                </span>
-              </td>
-              <td class="cell-number">{{ formatQuantity(item.quantityOrdered) }}</td>
-              <td class="cell-number">{{ formatQuantity(item.quantityReceived) }}</td>
-              <td class="cell-number">{{ formatQuantity(pending(item.quantityOrdered, item.quantityReceived)) }}</td>
-              <td class="cell-number">{{ formatCurrency(item.unitCost) }}</td>
-              <td class="cell-number">{{ formatCurrency(itemLineTotal(item)) }}</td>
-            </tr>
-            <tr *ngIf="orderItems().length === 0">
-              <td colspan="7" class="ui-table__empty">
-                <div class="ui-empty-state">No hay ítems registrados para esta orden.</div>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
-
-    <section class="ui-card order-detail-page" *ngIf="!order && !loading">
-      <p class="ui-alert ui-alert--error">
-        No se encontro la orden solicitada.
-      </p>
-      <a
-        class="ui-button ui-button--secondary"
-        [routerLink]="['/compras/ordenes']"
-      >
-        Volver al listado
-      </a>
-    </section>
+    }
   `,
     styles: [
         `

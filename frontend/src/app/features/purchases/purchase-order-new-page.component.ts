@@ -55,12 +55,16 @@ const UNIT_COST_PATTERN = /^(?:0\.(?:0[1-9]|[1-9]\d?)|[1-9]\d*(?:\.\d{1,2})?)$/;
         </a>
       </header>
 
-      <p class="ui-alert ui-alert--error" *ngIf="errorMessage">
-        {{ errorMessage }}
-      </p>
-      <p class="ui-alert ui-alert--success" *ngIf="successMessage">
-        {{ successMessage }}
-      </p>
+      @if (errorMessage) {
+        <p class="ui-alert ui-alert--error">
+          {{ errorMessage }}
+        </p>
+      }
+      @if (successMessage) {
+        <p class="ui-alert ui-alert--success">
+          {{ successMessage }}
+        </p>
+      }
 
       <form [formGroup]="form" (ngSubmit)="submit()" class="form-layout">
         <section class="form-section">
@@ -73,12 +77,13 @@ const UNIT_COST_PATTERN = /^(?:0\.(?:0[1-9]|[1-9]\d?)|[1-9]\d*(?:\.\d{1,2})?)$/;
               <span>Proveedor *</span>
               <select formControlName="supplierId">
                 <option [ngValue]="null">Selecciona proveedor</option>
-                <option
-                  *ngFor="let supplier of suppliers"
-                  [ngValue]="supplier.id"
-                >
-                  {{ supplier.name }}
-                </option>
+                @for (supplier of suppliers; track supplier.id) {
+                  <option
+                    [ngValue]="supplier.id"
+                  >
+                    {{ supplier.name }}
+                  </option>
+                }
               </select>
               <small class="field-error" [class.field-error--hidden]="!isInvalid('supplierId')">
                 Proveedor es obligatorio.
@@ -89,13 +94,14 @@ const UNIT_COST_PATTERN = /^(?:0\.(?:0[1-9]|[1-9]\d?)|[1-9]\d*(?:\.\d{1,2})?)$/;
               <span>Almacen *</span>
               <select formControlName="warehouseId" [title]="selectedWarehouseTitle">
                 <option [ngValue]="null">Selecciona almacen</option>
-                <option
-                  *ngFor="let warehouse of warehouses"
-                  [ngValue]="warehouse.id"
-                  [title]="warehouseTitle(warehouse)"
-                >
-                  {{ warehouseDisplayLabel(warehouse) }}
-                </option>
+                @for (warehouse of warehouses; track warehouse.id) {
+                  <option
+                    [ngValue]="warehouse.id"
+                    [title]="warehouseTitle(warehouse)"
+                  >
+                    {{ warehouseDisplayLabel(warehouse) }}
+                  </option>
+                }
               </select>
               <small class="field-error" [class.field-error--hidden]="!isInvalid('warehouseId')">
                 Almacen es obligatorio.
@@ -161,89 +167,90 @@ const UNIT_COST_PATTERN = /^(?:0\.(?:0[1-9]|[1-9]\d?)|[1-9]\d*(?:\.\d{1,2})?)$/;
               <div>Accion</div>
             </div>
 
-            <div
-              class="items-table__row"
-              *ngFor="let item of items.controls; let i = index"
-              [formGroupName]="i"
-            >
-              <div class="items-table__cell items-table__cell--product">
-                <label class="field field--product">
-                  <span>Producto *</span>
-                  <app-product-autocomplete
-                    [placeholder]="'Buscar producto por nombre, SKU o código de barras'"
-                    [minChars]="2"
-                    [limit]="10"
-                    [activeOnly]="true"
-                    [compact]="true"
-                    [allowClear]="false"
-                    [showSelectedCard]="false"
-                    [selectedProduct]="selectedProducts[i]"
-                    [disabled]="saving"
-                    (productSelected)="onProductSelected(i, $event)"
-                    (cleared)="clearSelectedProduct(i)"
-                  ></app-product-autocomplete>
-                  <small class="field-error" [class.field-error--hidden]="!isItemInvalid(i, 'productId')">
-                    Producto es obligatorio.
-                  </small>
-                </label>
-              </div>
+            @for (item of items.controls; track item; let i = $index) {
+              <div
+                class="items-table__row"
+                [formGroupName]="i"
+              >
+                <div class="items-table__cell items-table__cell--product">
+                  <label class="field field--product">
+                    <span>Producto *</span>
+                    <app-product-autocomplete
+                      [placeholder]="'Buscar producto por nombre, SKU o código de barras'"
+                      [minChars]="2"
+                      [limit]="10"
+                      [activeOnly]="true"
+                      [compact]="true"
+                      [allowClear]="false"
+                      [showSelectedCard]="false"
+                      [selectedProduct]="selectedProducts[i]"
+                      [disabled]="saving"
+                      (productSelected)="onProductSelected(i, $event)"
+                      (cleared)="clearSelectedProduct(i)"
+                    ></app-product-autocomplete>
+                    <small class="field-error" [class.field-error--hidden]="!isItemInvalid(i, 'productId')">
+                      Producto es obligatorio.
+                    </small>
+                  </label>
+                </div>
 
-              <div class="items-table__cell items-table__cell--quantity">
-                <label class="field field--inline">
-                  <span>Cantidad *</span>
-                  <input
-                    [id]="quantityInputId(i)"
-                    type="text"
-                    inputmode="decimal"
-                    autocomplete="off"
-                    formControlName="quantityOrdered"
-                    placeholder="1"
-                    (input)="onQuantityInput(i, $event)"
-                    (keydown)="blockInvalidDecimalKeys($event)"
-                    (blur)="normalizeQuantityOnBlur(i)"
-                  />
-                  <small class="field-error" [class.field-error--hidden]="!isItemInvalid(i, 'quantityOrdered')">
-                    Mayor que 0. Max. 1 decimal.
-                  </small>
-                </label>
-              </div>
+                <div class="items-table__cell items-table__cell--quantity">
+                  <label class="field field--inline">
+                    <span>Cantidad *</span>
+                    <input
+                      [id]="quantityInputId(i)"
+                      type="text"
+                      inputmode="decimal"
+                      autocomplete="off"
+                      formControlName="quantityOrdered"
+                      placeholder="1"
+                      (input)="onQuantityInput(i, $event)"
+                      (keydown)="blockInvalidDecimalKeys($event)"
+                      (blur)="normalizeQuantityOnBlur(i)"
+                    />
+                    <small class="field-error" [class.field-error--hidden]="!isItemInvalid(i, 'quantityOrdered')">
+                      Mayor que 0. Max. 1 decimal.
+                    </small>
+                  </label>
+                </div>
 
-              <div class="items-table__cell items-table__cell--cost">
-                <label class="field field--inline">
-                  <span>Costo unitario *</span>
-                  <input
-                    [id]="unitCostInputId(i)"
-                    type="text"
-                    inputmode="decimal"
-                    autocomplete="off"
-                    formControlName="unitCost"
-                    placeholder="0.00"
-                    (input)="onUnitCostInput(i, $event)"
-                    (keydown)="blockInvalidDecimalKeys($event)"
-                    (blur)="normalizeUnitCostOnBlur(i)"
-                  />
-                  <small class="field-error" [class.field-error--hidden]="!isItemInvalid(i, 'unitCost')">
-                    Mayor que 0. Max. 2 decimales.
-                  </small>
-                </label>
-              </div>
+                <div class="items-table__cell items-table__cell--cost">
+                  <label class="field field--inline">
+                    <span>Costo unitario *</span>
+                    <input
+                      [id]="unitCostInputId(i)"
+                      type="text"
+                      inputmode="decimal"
+                      autocomplete="off"
+                      formControlName="unitCost"
+                      placeholder="0.00"
+                      (input)="onUnitCostInput(i, $event)"
+                      (keydown)="blockInvalidDecimalKeys($event)"
+                      (blur)="normalizeUnitCostOnBlur(i)"
+                    />
+                    <small class="field-error" [class.field-error--hidden]="!isItemInvalid(i, 'unitCost')">
+                      Mayor que 0. Max. 2 decimales.
+                    </small>
+                  </label>
+                </div>
 
-              <div class="items-table__cell items-table__cell--subtotal">
-                <span class="items-table__label">Subtotal</span>
-                <strong>S/ {{ lineTotal(i) | number: "1.2-2" }}</strong>
-              </div>
+                <div class="items-table__cell items-table__cell--subtotal">
+                  <span class="items-table__label">Subtotal</span>
+                  <strong>S/ {{ lineTotal(i) | number: "1.2-2" }}</strong>
+                </div>
 
-              <div class="items-table__cell items-table__cell--action">
-                <button
-                  type="button"
-                  class="ui-button ui-button--danger"
-                  (click)="removeItem(i)"
-                  [disabled]="items.length === 1"
-                >
-                  Quitar
-                </button>
+                <div class="items-table__cell items-table__cell--action">
+                  <button
+                    type="button"
+                    class="ui-button ui-button--danger"
+                    (click)="removeItem(i)"
+                    [disabled]="items.length === 1"
+                  >
+                    Quitar
+                  </button>
+                </div>
               </div>
-            </div>
+            }
           </div>
 
           <aside class="totals-panel">

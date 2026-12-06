@@ -18,229 +18,254 @@ import {
     selector: "app-quote-detail-page",
     imports: [CommonModule, RouterLink],
     template: `
-    <section class="ui-card quote-detail-page" *ngIf="quote">
-      <header class="ui-page-head">
-        <div>
-          <p class="ui-page-kicker">Comercial InkToy</p>
-          <h1 class="ui-page-title">
-            Detalle de cotizacion {{ quote.quoteNumber }}
-          </h1>
-          <p class="ui-page-description">
-            Consulta cliente, items, historial de estados y conversion a venta.
-          </p>
-        </div>
+    @if (quote) {
+      <section class="ui-card quote-detail-page">
+        <header class="ui-page-head">
+          <div>
+            <p class="ui-page-kicker">Comercial InkToy</p>
+            <h1 class="ui-page-title">
+              Detalle de cotizacion {{ quote.quoteNumber }}
+            </h1>
+            <p class="ui-page-description">
+              Consulta cliente, items, historial de estados y conversion a venta.
+            </p>
+          </div>
 
-        <div class="header-actions">
-          <span
-            class="ui-badge status-badge"
-            [ngClass]="statusClass(quote.status)"
-          >
-            {{ formatStatus(quote.status) }}
-          </span>
-          <a
-            class="ui-button ui-button--secondary"
-            [routerLink]="['/cotizaciones']"
-          >
-            Volver al listado
-          </a>
-        </div>
-      </header>
-
-      <p class="ui-alert ui-alert--error" *ngIf="errorMessage">
-        {{ errorMessage }}
-      </p>
-      <p class="ui-alert ui-alert--success" *ngIf="successMessage">
-        {{ successMessage }}
-      </p>
-
-      <section class="summary-grid">
-        <article class="summary-card">
-          <h2>Cliente</h2>
-          <p>
-            <span class="label">Nombre</span>
-            <strong>{{ quote.customerName }}</strong>
-          </p>
-          <p>
-            <span class="label">Documento</span>
-            <strong>{{ quote.customerDocument || "-" }}</strong>
-          </p>
-          <p>
-            <span class="label">Telefono</span>
-            <strong>{{ quote.customerPhone || "-" }}</strong>
-          </p>
-          <p>
-            <span class="label">Correo</span>
-            <strong>{{ quote.customerEmail || "-" }}</strong>
-          </p>
-        </article>
-
-        <article class="summary-card">
-          <h2>Datos de operacion</h2>
-          <p>
-            <span class="label">Emision</span>
-            <strong>{{ formatDate(quote.issueDate) }}</strong>
-          </p>
-          <p>
-            <span class="label">Vencimiento</span>
-            <strong>{{ formatDate(quote.expiresAt) }}</strong>
-          </p>
-          <p>
-            <span class="label">Creado por</span>
-            <strong>{{ quote.createdBy }}</strong>
-          </p>
-          <p>
-            <span class="label">Notas</span>
-            <strong>{{ quote.notes || "-" }}</strong>
-          </p>
-        </article>
-      </section>
-
-      <p
-        class="ui-alert ui-alert--info converted-note"
-        *ngIf="quote.convertedSaleId"
-      >
-        Venta generada: #{{ quote.convertedSaleId }}
-        <a
-          class="inline-link"
-          [routerLink]="['/ventas', quote.convertedSaleId]"
-        >
-          Ver venta
-        </a>
-      </p>
-
-      <section class="workflow-actions">
-        <a
-          *ngIf="canEdit(quote)"
-          class="ui-button ui-button--secondary"
-          [routerLink]="['/cotizaciones', quote.id, 'editar']"
-        >
-          Editar
-        </a>
-        <button
-          *ngIf="canSend(quote)"
-          type="button"
-          class="ui-button ui-button--primary"
-          [disabled]="processing"
-          (click)="sendQuote()"
-        >
-          Enviar
-        </button>
-        <button
-          *ngIf="canCancel(quote)"
-          type="button"
-          class="ui-button ui-button--danger"
-          [disabled]="processing"
-          (click)="cancelQuote()"
-        >
-          Cancelar
-        </button>
-        <a
-          *ngIf="canConvert(quote)"
-          class="ui-button ui-button--primary"
-          [routerLink]="['/cotizaciones', quote.id, 'convertir']"
-        >
-          Convertir a venta
-        </a>
-      </section>
-
-      <section class="data-section">
-        <header class="section-head">
-          <h2>Items</h2>
+          <div class="header-actions">
+            <span
+              class="ui-badge status-badge"
+              [ngClass]="statusClass(quote.status)"
+            >
+              {{ formatStatus(quote.status) }}
+            </span>
+            <a
+              class="ui-button ui-button--secondary"
+              [routerLink]="['/cotizaciones']"
+            >
+              Volver al listado
+            </a>
+          </div>
         </header>
 
-        <div class="table-wrapper">
-          <table class="detail-table" *ngIf="quote.items.length > 0">
-            <colgroup>
-              <col style="width: 40%;" />
-              <col style="width: 12%;" />
-              <col style="width: 16%;" />
-              <col style="width: 16%;" />
-              <col style="width: 16%;" />
-            </colgroup>
-            <thead>
-              <tr>
-                <th>Producto</th>
-                <th class="cell--numeric">Cantidad</th>
-                <th class="cell--numeric">P. Unitario</th>
-                <th class="cell--numeric">Descuento</th>
-                <th class="cell--numeric">Total linea</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr *ngFor="let item of quote.items">
-                <td>
-                  <div class="cell-product">
-                    <strong>{{ productName(item.productId) }}</strong>
-                    <span *ngIf="productSku(item.productId) as sku">SKU: {{ sku }}</span>
-                  </div>
-                </td>
-                <td class="cell--numeric">{{ item.quantity }}</td>
-                <td class="cell--numeric">{{ formatCurrency(item.unitPrice) }}</td>
-                <td class="cell--numeric">{{ formatCurrency(item.discountAmount) }}</td>
-                <td class="cell--numeric">{{ formatCurrency(item.lineTotal) }}</td>
-              </tr>
-            </tbody>
-          </table>
-          <div class="ui-empty-state" *ngIf="quote.items.length === 0">
-            No hay items registrados.
+        @if (errorMessage) {
+          <p class="ui-alert ui-alert--error">
+            {{ errorMessage }}
+          </p>
+        }
+        @if (successMessage) {
+          <p class="ui-alert ui-alert--success">
+            {{ successMessage }}
+          </p>
+        }
+
+        <section class="summary-grid">
+          <article class="summary-card">
+            <h2>Cliente</h2>
+            <p>
+              <span class="label">Nombre</span>
+              <strong>{{ quote.customerName }}</strong>
+            </p>
+            <p>
+              <span class="label">Documento</span>
+              <strong>{{ quote.customerDocument || "-" }}</strong>
+            </p>
+            <p>
+              <span class="label">Telefono</span>
+              <strong>{{ quote.customerPhone || "-" }}</strong>
+            </p>
+            <p>
+              <span class="label">Correo</span>
+              <strong>{{ quote.customerEmail || "-" }}</strong>
+            </p>
+          </article>
+
+          <article class="summary-card">
+            <h2>Datos de operacion</h2>
+            <p>
+              <span class="label">Emision</span>
+              <strong>{{ formatDate(quote.issueDate) }}</strong>
+            </p>
+            <p>
+              <span class="label">Vencimiento</span>
+              <strong>{{ formatDate(quote.expiresAt) }}</strong>
+            </p>
+            <p>
+              <span class="label">Creado por</span>
+              <strong>{{ quote.createdBy }}</strong>
+            </p>
+            <p>
+              <span class="label">Notas</span>
+              <strong>{{ quote.notes || "-" }}</strong>
+            </p>
+          </article>
+        </section>
+
+        @if (quote.convertedSaleId) {
+          <p
+            class="ui-alert ui-alert--info converted-note"
+          >
+            Venta generada: #{{ quote.convertedSaleId }}
+            <a
+              class="inline-link"
+              [routerLink]="['/ventas', quote.convertedSaleId]"
+            >
+              Ver venta
+            </a>
+          </p>
+        }
+
+        <section class="workflow-actions">
+          @if (canEdit(quote)) {
+            <a
+              class="ui-button ui-button--secondary"
+              [routerLink]="['/cotizaciones', quote.id, 'editar']"
+            >
+              Editar
+            </a>
+          }
+          @if (canSend(quote)) {
+            <button
+              type="button"
+              class="ui-button ui-button--primary"
+              [disabled]="processing"
+              (click)="sendQuote()"
+            >
+              Enviar
+            </button>
+          }
+          @if (canCancel(quote)) {
+            <button
+              type="button"
+              class="ui-button ui-button--danger"
+              [disabled]="processing"
+              (click)="cancelQuote()"
+            >
+              Cancelar
+            </button>
+          }
+          @if (canConvert(quote)) {
+            <a
+              class="ui-button ui-button--primary"
+              [routerLink]="['/cotizaciones', quote.id, 'convertir']"
+            >
+              Convertir a venta
+            </a>
+          }
+        </section>
+
+        <section class="data-section">
+          <header class="section-head">
+            <h2>Items</h2>
+          </header>
+
+          <div class="table-wrapper">
+            @if (quote.items.length > 0) {
+              <table class="detail-table">
+                <colgroup>
+                  <col style="width: 40%;" />
+                  <col style="width: 12%;" />
+                  <col style="width: 16%;" />
+                  <col style="width: 16%;" />
+                  <col style="width: 16%;" />
+                </colgroup>
+                <thead>
+                  <tr>
+                    <th>Producto</th>
+                    <th class="cell--numeric">Cantidad</th>
+                    <th class="cell--numeric">P. Unitario</th>
+                    <th class="cell--numeric">Descuento</th>
+                    <th class="cell--numeric">Total linea</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (item of quote.items; track item.id ?? item) {
+                    <tr>
+                      <td>
+                        <div class="cell-product">
+                          <strong>{{ productName(item.productId) }}</strong>
+                          @if (productSku(item.productId); as sku) {
+                            <span>SKU: {{ sku }}</span>
+                          }
+                        </div>
+                      </td>
+                      <td class="cell--numeric">{{ item.quantity }}</td>
+                      <td class="cell--numeric">{{ formatCurrency(item.unitPrice) }}</td>
+                      <td class="cell--numeric">{{ formatCurrency(item.discountAmount) }}</td>
+                      <td class="cell--numeric">{{ formatCurrency(item.lineTotal) }}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            }
+            @if (quote.items.length === 0) {
+              <div class="ui-empty-state">
+                No hay items registrados.
+              </div>
+            }
           </div>
-        </div>
-      </section>
+        </section>
 
-      <section class="totals-strip">
-        <article class="total-box">
-          <p class="label">Subtotal</p>
-          <p class="value">{{ formatCurrency(quote.subtotalAmount) }}</p>
-        </article>
-        <article class="total-box">
-          <p class="label">Descuento</p>
-          <p class="value">{{ formatCurrency(quote.discountAmount) }}</p>
-        </article>
-        <article class="total-box total-box--strong">
-          <p class="label">Total</p>
-          <p class="value">{{ formatCurrency(quote.totalAmount) }}</p>
-        </article>
-      </section>
+        <section class="totals-strip">
+          <article class="total-box">
+            <p class="label">Subtotal</p>
+            <p class="value">{{ formatCurrency(quote.subtotalAmount) }}</p>
+          </article>
+          <article class="total-box">
+            <p class="label">Descuento</p>
+            <p class="value">{{ formatCurrency(quote.discountAmount) }}</p>
+          </article>
+          <article class="total-box total-box--strong">
+            <p class="label">Total</p>
+            <p class="value">{{ formatCurrency(quote.totalAmount) }}</p>
+          </article>
+        </section>
 
-      <section class="data-section">
-        <header class="section-head">
-          <h2>Historial de estados</h2>
-        </header>
+        <section class="data-section">
+          <header class="section-head">
+            <h2>Historial de estados</h2>
+          </header>
 
-        <div class="table-wrapper">
-          <table class="detail-table" *ngIf="history.length > 0">
-            <colgroup>
-              <col style="width: 18%;" />
-              <col style="width: 16%;" />
-              <col style="width: 16%;" />
-              <col style="width: 28%;" />
-              <col style="width: 22%;" />
-            </colgroup>
-            <thead>
-              <tr>
-                <th>Fecha</th>
-                <th>Estado previo</th>
-                <th>Nuevo estado</th>
-                <th>Comentario</th>
-                <th>Usuario</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr *ngFor="let event of history">
-                <td>{{ formatDateTime(event.changedAt) }}</td>
-                <td>{{ event.previousStatus ? formatStatus(event.previousStatus) : "-" }}</td>
-                <td>{{ formatStatus(event.newStatus) }}</td>
-                <td>{{ event.comment || "-" }}</td>
-                <td>{{ event.changedBy }}</td>
-              </tr>
-            </tbody>
-          </table>
-          <div class="ui-empty-state" *ngIf="history.length === 0">
-            No hay historial disponible.
+          <div class="table-wrapper">
+            @if (history.length > 0) {
+              <table class="detail-table">
+                <colgroup>
+                  <col style="width: 18%;" />
+                  <col style="width: 16%;" />
+                  <col style="width: 16%;" />
+                  <col style="width: 28%;" />
+                  <col style="width: 22%;" />
+                </colgroup>
+                <thead>
+                  <tr>
+                    <th>Fecha</th>
+                    <th>Estado previo</th>
+                    <th>Nuevo estado</th>
+                    <th>Comentario</th>
+                    <th>Usuario</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (event of history; track event.id) {
+                    <tr>
+                      <td>{{ formatDateTime(event.changedAt) }}</td>
+                      <td>{{ event.previousStatus ? formatStatus(event.previousStatus) : "-" }}</td>
+                      <td>{{ formatStatus(event.newStatus) }}</td>
+                      <td>{{ event.comment || "-" }}</td>
+                      <td>{{ event.changedBy }}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            }
+            @if (history.length === 0) {
+              <div class="ui-empty-state">
+                No hay historial disponible.
+              </div>
+            }
           </div>
-        </div>
+        </section>
       </section>
-    </section>
+    }
   `,
     styles: [
         `

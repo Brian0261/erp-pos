@@ -31,6 +31,7 @@ import {
 } from "./data/quotes.models";
 
 interface PaymentLine {
+  readonly viewKey: number;
   paymentMethod: QuotePaymentMethod;
   amount: string;
   reference: string;
@@ -40,328 +41,363 @@ interface PaymentLine {
     selector: "app-quote-convert-page",
     imports: [CommonModule, ReactiveFormsModule, RouterLink, SaleOperationRecoveryComponent],
     template: `
-    <section class="ui-card quote-convert-page" *ngIf="quote">
-      <app-sale-operation-recovery origin="QUOTE" [quoteId]="quoteId" (resume)="recoverOperation($event, true)"
-        (recover)="recoverOperation($event, false)" (cancelled)="operationCancelled($event)"></app-sale-operation-recovery>
-      <header class="ui-page-head">
-        <div>
-          <p class="ui-page-kicker">Comercial InkToy</p>
-          <h1 class="ui-page-title">Convertir cotizacion a venta</h1>
-          <p class="ui-page-description">
-            Cotizacion {{ quote.quoteNumber }} lista para conversion a venta.
-          </p>
-        </div>
+    @if (quote) {
+      <section class="ui-card quote-convert-page">
+        <app-sale-operation-recovery origin="QUOTE" [quoteId]="quoteId" (resume)="recoverOperation($event, true)"
+          (recover)="recoverOperation($event, false)" (cancelled)="operationCancelled($event)"></app-sale-operation-recovery>
+        <header class="ui-page-head">
+          <div>
+            <p class="ui-page-kicker">Comercial InkToy</p>
+            <h1 class="ui-page-title">Convertir cotizacion a venta</h1>
+            <p class="ui-page-description">
+              Cotizacion {{ quote.quoteNumber }} lista para conversion a venta.
+            </p>
+          </div>
 
-        <div class="header-actions">
-          <span class="ui-badge status-badge" [ngClass]="statusClass(quote.status)">
-            {{ formatStatus(quote.status) }}
-          </span>
-          <a
-            class="ui-button ui-button--secondary"
-            [routerLink]="['/cotizaciones', quote.id]"
-          >
-            Volver al detalle
-          </a>
-        </div>
-      </header>
-
-      <p class="ui-alert ui-alert--error" *ngIf="errorMessage">
-        {{ errorMessage }}
-      </p>
-      <p class="ui-alert ui-alert--success" *ngIf="successMessage">
-        {{ successMessage }}
-      </p>
-
-      <p class="ui-alert ui-alert--error" *ngIf="!currentCashSession">
-        No hay caja abierta para el usuario actual. Abre caja en
-        <a class="inline-link" [routerLink]="['/caja']">/caja</a> antes de
-        convertir.
-      </p>
-
-      <section class="meta-row" *ngIf="quote">
-        <span class="meta-chip" *ngIf="currentCashSession">
-          Caja abierta: #{{ currentCashSession.id }} ·
-          {{ formatDateTime(currentCashSession.openedAt) }}
-        </span>
-        <span class="meta-note">
-          Se validan stock y reglas al confirmar la conversion.
-        </span>
-      </section>
-
-      <section class="summary-grid">
-        <article class="summary-card">
-          <h2>Cliente</h2>
-          <p>
-            <span class="label">Cliente</span>
-            <strong>{{ quote.customerName }}</strong>
-          </p>
-          <p>
-            <span class="label">Documento</span>
-            <strong>{{ quote.customerDocument || "-" }}</strong>
-          </p>
-          <p>
-            <span class="label">Telefono</span>
-            <strong>{{ quote.customerPhone || "-" }}</strong>
-          </p>
-          <p>
-            <span class="label">Correo</span>
-            <strong>{{ quote.customerEmail || "-" }}</strong>
-          </p>
-        </article>
-
-        <article class="summary-card">
-          <h2>Datos de operacion</h2>
-          <p>
-            <span class="label">Emision</span>
-            <strong>{{ formatDate(quote.issueDate) }}</strong>
-          </p>
-          <p>
-            <span class="label">Vencimiento</span>
-            <strong>{{ formatDate(quote.expiresAt) }}</strong>
-          </p>
-          <p>
-            <span class="label">Estado</span>
-            <strong>{{ formatStatus(quote.status) }}</strong>
-          </p>
-          <p>
-            <span class="label">Notas</span>
-            <strong>{{ quote.notes || "-" }}</strong>
-          </p>
-        </article>
-
-        <article class="summary-card summary-card--strong summary-card--conversion">
-          <h2>Total y conversion</h2>
-          <p class="summary-row">
-            <span class="label">Total cotizacion</span>
-            <strong class="amount">{{ formatCurrency(quote.totalAmount) }}</strong>
-          </p>
-          <p class="summary-row">
-            <span class="label">Total pagado</span>
-            <strong>{{ formatCurrency(paidTotal) }}</strong>
-          </p>
-          <p class="summary-row"><span class="label">Total propuesto de venta</span><strong>{{ proposalTotal === null ? 'Revalidación pendiente' : formatCurrency(proposalTotal) }}</strong></p>
-          <p class="summary-row">
-            <span class="label">Pendiente</span>
-            <strong [class.amount-pending]="pendingAmount > 0">{{ formatCurrency(pendingAmount) }}</strong>
-          </p>
-          <p class="summary-row">
-            <span class="label">Estado de caja</span>
-            <strong>{{ currentCashSession ? 'ABIERTA' : 'SIN CAJA ABIERTA' }}</strong>
-          </p>
-          <p *ngIf="quote.convertedSaleId">
-            <span class="label">Venta generada</span>
-            <strong>#{{ quote.convertedSaleId }}</strong>
-          </p>
-          <a
-            *ngIf="quote.convertedSaleId"
-            class="ui-button ui-button--secondary"
-            [routerLink]="['/ventas', quote.convertedSaleId]"
-          >
-            Ver venta
-          </a>
-        </article>
-      </section>
-
-      <section class="data-section">
-        <header class="section-head">
-          <h2>Items de la cotizacion</h2>
+          <div class="header-actions">
+            <span class="ui-badge status-badge" [ngClass]="statusClass(quote.status)">
+              {{ formatStatus(quote.status) }}
+            </span>
+            <a
+              class="ui-button ui-button--secondary"
+              [routerLink]="['/cotizaciones', quote.id]"
+            >
+              Volver al detalle
+            </a>
+          </div>
         </header>
 
-        <div class="ui-table-wrapper">
-          <table class="ui-table convert-table">
-            <colgroup>
-              <col style="width: 40%;" />
-              <col style="width: 12%;" />
-              <col style="width: 16%;" />
-              <col style="width: 16%;" />
-              <col style="width: 16%;" />
-            </colgroup>
-            <thead>
-              <tr>
-                <th>Producto</th>
-                <th class="cell--numeric">Cantidad</th>
-                <th class="cell--numeric">Precio unitario</th>
-                <th class="cell--numeric">Descuento</th>
-                <th class="cell--numeric">Total linea</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr *ngFor="let item of quote.items">
-                <td>
-                  <div class="cell-product">
-                    <strong>{{ productName(item.productId) }}</strong>
-                    <span *ngIf="productSecondary(item.productId) as secondary">{{ secondary }}</span>
-                  </div>
-                </td>
-                <td class="cell--numeric">{{ item.quantity }}</td>
-                <td class="cell--numeric">{{ formatCurrency(item.unitPrice) }}<small *ngIf="proposalPrice(item.productId) !== null"> · Vigente {{ formatCurrency(proposalPrice(item.productId)) }}</small></td>
-                <td class="cell--numeric">{{ formatCurrency(item.discountAmount) }}</td>
-                <td class="cell--numeric">{{ formatCurrency(item.lineTotal) }}</td>
-              </tr>
-              <tr *ngIf="quote.items.length === 0">
-                <td colspan="5" class="ui-table__empty">
-                  <div class="ui-empty-state">No hay items registrados.</div>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </section>
+        @if (errorMessage) {
+          <p class="ui-alert ui-alert--error">
+            {{ errorMessage }}
+          </p>
+        }
+        @if (successMessage) {
+          <p class="ui-alert ui-alert--success">
+            {{ successMessage }}
+          </p>
+        }
 
-      <section class="data-section">
-        <header class="section-head">
-          <h2>Datos de conversion</h2>
-        </header>
-        <p class="ui-alert ui-alert--info">Los importes históricos no cambian. Revisa los precios vigentes y confirma el total de la venta resultante.</p>
-        <button type="button" class="ui-button ui-button--secondary" [disabled]="submitting || revalidating || !!pendingRequest" (click)="refreshProposal()">Revalidar precios y disponibilidad</button>
-        <p *ngIf="pendingRequest" class="ui-alert ui-alert--warning">Operación conservada. Consulta el servidor para verificar el resultado antes de reanudar.</p>
-        <button *ngIf="pendingRequest && preparationMissing" type="button" class="ui-button ui-button--secondary" [disabled]="submitting" (click)="retryPreparation()">Preparar la misma conversión</button>
-        <button *ngIf="pendingRequest && preparedOnServer" type="button" class="ui-button ui-button--secondary" [disabled]="submitting" (click)="cancelPreparation()">Cancelar preparación para revisar precios</button>
-        <button *ngIf="pendingRequest && preparedOnServer" type="button" class="ui-button ui-button--secondary" [disabled]="submitting" (click)="resumePreparedConversion()">Reanudar conversión preparada</button>
+        @if (!currentCashSession) {
+          <p class="ui-alert ui-alert--error">
+            No hay caja abierta para el usuario actual. Abre caja en
+            <a class="inline-link" [routerLink]="['/caja']">/caja</a> antes de
+            convertir.
+          </p>
+        }
 
-        <form [formGroup]="form" class="form-grid form-grid--two">
-          <label class="field">
-            <span>Almacen de salida *</span>
-            <select formControlName="warehouseId">
-              <option [ngValue]="null">Selecciona almacen</option>
-              <option
-                *ngFor="let warehouse of warehouses"
-                [ngValue]="warehouse.id"
+        @if (quote) {
+          <section class="meta-row">
+            @if (currentCashSession) {
+              <span class="meta-chip">
+                Caja abierta: #{{ currentCashSession.id }} ·
+                {{ formatDateTime(currentCashSession.openedAt) }}
+              </span>
+            }
+            <span class="meta-note">
+              Se validan stock y reglas al confirmar la conversion.
+            </span>
+          </section>
+        }
+
+        <section class="summary-grid">
+          <article class="summary-card">
+            <h2>Cliente</h2>
+            <p>
+              <span class="label">Cliente</span>
+              <strong>{{ quote.customerName }}</strong>
+            </p>
+            <p>
+              <span class="label">Documento</span>
+              <strong>{{ quote.customerDocument || "-" }}</strong>
+            </p>
+            <p>
+              <span class="label">Telefono</span>
+              <strong>{{ quote.customerPhone || "-" }}</strong>
+            </p>
+            <p>
+              <span class="label">Correo</span>
+              <strong>{{ quote.customerEmail || "-" }}</strong>
+            </p>
+          </article>
+
+          <article class="summary-card">
+            <h2>Datos de operacion</h2>
+            <p>
+              <span class="label">Emision</span>
+              <strong>{{ formatDate(quote.issueDate) }}</strong>
+            </p>
+            <p>
+              <span class="label">Vencimiento</span>
+              <strong>{{ formatDate(quote.expiresAt) }}</strong>
+            </p>
+            <p>
+              <span class="label">Estado</span>
+              <strong>{{ formatStatus(quote.status) }}</strong>
+            </p>
+            <p>
+              <span class="label">Notas</span>
+              <strong>{{ quote.notes || "-" }}</strong>
+            </p>
+          </article>
+
+          <article class="summary-card summary-card--strong summary-card--conversion">
+            <h2>Total y conversion</h2>
+            <p class="summary-row">
+              <span class="label">Total cotizacion</span>
+              <strong class="amount">{{ formatCurrency(quote.totalAmount) }}</strong>
+            </p>
+            <p class="summary-row">
+              <span class="label">Total pagado</span>
+              <strong>{{ formatCurrency(paidTotal) }}</strong>
+            </p>
+            <p class="summary-row"><span class="label">Total propuesto de venta</span><strong>{{ proposalTotal === null ? 'Revalidación pendiente' : formatCurrency(proposalTotal) }}</strong></p>
+            <p class="summary-row">
+              <span class="label">Pendiente</span>
+              <strong [class.amount-pending]="pendingAmount > 0">{{ formatCurrency(pendingAmount) }}</strong>
+            </p>
+            <p class="summary-row">
+              <span class="label">Estado de caja</span>
+              <strong>{{ currentCashSession ? 'ABIERTA' : 'SIN CAJA ABIERTA' }}</strong>
+            </p>
+            @if (quote.convertedSaleId) {
+              <p>
+                <span class="label">Venta generada</span>
+                <strong>#{{ quote.convertedSaleId }}</strong>
+              </p>
+            }
+            @if (quote.convertedSaleId) {
+              <a
+                class="ui-button ui-button--secondary"
+                [routerLink]="['/ventas', quote.convertedSaleId]"
               >
-                {{ warehouseDisplay(warehouse) }}
-              </option>
-            </select>
-          </label>
+                Ver venta
+              </a>
+            }
+          </article>
+        </section>
 
-          <label class="field full">
-            <span>Comentario</span>
-            <textarea
-              rows="2"
-              maxlength="400"
-              formControlName="comment"
-            ></textarea>
-          </label>
-        </form>
-      </section>
+        <section class="data-section">
+          <header class="section-head">
+            <h2>Items de la cotizacion</h2>
+          </header>
 
-      <section class="data-section payments-section">
-        <header class="section-head section-head--actions">
-          <h2>Pagos</h2>
+          <div class="ui-table-wrapper">
+            <table class="ui-table convert-table">
+              <colgroup>
+                <col style="width: 40%;" />
+                <col style="width: 12%;" />
+                <col style="width: 16%;" />
+                <col style="width: 16%;" />
+                <col style="width: 16%;" />
+              </colgroup>
+              <thead>
+                <tr>
+                  <th>Producto</th>
+                  <th class="cell--numeric">Cantidad</th>
+                  <th class="cell--numeric">Precio unitario</th>
+                  <th class="cell--numeric">Descuento</th>
+                  <th class="cell--numeric">Total linea</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (item of quote.items; track item.id ?? item) {
+                  <tr>
+                    <td>
+                      <div class="cell-product">
+                        <strong>{{ productName(item.productId) }}</strong>
+                        @if (productSecondary(item.productId); as secondary) {
+                          <span>{{ secondary }}</span>
+                        }
+                      </div>
+                    </td>
+                    <td class="cell--numeric">{{ item.quantity }}</td>
+                    <td class="cell--numeric">{{ formatCurrency(item.unitPrice) }}@if (proposalPrice(item.productId) !== null) {
+                      <small> · Vigente {{ formatCurrency(proposalPrice(item.productId)) }}</small>
+                    }</td>
+                    <td class="cell--numeric">{{ formatCurrency(item.discountAmount) }}</td>
+                    <td class="cell--numeric">{{ formatCurrency(item.lineTotal) }}</td>
+                  </tr>
+                }
+                @if (quote.items.length === 0) {
+                  <tr>
+                    <td colspan="5" class="ui-table__empty">
+                      <div class="ui-empty-state">No hay items registrados.</div>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="data-section">
+          <header class="section-head">
+            <h2>Datos de conversion</h2>
+          </header>
+          <p class="ui-alert ui-alert--info">Los importes históricos no cambian. Revisa los precios vigentes y confirma el total de la venta resultante.</p>
+          <button type="button" class="ui-button ui-button--secondary" [disabled]="submitting || revalidating || !!pendingRequest" (click)="refreshProposal()">Revalidar precios y disponibilidad</button>
+          @if (pendingRequest) {
+            <p class="ui-alert ui-alert--warning">Operación conservada. Consulta el servidor para verificar el resultado antes de reanudar.</p>
+          }
+          @if (pendingRequest && preparationMissing) {
+            <button type="button" class="ui-button ui-button--secondary" [disabled]="submitting" (click)="retryPreparation()">Preparar la misma conversión</button>
+          }
+          @if (pendingRequest && preparedOnServer) {
+            <button type="button" class="ui-button ui-button--secondary" [disabled]="submitting" (click)="cancelPreparation()">Cancelar preparación para revisar precios</button>
+          }
+          @if (pendingRequest && preparedOnServer) {
+            <button type="button" class="ui-button ui-button--secondary" [disabled]="submitting" (click)="resumePreparedConversion()">Reanudar conversión preparada</button>
+          }
+
+          <form [formGroup]="form" class="form-grid form-grid--two">
+            <label class="field">
+              <span>Almacen de salida *</span>
+              <select formControlName="warehouseId">
+                <option [ngValue]="null">Selecciona almacen</option>
+                @for (warehouse of warehouses; track warehouse.id) {
+                  <option
+                    [ngValue]="warehouse.id"
+                  >
+                    {{ warehouseDisplay(warehouse) }}
+                  </option>
+                }
+              </select>
+            </label>
+
+            <label class="field full">
+              <span>Comentario</span>
+              <textarea
+                rows="2"
+                maxlength="400"
+                formControlName="comment"
+              ></textarea>
+            </label>
+          </form>
+        </section>
+
+        <section class="data-section payments-section">
+          <header class="section-head section-head--actions">
+            <h2>Pagos</h2>
+            <button
+              type="button"
+              class="ui-button ui-button--secondary"
+              (click)="addPaymentLine()"
+            >
+              Agregar pago
+            </button>
+          </header>
+
+          <div class="ui-table-wrapper">
+            <table class="ui-table convert-table">
+              <thead>
+                <tr>
+                  <th>Metodo *</th>
+                  <th>Monto *</th>
+                  <th>Referencia</th>
+                  <th></th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (payment of payments; track payment.viewKey; let index = $index) {
+                  <tr>
+                    <td>
+                      <select
+                        [value]="payment.paymentMethod"
+                        (change)="
+                          setPaymentMethod(index, $any($event.target).value)
+                        "
+                      >
+                        <option value="CASH">Efectivo</option>
+                        <option value="CARD">Tarjeta</option>
+                        <option value="TRANSFER">Transferencia</option>
+                      </select>
+                    </td>
+                    <td>
+                      <input
+                        type="text"
+                        inputmode="decimal"
+                        [value]="payment.amount"
+                        (input)="setPaymentAmount(index, $any($event.target).value)"
+                        (keydown)="blockInvalidDecimalKeys($event)"
+                        (blur)="normalizePaymentAmountOnBlur(index)"
+                      />
+                    </td>
+                    <td>
+                      <input
+                        type="text"
+                        maxlength="120"
+                        [value]="payment.reference"
+                        (input)="
+                          setPaymentReference(index, $any($event.target).value)
+                        "
+                      />
+                    </td>
+                    <td>
+                      <button
+                        type="button"
+                        class="ui-button ui-button--danger"
+                        (click)="removePaymentLine(index)"
+                        [disabled]="payments.length === 1"
+                      >
+                        Quitar
+                      </button>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="totals-strip">
+          <article class="total-box">
+            <p class="label">Total cotizacion</p>
+            <p class="value">{{ formatCurrency(quote.totalAmount) }}</p>
+          </article>
+          <article
+            class="total-box"
+            [class.total-box--strong]="paidTotal >= quote.totalAmount"
+          >
+            <p class="label">Total pagado</p>
+            <p class="value">{{ formatCurrency(paidTotal) }}</p>
+          </article>
+          <article
+            class="total-box"
+            [class.total-box--strong]="pendingAmount <= 0"
+          >
+            <p class="label">Pendiente</p>
+            <p class="value">{{ formatCurrency(pendingAmount) }}</p>
+          </article>
+        </section>
+
+        <footer class="actions-bar">
           <button
             type="button"
             class="ui-button ui-button--secondary"
-            (click)="addPaymentLine()"
+            (click)="refreshCashSession()"
           >
-            Agregar pago
+            Refrescar caja
           </button>
-        </header>
-
-        <div class="ui-table-wrapper">
-          <table class="ui-table convert-table">
-            <thead>
-              <tr>
-                <th>Metodo *</th>
-                <th>Monto *</th>
-                <th>Referencia</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr *ngFor="let payment of payments; let index = index">
-                <td>
-                  <select
-                    [value]="payment.paymentMethod"
-                    (change)="
-                      setPaymentMethod(index, $any($event.target).value)
-                    "
-                  >
-                    <option value="CASH">Efectivo</option>
-                    <option value="CARD">Tarjeta</option>
-                    <option value="TRANSFER">Transferencia</option>
-                  </select>
-                </td>
-                <td>
-                  <input
-                    type="text"
-                    inputmode="decimal"
-                    [value]="payment.amount"
-                    (input)="setPaymentAmount(index, $any($event.target).value)"
-                    (keydown)="blockInvalidDecimalKeys($event)"
-                    (blur)="normalizePaymentAmountOnBlur(index)"
-                  />
-                </td>
-                <td>
-                  <input
-                    type="text"
-                    maxlength="120"
-                    [value]="payment.reference"
-                    (input)="
-                      setPaymentReference(index, $any($event.target).value)
-                    "
-                  />
-                </td>
-                <td>
-                  <button
-                    type="button"
-                    class="ui-button ui-button--danger"
-                    (click)="removePaymentLine(index)"
-                    [disabled]="payments.length === 1"
-                  >
-                    Quitar
-                  </button>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
+          <button
+            type="button"
+            class="ui-button ui-button--primary"
+            (click)="convert()"
+            [disabled]="submitting || !canAttemptConversion()"
+          >
+            {{ submitting ? "Convirtiendo..." : "Convertir a venta" }}
+          </button>
+          @if (quote.convertedSaleId) {
+            <a
+              class="ui-button ui-button--secondary"
+              [routerLink]="['/ventas', quote.convertedSaleId]"
+            >
+              Ver venta #{{ quote.convertedSaleId }}
+            </a>
+          }
+        </footer>
       </section>
-
-      <section class="totals-strip">
-        <article class="total-box">
-          <p class="label">Total cotizacion</p>
-          <p class="value">{{ formatCurrency(quote.totalAmount) }}</p>
-        </article>
-        <article
-          class="total-box"
-          [class.total-box--strong]="paidTotal >= quote.totalAmount"
-        >
-          <p class="label">Total pagado</p>
-          <p class="value">{{ formatCurrency(paidTotal) }}</p>
-        </article>
-        <article
-          class="total-box"
-          [class.total-box--strong]="pendingAmount <= 0"
-        >
-          <p class="label">Pendiente</p>
-          <p class="value">{{ formatCurrency(pendingAmount) }}</p>
-        </article>
-      </section>
-
-      <footer class="actions-bar">
-        <button
-          type="button"
-          class="ui-button ui-button--secondary"
-          (click)="refreshCashSession()"
-        >
-          Refrescar caja
-        </button>
-        <button
-          type="button"
-          class="ui-button ui-button--primary"
-          (click)="convert()"
-          [disabled]="submitting || !canAttemptConversion()"
-        >
-          {{ submitting ? "Convirtiendo..." : "Convertir a venta" }}
-        </button>
-        <a
-          *ngIf="quote.convertedSaleId"
-          class="ui-button ui-button--secondary"
-          [routerLink]="['/ventas', quote.convertedSaleId]"
-        >
-          Ver venta #{{ quote.convertedSaleId }}
-        </a>
-      </footer>
-    </section>
+    }
   `,
     styles: [
         `
@@ -669,9 +705,12 @@ export class QuoteConvertPageComponent implements OnInit, OnDestroy {
   currentCashSession: CashRegisterResponse | null = null;
   private readonly productById = new Map<number, Product>();
 
-  payments: PaymentLine[] = [
-    { paymentMethod: "CASH", amount: "", reference: "" },
-  ];
+  private nextPaymentViewKey = 0;
+  payments: PaymentLine[] = [this.emptyPaymentLine()];
+
+  private emptyPaymentLine(): PaymentLine {
+    return { viewKey: this.nextPaymentViewKey++, paymentMethod: "CASH", amount: "", reference: "" };
+  }
 
   submitting = false;
   revalidating = false;
@@ -716,7 +755,7 @@ export class QuoteConvertPageComponent implements OnInit, OnDestroy {
   ngOnDestroy(): void { this.destroyed = true; this.subscriptions.unsubscribe(); }
 
   get paidTotal(): number {
-    try { return scaledNumber(posPaidCents(this.payments.map(p => ({ ...p, amount: Number(p.amount), amountInput: p.amount })))); }
+    try { return scaledNumber(posPaidCents(this.payments.map(({ paymentMethod, amount, reference }) => ({ paymentMethod, amount: Number(amount), reference, amountInput: amount })))); }
     catch { return NaN; }
   }
 
@@ -731,7 +770,7 @@ export class QuoteConvertPageComponent implements OnInit, OnDestroy {
 
   addPaymentLine(): void {
     if (this.pendingRequest) return;
-    this.payments.push({ paymentMethod: "CASH", amount: "", reference: "" });
+    this.payments.push(this.emptyPaymentLine());
   }
 
   removePaymentLine(index: number): void {
@@ -1063,9 +1102,17 @@ export class QuoteConvertPageComponent implements OnInit, OnDestroy {
     if (operation.state !== "PREPARED" || !operation.quoteCommand) {
       this.errorMessage = operation.state === "CANCELLED" ? "Operación cancelada; esta identidad no puede reactivarse." : "Resultado no disponible. Conserva la referencia para revisión y no repitas el cobro."; return;
     }
+    const previousPaymentKeys = this.pendingRequest?.operationId === operation.operationId
+      ? this.payments.filter(payment => this.mapPayment(payment) !== null).map(payment => payment.viewKey)
+      : [];
     this.pendingRequest = immutableRequest(operation.quoteCommand); this.preparedOnServer = true; this.preparationMissing = false;
     this.form.patchValue({ warehouseId: this.pendingRequest.warehouseId, comment: this.pendingRequest.comment ?? "" }, { emitEvent: false });
-    this.payments = this.pendingRequest.payments.map(p => ({ paymentMethod: p.paymentMethod, amount: decimalText(moneyCents(p.amount)), reference: p.reference ?? "" }));
+    this.payments = this.pendingRequest.payments.map((payment, index) => ({
+      viewKey: previousPaymentKeys[index] ?? this.nextPaymentViewKey++,
+      paymentMethod: payment.paymentMethod,
+      amount: decimalText(moneyCents(payment.amount)),
+      reference: payment.reference ?? "",
+    }));
     this.form.disable({ emitEvent: false });
     this.successMessage = `Preparación recuperada de caja #${operation.cashRegisterSessionId}. Reanudar requiere confirmación explícita.`;
   }
@@ -1264,7 +1311,10 @@ export class QuoteConvertPageComponent implements OnInit, OnDestroy {
   }
 
   private get pendingKey(): string { return `erp_quote_conversion_pending_${this.quoteId}`; }
-  private conversionFingerprint(): string { return JSON.stringify([this.quote, this.proposalProducts, this.form.getRawValue(), this.payments]); }
+  private conversionFingerprint(): string {
+    const payments = this.payments.map(({ paymentMethod, amount, reference }) => ({ paymentMethod, amount, reference }));
+    return JSON.stringify([this.quote, this.proposalProducts, this.form.getRawValue(), payments]);
+  }
   proposalPrice(id: number): number | null { return this.proposalProducts.find(p => p.productId === id)?.salePrice ?? null; }
 
   refreshProposal(): void {

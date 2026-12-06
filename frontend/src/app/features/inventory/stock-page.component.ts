@@ -35,162 +35,187 @@ type ProductCacheItem = Pick<
         </div>
       </header>
       <div class="inventory-live" role="status" aria-atomic="true" data-status="inventory" [class.inventory-live-empty]="!statusMessage">
-        <p class="ui-alert ui-alert--info" *ngIf="statusMessage">{{ statusMessage }}</p>
+        @if (statusMessage) {
+          <p class="ui-alert ui-alert--info">{{ statusMessage }}</p>
+        }
       </div>
       <div role="alert" aria-atomic="true" [class.inventory-live-empty]="!errorMessage">
-        <p class="ui-alert ui-alert--error" *ngIf="errorMessage">{{ errorMessage }}</p>
+        @if (errorMessage) {
+          <p class="ui-alert ui-alert--error">{{ errorMessage }}</p>
+        }
       </div>
       <div role="status" aria-atomic="true" [class.inventory-live-empty]="!warehouseMessage">
-        <p class="ui-alert ui-alert--info" *ngIf="warehouseMessage">{{ warehouseMessage }}</p>
+        @if (warehouseMessage) {
+          <p class="ui-alert ui-alert--info">{{ warehouseMessage }}</p>
+        }
       </div>
 
-      <form
-        *ngIf="canView"
-        [formGroup]="filtersForm"
-        (ngSubmit)="applyFilters()"
-        class="filters-grid"
-      >
-        <div class="filters-top">
-          <div class="field-input field-input--product">
-            <div class="field-label field-label--product">Producto</div>
-            <app-product-autocomplete
-              [placeholder]="'Buscar producto por nombre, SKU o código de barras'"
-              [minChars]="2"
-              [limit]="10"
-              [activeOnly]="true"
-              [compact]="true"
-              [allowClear]="false"
-              [showSelectedCard]="false"
-              [filterMode]="true"
-              [selectedProduct]="selectedProduct"
-              [lookupContext]="lookupContext"
-              (lookupSessionInvalidated)="retireSession()"
-              [disabled]="loading"
-              (productSelected)="selectProduct($event)"
-              (cleared)="onProductCleared()"
-              (queryChange)="onProductQueryChange($event)"
-            ></app-product-autocomplete>
-            <small *ngIf="selectedProduct && selectedProductQuery !== selectedProductLabel">Producto seleccionado: {{ selectedProductLabel }}</small>
-          </div>
+      @if (canView) {
+        <form
+          [formGroup]="filtersForm"
+          (ngSubmit)="applyFilters()"
+          class="filters-grid"
+        >
+          <div class="filters-top">
+            <div class="field-input field-input--product">
+              <div class="field-label field-label--product">Producto</div>
+              <app-product-autocomplete
+                [placeholder]="'Buscar producto por nombre, SKU o código de barras'"
+                [minChars]="2"
+                [limit]="10"
+                [activeOnly]="true"
+                [compact]="true"
+                [allowClear]="false"
+                [showSelectedCard]="false"
+                [filterMode]="true"
+                [selectedProduct]="selectedProduct"
+                [lookupContext]="lookupContext"
+                (lookupSessionInvalidated)="retireSession()"
+                [disabled]="loading"
+                (productSelected)="selectProduct($event)"
+                (cleared)="onProductCleared()"
+                (queryChange)="onProductQueryChange($event)"
+              ></app-product-autocomplete>
+              @if (selectedProduct && selectedProductQuery !== selectedProductLabel) {
+                <small>Producto seleccionado: {{ selectedProductLabel }}</small>
+              }
+            </div>
 
-          <div class="filters-right">
-            <div class="field-input field-input--warehouse">
-              <div class="field-label field-label--warehouse">Almacen</div>
-              <select formControlName="warehouseId">
-                <option [ngValue]="null">Todos</option>
-                <option
-                  *ngFor="let warehouse of warehouses"
-                  [ngValue]="warehouse.id"
+            <div class="filters-right">
+              <div class="field-input field-input--warehouse">
+                <div class="field-label field-label--warehouse">Almacen</div>
+                <select formControlName="warehouseId">
+                  <option [ngValue]="null">Todos</option>
+                  @for (warehouse of warehouses; track warehouse.id) {
+                    <option
+                      [ngValue]="warehouse.id"
+                    >
+                      {{ warehouse.name }}
+                    </option>
+                  }
+                </select>
+              </div>
+
+              <div class="filter-actions">
+                <button
+                  type="submit"
+                  class="ui-button ui-button--primary"
+                  [disabled]="loading"
                 >
-                  {{ warehouse.name }}
-                </option>
-              </select>
-            </div>
-
-            <div class="filter-actions">
-              <button
-                type="submit"
-                class="ui-button ui-button--primary"
-                [disabled]="loading"
-              >
-                Buscar
-              </button>
-              <button
-                type="button"
-                class="ui-button ui-button--secondary"
-                (click)="clearFilters()"
-                [disabled]="loading"
-              >
-                Limpiar
-              </button>
+                  Buscar
+                </button>
+                <button
+                  type="button"
+                  class="ui-button ui-button--secondary"
+                  (click)="clearFilters()"
+                  [disabled]="loading"
+                >
+                  Limpiar
+                </button>
+              </div>
             </div>
           </div>
-        </div>
 
-      </form>
+        </form>
+      }
 
-      <section class="stock-summary" *ngIf="hasResult && stocks.length > 0">
-        <span class="ui-badge">{{ totalElements }} registros</span>
-        <span class="ui-badge ui-badge--danger" *ngIf="criticalCount > 0"
-          >{{ criticalCount }} criticos</span
-        >
-        <span class="ui-badge ui-badge--warning" *ngIf="lowCount > 0"
-          >{{ lowCount }} bajos</span
-        >
-      </section>
-
-      <div class="ui-table-wrapper" *ngIf="hasResult">
-        <table class="ui-table stock-table">
-          <thead>
-            <tr>
-              <th class="col-product">Producto</th>
-              <th class="col-warehouse">Almacen</th>
-              <th class="col-quantity">Cantidad</th>
-              <th class="col-level">Nivel</th>
-              <th class="col-updated-at">Ultima actualizacion</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr
-              *ngFor="let stock of stocks"
-              [class.row-critical]="isCritical(stock)"
-              [class.row-low]="isLow(stock)"
+      @if (hasResult && stocks.length > 0) {
+        <section class="stock-summary">
+          <span class="ui-badge">{{ totalElements }} registros</span>
+          @if (criticalCount > 0) {
+            <span class="ui-badge ui-badge--danger"
+              >{{ criticalCount }} criticos</span
             >
-              <td class="col-product">{{ resolveProductName(stock.productId) }}</td>
-              <td class="col-warehouse">{{ formatWarehouseLabel(stock) }}</td>
-              <td class="cell-qty col-quantity">{{ stock.quantity | number: "1.0-3" }}</td>
-              <td class="col-level">
-                <span
-                  class="ui-badge"
-                  [class.ui-badge--danger]="isCritical(stock)"
-                  [class.ui-badge--warning]="isLow(stock)"
-                  [class.ui-badge--success]="
-                    !isCritical(stock) && !isLow(stock)
-                  "
+          }
+          @if (lowCount > 0) {
+            <span class="ui-badge ui-badge--warning"
+              >{{ lowCount }} bajos</span
+            >
+          }
+        </section>
+      }
+
+      @if (hasResult) {
+        <div class="ui-table-wrapper">
+          <table class="ui-table stock-table">
+            <thead>
+              <tr>
+                <th class="col-product">Producto</th>
+                <th class="col-warehouse">Almacen</th>
+                <th class="col-quantity">Cantidad</th>
+                <th class="col-level">Nivel</th>
+                <th class="col-updated-at">Ultima actualizacion</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (stock of stocks; track stock.productId + ':' + stock.warehouseId) {
+                <tr
+                  [class.row-critical]="isCritical(stock)"
+                  [class.row-low]="isLow(stock)"
                 >
-                  {{ stockLevelLabel(stock) }}
-                </span>
-              </td>
-              <td class="cell-date col-updated-at">
-                {{ stock.updatedAt | date: "dd/MM/yyyy HH:mm" }}
-              </td>
-            </tr>
-            <tr *ngIf="stocks.length === 0">
-              <td colspan="5" class="ui-table__empty">
-                <div class="ui-empty-state">
-                  No hay stock para los filtros seleccionados.
-                </div>
-              </td>
-            </tr>
-          </tbody>
-        </table>
-      </div>
-
-      <footer class="pagination" *ngIf="canView">
-        <p class="ui-muted pagination-copy" *ngIf="hasResult">
-          Pagina {{ page + 1 }} de {{ totalPages }} -
-          {{ totalElements }} registros
-        </p>
-
-        <div class="pagination-actions">
-          <button
-            type="button"
-            class="ui-button ui-button--secondary"
-            (click)="previousPage()"
-            [disabled]="!hasResult || page === 0 || loading"
-          >
-            Anterior
-          </button>
-          <button
-            type="button"
-            class="ui-button ui-button--secondary"
-            (click)="nextPage()"
-            [disabled]="!hasResult || page + 1 >= totalPages || loading"
-          >
-            Siguiente
-          </button>
+                  <td class="col-product">{{ resolveProductName(stock.productId) }}</td>
+                  <td class="col-warehouse">{{ formatWarehouseLabel(stock) }}</td>
+                  <td class="cell-qty col-quantity">{{ stock.quantity | number: "1.0-3" }}</td>
+                  <td class="col-level">
+                    <span
+                      class="ui-badge"
+                      [class.ui-badge--danger]="isCritical(stock)"
+                      [class.ui-badge--warning]="isLow(stock)"
+                      [class.ui-badge--success]="
+                        !isCritical(stock) && !isLow(stock)
+                      "
+                    >
+                      {{ stockLevelLabel(stock) }}
+                    </span>
+                  </td>
+                  <td class="cell-date col-updated-at">
+                    {{ stock.updatedAt | date: "dd/MM/yyyy HH:mm" }}
+                  </td>
+                </tr>
+              }
+              @if (stocks.length === 0) {
+                <tr>
+                  <td colspan="5" class="ui-table__empty">
+                    <div class="ui-empty-state">
+                      No hay stock para los filtros seleccionados.
+                    </div>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
         </div>
-      </footer>
+      }
+
+      @if (canView) {
+        <footer class="pagination">
+          @if (hasResult) {
+            <p class="ui-muted pagination-copy">
+              Pagina {{ page + 1 }} de {{ totalPages }} -
+              {{ totalElements }} registros
+            </p>
+          }
+
+          <div class="pagination-actions">
+            <button
+              type="button"
+              class="ui-button ui-button--secondary"
+              (click)="previousPage()"
+              [disabled]="!hasResult || page === 0 || loading"
+            >
+              Anterior
+            </button>
+            <button
+              type="button"
+              class="ui-button ui-button--secondary"
+              (click)="nextPage()"
+              [disabled]="!hasResult || page + 1 >= totalPages || loading"
+            >
+              Siguiente
+            </button>
+          </div>
+        </footer>
+      }
     </section>
   `,
     styles: [

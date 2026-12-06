@@ -53,287 +53,296 @@ const DISCOUNT_PATTERN = /^(?:0(?:\.\d{1,2})?|[1-9]\d*(?:\.\d{1,2})?)$/;
         </a>
       </header>
 
-      <p class="quote-reference" *ngIf="quote">
-        Cotizacion: {{ quote.quoteNumber }}
-        <span
-          class="ui-badge status-badge"
-          [ngClass]="statusClass(quote.status)"
+      @if (quote) {
+        <p class="quote-reference">
+          Cotizacion: {{ quote.quoteNumber }}
+          <span
+            class="ui-badge status-badge"
+            [ngClass]="statusClass(quote.status)"
+          >
+            {{ formatStatus(quote.status) }}
+          </span>
+        </p>
+      }
+      @if (errorMessage) {
+        <p class="ui-alert ui-alert--error">
+          {{ errorMessage }}
+        </p>
+      }
+      @if (successMessage) {
+        <p class="ui-alert ui-alert--success">
+          {{ successMessage }}
+        </p>
+      }
+
+      @if (loaded && editable) {
+        <form
+          [formGroup]="form"
+          (ngSubmit)="submit()"
+          class="form-layout"
         >
-          {{ formatStatus(quote.status) }}
-        </span>
-      </p>
-      <p class="ui-alert ui-alert--error" *ngIf="errorMessage">
-        {{ errorMessage }}
-      </p>
-      <p class="ui-alert ui-alert--success" *ngIf="successMessage">
-        {{ successMessage }}
-      </p>
+          <section class="form-section">
+            <header class="section-head">
+              <h2>Cliente</h2>
+            </header>
 
-      <form
-        [formGroup]="form"
-        (ngSubmit)="submit()"
-        class="form-layout"
-        *ngIf="loaded && editable"
-      >
-        <section class="form-section">
-          <header class="section-head">
-            <h2>Cliente</h2>
-          </header>
+            <div class="form-grid form-grid--two">
+              <label class="field">
+                <span>Cliente *</span>
+                <input
+                  type="text"
+                  formControlName="customerName"
+                  maxlength="180"
+                />
+                <small class="field-error" [class.field-error--hidden]="!isInvalid('customerName')">
+                  Cliente es obligatorio.
+                </small>
+              </label>
 
-          <div class="form-grid form-grid--two">
-            <label class="field">
-              <span>Cliente *</span>
-              <input
-                type="text"
-                formControlName="customerName"
-                maxlength="180"
-              />
-              <small class="field-error" [class.field-error--hidden]="!isInvalid('customerName')">
-                Cliente es obligatorio.
-              </small>
-            </label>
+              <label class="field">
+                <span>Documento</span>
+                <input
+                  type="text"
+                  formControlName="customerDocument"
+                  maxlength="40"
+                />
+                <small class="field-error field-error--hidden" aria-hidden="true">&nbsp;</small>
+              </label>
 
-            <label class="field">
-              <span>Documento</span>
-              <input
-                type="text"
-                formControlName="customerDocument"
-                maxlength="40"
-              />
-              <small class="field-error field-error--hidden" aria-hidden="true">&nbsp;</small>
-            </label>
+              <label class="field">
+                <span>Telefono</span>
+                <input
+                  type="text"
+                  formControlName="customerPhone"
+                  maxlength="40"
+                />
+                <small class="field-error field-error--hidden" aria-hidden="true">&nbsp;</small>
+              </label>
 
-            <label class="field">
-              <span>Telefono</span>
-              <input
-                type="text"
-                formControlName="customerPhone"
-                maxlength="40"
-              />
-              <small class="field-error field-error--hidden" aria-hidden="true">&nbsp;</small>
-            </label>
-
-            <label class="field">
-              <span>Correo</span>
-              <input
-                type="email"
-                formControlName="customerEmail"
-                maxlength="160"
-              />
-              <small class="field-error field-error--hidden" aria-hidden="true">&nbsp;</small>
-            </label>
-          </div>
-        </section>
-
-        <section class="form-section">
-          <header class="section-head">
-            <h2>Datos generales</h2>
-          </header>
-
-          <div class="form-grid form-grid--two">
-            <label class="field">
-              <span>Fecha emision</span>
-              <input type="date" formControlName="issueDate" />
-              <small class="field-error field-error--hidden" aria-hidden="true">&nbsp;</small>
-            </label>
-
-            <label class="field">
-              <span>Fecha vencimiento *</span>
-              <input type="date" formControlName="expiresAt" />
-              <small class="field-error" [class.field-error--hidden]="!isInvalid('expiresAt')">
-                Fecha de vencimiento es obligatoria.
-              </small>
-            </label>
-
-          </div>
-        </section>
-
-        <section class="form-section">
-          <header class="section-head section-head--actions">
-            <div>
-              <h2>Items</h2>
-              <p class="section-copy">
-                Busca productos por nombre, SKU o codigo de barras y ajusta
-                cantidad y descuento sin perder el total estimado.
-              </p>
+              <label class="field">
+                <span>Correo</span>
+                <input
+                  type="email"
+                  formControlName="customerEmail"
+                  maxlength="160"
+                />
+                <small class="field-error field-error--hidden" aria-hidden="true">&nbsp;</small>
+              </label>
             </div>
+          </section>
+
+          <section class="form-section">
+            <header class="section-head">
+              <h2>Datos generales</h2>
+            </header>
+
+            <div class="form-grid form-grid--two">
+              <label class="field">
+                <span>Fecha emision</span>
+                <input type="date" formControlName="issueDate" />
+                <small class="field-error field-error--hidden" aria-hidden="true">&nbsp;</small>
+              </label>
+
+              <label class="field">
+                <span>Fecha vencimiento *</span>
+                <input type="date" formControlName="expiresAt" />
+                <small class="field-error" [class.field-error--hidden]="!isInvalid('expiresAt')">
+                  Fecha de vencimiento es obligatoria.
+                </small>
+              </label>
+
+            </div>
+          </section>
+
+          <section class="form-section">
+            <header class="section-head section-head--actions">
+              <div>
+                <h2>Items</h2>
+                <p class="section-copy">
+                  Busca productos por nombre, SKU o codigo de barras y ajusta
+                  cantidad y descuento sin perder el total estimado.
+                </p>
+              </div>
+              <button
+                type="button"
+                class="ui-button ui-button--secondary"
+                (click)="addItem()"
+              >
+                Agregar item
+              </button>
+            </header>
+
+            <div class="items-table" formArrayName="items">
+              <div class="items-table__header" aria-hidden="true">
+                <div>Producto</div>
+                <div>Cantidad</div>
+                <div>P. Unit.</div>
+                <div>Descuento</div>
+                <div>Total</div>
+                <div>Accion</div>
+              </div>
+
+              @for (item of items.controls; track item; let i = $index) {
+                <div
+                  class="items-table__row"
+                  [formGroupName]="i"
+                >
+                  <div class="items-table__cell items-table__cell--product" data-label="Producto">
+                    <div class="field field--product">
+                      <app-product-autocomplete
+                        [placeholder]="'Buscar producto por nombre, SKU o codigo de barras'"
+                        [minChars]="2"
+                        [limit]="10"
+                        [activeOnly]="true"
+                        [compact]="true"
+                        [allowClear]="false"
+                        [showSelectedCard]="false"
+                        [syncSelectedToInput]="true"
+                        [selectedProduct]="selectedProducts[i]"
+                        [disabled]="saving"
+                        (productSelected)="onProductSelected(i, $event)"
+                        (cleared)="clearSelectedProduct(i)"
+                      ></app-product-autocomplete>
+                      <small class="field-error" [class.field-error--hidden]="!isItemInvalid(i, 'productId')">
+                        Producto es obligatorio.
+                      </small>
+                    </div>
+                  </div>
+
+                  <div class="items-table__cell items-table__cell--quantity" data-label="Cantidad">
+                    <div class="field">
+                      <input
+                        type="text"
+                        inputmode="decimal"
+                        autocomplete="off"
+                        formControlName="quantity"
+                        placeholder="1"
+                        aria-label="Cantidad"
+                        (input)="onQuantityInput(i, $event)"
+                        (keydown)="blockInvalidDecimalKeys($event)"
+                        (blur)="normalizeQuantityOnBlur(i)"
+                      />
+                      <small class="field-error" [class.field-error--hidden]="!isItemInvalid(i, 'quantity')">
+                        Mayor que 0. Max. 1 decimal.
+                      </small>
+                    </div>
+                  </div>
+
+                  <div class="items-table__cell items-table__cell--price" data-label="P. Unit.">
+                    <div class="field field--readonly">
+                      <strong>{{ formatCurrency(itemUnitPrice(i)) }}</strong>
+                    </div>
+                  </div>
+
+                  <div class="items-table__cell items-table__cell--discount" data-label="Descuento">
+                    <div class="field">
+                      <input
+                        type="text"
+                        inputmode="decimal"
+                        autocomplete="off"
+                        formControlName="discountAmount"
+                        placeholder="0.00"
+                        aria-label="Descuento"
+                        (input)="onDiscountInput(i, $event)"
+                        (keydown)="blockInvalidDecimalKeys($event)"
+                        (blur)="normalizeDiscountOnBlur(i)"
+                      />
+                      <small class="field-error" [class.field-error--hidden]="!isDiscountInvalid(i)">
+                        No puede ser negativo ni superar el subtotal.
+                      </small>
+                    </div>
+                  </div>
+
+                  <div class="items-table__cell items-table__cell--total" data-label="Total">
+                    <div class="field field--readonly">
+                      <strong>{{ formatCurrency(lineTotalValue(i)) }}</strong>
+                    </div>
+                  </div>
+
+                  <div class="items-table__cell items-table__cell--action" data-label="Accion">
+                    <div class="field field--action">
+                      <button
+                        type="button"
+                        class="ui-button ui-button--danger"
+                        (click)="removeItem(i)"
+                        [disabled]="items.length === 1"
+                      >
+                        Quitar
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              }
+            </div>
+
+            <aside class="totals-panel">
+              <p class="label">Subtotal</p>
+              <p class="value">{{ formatCurrency(subtotal) }}</p>
+            </aside>
+            <aside class="totals-panel">
+              <p class="label">Descuento</p>
+              <p class="value">{{ formatCurrency(discountTotal) }}</p>
+            </aside>
+            <aside class="totals-panel totals-panel--strong">
+              <p class="label">Total</p>
+              <p class="value">{{ formatCurrency(total) }}</p>
+            </aside>
+          </section>
+
+          <section class="form-section">
+            <header class="section-head">
+              <h2>Notas</h2>
+            </header>
+            <label class="field full">
+              <textarea
+                rows="2"
+                maxlength="400"
+                formControlName="notes"
+              ></textarea>
+              <small class="field-error field-error--hidden" aria-hidden="true">&nbsp;</small>
+            </label>
+          </section>
+
+          <div class="form-actions">
             <button
-              type="button"
-              class="ui-button ui-button--secondary"
-              (click)="addItem()"
+              type="submit"
+              class="ui-button ui-button--primary"
+              [disabled]="saving || !editable"
             >
-              Agregar item
+              {{ saving ? "Guardando..." : "Guardar cambios" }}
             </button>
-          </header>
-
-          <div class="items-table" formArrayName="items">
-            <div class="items-table__header" aria-hidden="true">
-              <div>Producto</div>
-              <div>Cantidad</div>
-              <div>P. Unit.</div>
-              <div>Descuento</div>
-              <div>Total</div>
-              <div>Accion</div>
-            </div>
-
-            <div
-              class="items-table__row"
-              *ngFor="let item of items.controls; let i = index"
-              [formGroupName]="i"
-            >
-              <div class="items-table__cell items-table__cell--product" data-label="Producto">
-                <div class="field field--product">
-                  <app-product-autocomplete
-                    [placeholder]="'Buscar producto por nombre, SKU o codigo de barras'"
-                    [minChars]="2"
-                    [limit]="10"
-                    [activeOnly]="true"
-                    [compact]="true"
-                    [allowClear]="false"
-                    [showSelectedCard]="false"
-                    [syncSelectedToInput]="true"
-                    [selectedProduct]="selectedProducts[i]"
-                    [disabled]="saving"
-                    (productSelected)="onProductSelected(i, $event)"
-                    (cleared)="clearSelectedProduct(i)"
-                  ></app-product-autocomplete>
-                  <small class="field-error" [class.field-error--hidden]="!isItemInvalid(i, 'productId')">
-                    Producto es obligatorio.
-                  </small>
-                </div>
-              </div>
-
-              <div class="items-table__cell items-table__cell--quantity" data-label="Cantidad">
-                <div class="field">
-                  <input
-                    type="text"
-                    inputmode="decimal"
-                    autocomplete="off"
-                    formControlName="quantity"
-                    placeholder="1"
-                    aria-label="Cantidad"
-                    (input)="onQuantityInput(i, $event)"
-                    (keydown)="blockInvalidDecimalKeys($event)"
-                    (blur)="normalizeQuantityOnBlur(i)"
-                  />
-                  <small class="field-error" [class.field-error--hidden]="!isItemInvalid(i, 'quantity')">
-                    Mayor que 0. Max. 1 decimal.
-                  </small>
-                </div>
-              </div>
-
-              <div class="items-table__cell items-table__cell--price" data-label="P. Unit.">
-                <div class="field field--readonly">
-                  <strong>{{ formatCurrency(itemUnitPrice(i)) }}</strong>
-                </div>
-              </div>
-
-              <div class="items-table__cell items-table__cell--discount" data-label="Descuento">
-                <div class="field">
-                  <input
-                    type="text"
-                    inputmode="decimal"
-                    autocomplete="off"
-                    formControlName="discountAmount"
-                    placeholder="0.00"
-                    aria-label="Descuento"
-                    (input)="onDiscountInput(i, $event)"
-                    (keydown)="blockInvalidDecimalKeys($event)"
-                    (blur)="normalizeDiscountOnBlur(i)"
-                  />
-                  <small class="field-error" [class.field-error--hidden]="!isDiscountInvalid(i)">
-                    No puede ser negativo ni superar el subtotal.
-                  </small>
-                </div>
-              </div>
-
-              <div class="items-table__cell items-table__cell--total" data-label="Total">
-                <div class="field field--readonly">
-                  <strong>{{ formatCurrency(lineTotalValue(i)) }}</strong>
-                </div>
-              </div>
-
-              <div class="items-table__cell items-table__cell--action" data-label="Accion">
-                <div class="field field--action">
-                  <button
-                    type="button"
-                    class="ui-button ui-button--danger"
-                    (click)="removeItem(i)"
-                    [disabled]="items.length === 1"
-                  >
-                    Quitar
-                  </button>
-                </div>
-              </div>
-            </div>
           </div>
+        </form>
+      }
 
-          <aside class="totals-panel">
-            <p class="label">Subtotal</p>
-            <p class="value">{{ formatCurrency(subtotal) }}</p>
-          </aside>
-          <aside class="totals-panel">
-            <p class="label">Descuento</p>
-            <p class="value">{{ formatCurrency(discountTotal) }}</p>
-          </aside>
-          <aside class="totals-panel totals-panel--strong">
-            <p class="label">Total</p>
-            <p class="value">{{ formatCurrency(total) }}</p>
-          </aside>
+      @if (loaded && quote && !editable) {
+        <section
+          class="ui-card blocked-state"
+        >
+          <h2>Edicion no disponible</h2>
+          <p>{{ nonEditableMessage }}</p>
+          <div class="blocked-state__actions">
+            <a
+              class="ui-button ui-button--secondary"
+              [routerLink]="['/cotizaciones', quoteId]"
+            >
+              Volver al detalle
+            </a>
+            <a
+              class="ui-button ui-button--primary"
+              [routerLink]="['/cotizaciones']"
+            >
+              Ir al listado
+            </a>
+            <a
+              class="ui-button ui-button--secondary"
+              [routerLink]="['/cotizaciones/nueva']"
+            >
+              Crear nueva cotizacion
+            </a>
+          </div>
         </section>
-
-        <section class="form-section">
-          <header class="section-head">
-            <h2>Notas</h2>
-          </header>
-          <label class="field full">
-            <textarea
-              rows="2"
-              maxlength="400"
-              formControlName="notes"
-            ></textarea>
-            <small class="field-error field-error--hidden" aria-hidden="true">&nbsp;</small>
-          </label>
-        </section>
-
-        <div class="form-actions">
-          <button
-            type="submit"
-            class="ui-button ui-button--primary"
-            [disabled]="saving || !editable"
-          >
-            {{ saving ? "Guardando..." : "Guardar cambios" }}
-          </button>
-        </div>
-      </form>
-
-      <section
-        class="ui-card blocked-state"
-        *ngIf="loaded && quote && !editable"
-      >
-        <h2>Edicion no disponible</h2>
-        <p>{{ nonEditableMessage }}</p>
-        <div class="blocked-state__actions">
-          <a
-            class="ui-button ui-button--secondary"
-            [routerLink]="['/cotizaciones', quoteId]"
-          >
-            Volver al detalle
-          </a>
-          <a
-            class="ui-button ui-button--primary"
-            [routerLink]="['/cotizaciones']"
-          >
-            Ir al listado
-          </a>
-          <a
-            class="ui-button ui-button--secondary"
-            [routerLink]="['/cotizaciones/nueva']"
-          >
-            Crear nueva cotizacion
-          </a>
-        </div>
-      </section>
+      }
     </section>
   `,
     styles: [

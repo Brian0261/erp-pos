@@ -48,12 +48,16 @@ const DISCOUNT_PATTERN = /^(?:0(?:\.\d{1,2})?|[1-9]\d*(?:\.\d{1,2})?)$/;
         </a>
       </header>
 
-      <p class="ui-alert ui-alert--error" *ngIf="errorMessage">
-        {{ errorMessage }}
-      </p>
-      <p class="ui-alert ui-alert--success" *ngIf="successMessage">
-        {{ successMessage }}
-      </p>
+      @if (errorMessage) {
+        <p class="ui-alert ui-alert--error">
+          {{ errorMessage }}
+        </p>
+      }
+      @if (successMessage) {
+        <p class="ui-alert ui-alert--success">
+          {{ successMessage }}
+        </p>
+      }
 
       <form [formGroup]="form" (ngSubmit)="submit()" class="form-layout">
         <section class="form-section">
@@ -156,95 +160,96 @@ const DISCOUNT_PATTERN = /^(?:0(?:\.\d{1,2})?|[1-9]\d*(?:\.\d{1,2})?)$/;
               <div>Acción</div>
             </div>
 
-            <div
-              class="items-table__row"
-              *ngFor="let item of items.controls; let i = index"
-              [formGroupName]="i"
-            >
-              <div class="items-table__cell items-table__cell--product" data-label="Producto">
-                <div class="field field--product">
-                  <app-product-autocomplete
-                    [placeholder]="'Buscar producto por nombre, SKU o codigo de barras'"
-                    [minChars]="2"
-                    [limit]="10"
-                    [activeOnly]="true"
-                    [compact]="true"
-                    [allowClear]="false"
-                    [showSelectedCard]="false"
-                    [selectedProduct]="selectedProducts[i]"
-                    [disabled]="saving"
-                    (productSelected)="onProductSelected(i, $event)"
-                    (cleared)="clearSelectedProduct(i)"
-                  ></app-product-autocomplete>
-                  <small class="field-error" [class.field-error--hidden]="!isItemInvalid(i, 'productId')">
-                    Producto es obligatorio.
-                  </small>
+            @for (item of items.controls; track item; let i = $index) {
+              <div
+                class="items-table__row"
+                [formGroupName]="i"
+              >
+                <div class="items-table__cell items-table__cell--product" data-label="Producto">
+                  <div class="field field--product">
+                    <app-product-autocomplete
+                      [placeholder]="'Buscar producto por nombre, SKU o codigo de barras'"
+                      [minChars]="2"
+                      [limit]="10"
+                      [activeOnly]="true"
+                      [compact]="true"
+                      [allowClear]="false"
+                      [showSelectedCard]="false"
+                      [selectedProduct]="selectedProducts[i]"
+                      [disabled]="saving"
+                      (productSelected)="onProductSelected(i, $event)"
+                      (cleared)="clearSelectedProduct(i)"
+                    ></app-product-autocomplete>
+                    <small class="field-error" [class.field-error--hidden]="!isItemInvalid(i, 'productId')">
+                      Producto es obligatorio.
+                    </small>
+                  </div>
                 </div>
-              </div>
 
-              <div class="items-table__cell items-table__cell--quantity" data-label="Cantidad">
-                <div class="field">
-                  <input
-                    type="text"
-                    inputmode="decimal"
-                    autocomplete="off"
-                    formControlName="quantity"
-                    placeholder="1"
-                    aria-label="Cantidad"
-                    (input)="onQuantityInput(i, $event)"
-                    (keydown)="blockInvalidDecimalKeys($event)"
-                    (blur)="normalizeQuantityOnBlur(i)"
-                  />
-                  <small class="field-error" [class.field-error--hidden]="!isItemInvalid(i, 'quantity')">
-                    Mayor que 0. Max. 1 decimal.
-                  </small>
+                <div class="items-table__cell items-table__cell--quantity" data-label="Cantidad">
+                  <div class="field">
+                    <input
+                      type="text"
+                      inputmode="decimal"
+                      autocomplete="off"
+                      formControlName="quantity"
+                      placeholder="1"
+                      aria-label="Cantidad"
+                      (input)="onQuantityInput(i, $event)"
+                      (keydown)="blockInvalidDecimalKeys($event)"
+                      (blur)="normalizeQuantityOnBlur(i)"
+                    />
+                    <small class="field-error" [class.field-error--hidden]="!isItemInvalid(i, 'quantity')">
+                      Mayor que 0. Max. 1 decimal.
+                    </small>
+                  </div>
                 </div>
-              </div>
 
-              <div class="items-table__cell items-table__cell--price" data-label="P. Unit.">
-                <div class="field field--readonly">
-                  <strong>{{ formatCurrency(itemUnitPrice(i)) }}</strong>
+                <div class="items-table__cell items-table__cell--price" data-label="P. Unit.">
+                  <div class="field field--readonly">
+                    <strong>{{ formatCurrency(itemUnitPrice(i)) }}</strong>
+                  </div>
                 </div>
-              </div>
 
-              <div class="items-table__cell items-table__cell--discount" data-label="Descuento">
-                <div class="field">
-                  <input
-                    type="text"
-                    inputmode="decimal"
-                    autocomplete="off"
-                    formControlName="discountAmount"
-                    placeholder="0.00"
-                    aria-label="Descuento"
-                    (input)="onDiscountInput(i, $event)"
-                    (keydown)="blockInvalidDecimalKeys($event)"
-                    (blur)="normalizeDiscountOnBlur(i)"
-                  />
-                  <small class="field-error" [class.field-error--hidden]="!isDiscountInvalid(i)">
-                    No puede ser negativo ni superar el subtotal.
-                  </small>
+                <div class="items-table__cell items-table__cell--discount" data-label="Descuento">
+                  <div class="field">
+                    <input
+                      type="text"
+                      inputmode="decimal"
+                      autocomplete="off"
+                      formControlName="discountAmount"
+                      placeholder="0.00"
+                      aria-label="Descuento"
+                      (input)="onDiscountInput(i, $event)"
+                      (keydown)="blockInvalidDecimalKeys($event)"
+                      (blur)="normalizeDiscountOnBlur(i)"
+                    />
+                    <small class="field-error" [class.field-error--hidden]="!isDiscountInvalid(i)">
+                      No puede ser negativo ni superar el subtotal.
+                    </small>
+                  </div>
                 </div>
-              </div>
 
-              <div class="items-table__cell items-table__cell--total" data-label="Total">
-                <div class="field field--readonly">
-                  <strong>{{ formatCurrency(lineTotalValue(i)) }}</strong>
+                <div class="items-table__cell items-table__cell--total" data-label="Total">
+                  <div class="field field--readonly">
+                    <strong>{{ formatCurrency(lineTotalValue(i)) }}</strong>
+                  </div>
                 </div>
-              </div>
 
-              <div class="items-table__cell items-table__cell--action" data-label="Acción">
-                <div class="field field--action">
-                  <button
-                    type="button"
-                    class="ui-button ui-button--danger"
-                    (click)="removeItem(i)"
-                    [disabled]="items.length === 1"
-                  >
-                    Quitar
-                  </button>
+                <div class="items-table__cell items-table__cell--action" data-label="Acción">
+                  <div class="field field--action">
+                    <button
+                      type="button"
+                      class="ui-button ui-button--danger"
+                      (click)="removeItem(i)"
+                      [disabled]="items.length === 1"
+                    >
+                      Quitar
+                    </button>
+                  </div>
                 </div>
               </div>
-            </div>
+            }
           </div>
 
           <aside class="totals-panel">

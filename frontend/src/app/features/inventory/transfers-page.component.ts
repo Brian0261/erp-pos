@@ -51,12 +51,16 @@ const UNCERTAIN_TRANSFER = "No se pudo confirmar el resultado. Verifica si la tr
         </div>
       </header>
 
-      <p class="ui-alert ui-alert--success" *ngIf="successMessage">
-        {{ successMessage }}
-      </p>
-      <p class="ui-alert ui-alert--error" *ngIf="errorMessage">
-        {{ errorMessage }}
-      </p>
+      @if (successMessage) {
+        <p class="ui-alert ui-alert--success">
+          {{ successMessage }}
+        </p>
+      }
+      @if (errorMessage) {
+        <p class="ui-alert ui-alert--error">
+          {{ errorMessage }}
+        </p>
+      }
 
       <form [formGroup]="form" (ngSubmit)="submit()" class="transfer-form">
         <section class="transfer-panel">
@@ -72,13 +76,14 @@ const UNCERTAIN_TRANSFER = "No se pudo confirmar el resultado. Verifica si la tr
               <span>Almacén origen *</span>
               <select formControlName="sourceWarehouseId">
                 <option [ngValue]="null">Selecciona un almacén</option>
-                <option
-                  *ngFor="let warehouse of warehouses"
-                  [ngValue]="warehouse.id"
-                  [title]="warehouseTitle(warehouse)"
-                >
-                  {{ warehouseDisplayLabel(warehouse) }}
-                </option>
+                @for (warehouse of warehouses; track warehouse.id) {
+                  <option
+                    [ngValue]="warehouse.id"
+                    [title]="warehouseTitle(warehouse)"
+                  >
+                    {{ warehouseDisplayLabel(warehouse) }}
+                  </option>
+                }
               </select>
               <small class="field-error" [class.field-error--visible]="isInvalid('sourceWarehouseId')">
                 Almacén origen es obligatorio.
@@ -89,21 +94,22 @@ const UNCERTAIN_TRANSFER = "No se pudo confirmar el resultado. Verifica si la tr
               <span>Almacén destino *</span>
               <select formControlName="targetWarehouseId">
                 <option [ngValue]="null">Selecciona un almacén</option>
-                <option
-                  *ngFor="let warehouse of warehouses"
-                  [ngValue]="warehouse.id"
-                  [title]="warehouseTitle(warehouse)"
-                >
-                  {{ warehouseDisplayLabel(warehouse) }}
-                </option>
+                @for (warehouse of warehouses; track warehouse.id) {
+                  <option
+                    [ngValue]="warehouse.id"
+                    [title]="warehouseTitle(warehouse)"
+                  >
+                    {{ warehouseDisplayLabel(warehouse) }}
+                  </option>
+                }
               </select>
               <small class="field-error" [class.field-error--visible]="isInvalid('targetWarehouseId') || form.hasError('sameWarehouses')">
-                <ng-container *ngIf="form.hasError('sameWarehouses')">
+                @if (form.hasError('sameWarehouses')) {
                   Origen y destino deben ser distintos.
-                </ng-container>
-                <ng-container *ngIf="!form.hasError('sameWarehouses')">
+                }
+                @if (!form.hasError('sameWarehouses')) {
                   Almacén destino es obligatorio.
-                </ng-container>
+                }
               </small>
             </label>
 
@@ -184,9 +190,11 @@ const UNCERTAIN_TRANSFER = "No se pudo confirmar el resultado. Verifica si la tr
             <span class="ui-chip ui-chip--neutral">{{ itemsCountLabel }}</span>
           </header>
 
-          <p class="field-error field-error--visible items-error" *ngIf="items.length === 0 && submitAttempted">
-            Agrega al menos un producto para registrar la transferencia.
-          </p>
+          @if (items.length === 0 && submitAttempted) {
+            <p class="field-error field-error--visible items-error">
+              Agrega al menos un producto para registrar la transferencia.
+            </p>
+          }
 
           <div class="ui-table-wrapper transfer-list-wrapper">
             <div class="transfer-list">
@@ -197,42 +205,48 @@ const UNCERTAIN_TRANSFER = "No se pudo confirmar el resultado. Verifica si la tr
               </div>
 
               <div class="transfer-list__body" formArrayName="items">
-                <div class="transfer-list__row" *ngFor="let item of items.controls; let i = index" [formGroupName]="i">
-                  <div class="transfer-list__cell transfer-list__cell--product product-cell">
-                    <strong>{{ item.get('productName')?.value }}</strong>
-                    <span>SKU: {{ item.get('productSku')?.value }}</span>
-                    <span *ngIf="item.get('productBarcode')?.value">Código: {{ item.get('productBarcode')?.value }}</span>
+                @for (item of items.controls; track item; let i = $index) {
+                  <div class="transfer-list__row" [formGroupName]="i">
+                    <div class="transfer-list__cell transfer-list__cell--product product-cell">
+                      <strong>{{ item.get('productName')?.value }}</strong>
+                      <span>SKU: {{ item.get('productSku')?.value }}</span>
+                      @if (item.get('productBarcode')?.value) {
+                        <span>Código: {{ item.get('productBarcode')?.value }}</span>
+                      }
+                    </div>
+                    <div class="transfer-list__cell transfer-list__cell--quantity quantity-cell">
+                      <input
+                        [id]="quantityInputId(i)"
+                        type="text"
+                        inputmode="decimal"
+                        autocomplete="off"
+                        formControlName="quantity"
+                        placeholder="1.0"
+                        (input)="onQuantityInput(i, $event)"
+                        (keydown)="blockInvalidQuantityKeys($event)"
+                        (blur)="normalizeQuantityOnBlur(i)"
+                      />
+                      <small class="field-error field-error--inline" [class.field-error--visible]="isItemQuantityInvalid(i)">
+                        Mayor que 0. Máx. 1 decimal.
+                      </small>
+                    </div>
+                    <div class="transfer-list__cell transfer-list__cell--action action-cell">
+                      <button
+                        type="button"
+                        class="ui-button ui-button--danger"
+                        (click)="removeItem(i)"
+                      >
+                        Quitar
+                      </button>
+                    </div>
                   </div>
-                  <div class="transfer-list__cell transfer-list__cell--quantity quantity-cell">
-                    <input
-                      [id]="quantityInputId(i)"
-                      type="text"
-                      inputmode="decimal"
-                      autocomplete="off"
-                      formControlName="quantity"
-                      placeholder="1.0"
-                      (input)="onQuantityInput(i, $event)"
-                      (keydown)="blockInvalidQuantityKeys($event)"
-                      (blur)="normalizeQuantityOnBlur(i)"
-                    />
-                    <small class="field-error field-error--inline" [class.field-error--visible]="isItemQuantityInvalid(i)">
-                      Mayor que 0. Máx. 1 decimal.
-                    </small>
-                  </div>
-                  <div class="transfer-list__cell transfer-list__cell--action action-cell">
-                    <button
-                      type="button"
-                      class="ui-button ui-button--danger"
-                      (click)="removeItem(i)"
-                    >
-                      Quitar
-                    </button>
-                  </div>
-                </div>
+                }
 
-                <div *ngIf="items.length === 0" class="ui-empty-state transfer-list__empty">
-                  Aún no hay productos. Búscalos arriba y agrégalos a la lista.
-                </div>
+                @if (items.length === 0) {
+                  <div class="ui-empty-state transfer-list__empty">
+                    Aún no hay productos. Búscalos arriba y agrégalos a la lista.
+                  </div>
+                }
               </div>
             </div>
           </div>
