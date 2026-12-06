@@ -23,16 +23,17 @@ import { WarehouseResponse } from "../../inventory/data/inventory.models";
               autocomplete="off"
               (keydown.escape)="handleEscape($event, searchInput)"
             />
-            <button
-              *ngIf="showClearSearch"
-              type="button"
-              class="scan-clear-button"
-              aria-label="Limpiar búsqueda"
-              title="Limpiar búsqueda"
-              (click)="clearSearch.emit(searchInput)"
-            >
-              <span aria-hidden="true">×</span>
-            </button>
+            @if (showClearSearch) {
+              <button
+                type="button"
+                class="scan-clear-button"
+                aria-label="Limpiar búsqueda"
+                title="Limpiar búsqueda"
+                (click)="clearSearch.emit(searchInput)"
+              >
+                <span aria-hidden="true">×</span>
+              </button>
+            }
           </div>
         </label>
 
@@ -62,22 +63,27 @@ import { WarehouseResponse } from "../../inventory/data/inventory.models";
       >
         <span>Búsquedas rápidas</span>
         <div class="quick-search__buttons">
-          <button
-            type="button"
-            class="ui-button quick-search__button"
-            *ngFor="let term of quickSearchTerms.slice(0, 3)"
-            (click)="chooseQuickSearch(term)"
-            [disabled]="loadingSearch"
-          >
-            {{ term }}
-          </button>
+          @for (term of quickSearchTerms.slice(0, 3); track term) {
+            <button
+              type="button"
+              class="ui-button quick-search__button"
+              (click)="chooseQuickSearch(term)"
+              [disabled]="loadingSearch"
+            >
+              {{ term }}
+            </button>
+          }
         </div>
-        <details #moreSearches class="more-searches" *ngIf="quickSearchTerms.length > 3" (keydown.escape)="closeMore($event, moreSearches)">
-          <summary aria-label="Más búsquedas"><span class="more-full">Más búsquedas</span><span class="more-short" aria-hidden="true">Más</span></summary>
-          <div class="more-searches-list">
-            <button type="button" class="ui-button quick-search__button" *ngFor="let term of quickSearchTerms.slice(3)" [disabled]="loadingSearch" (click)="chooseQuickSearch(term, moreSearches)">{{ term }}</button>
-          </div>
-        </details>
+        @if (quickSearchTerms.length > 3) {
+          <details #moreSearches class="more-searches" (keydown.escape)="closeMore($event, moreSearches)">
+            <summary aria-label="Más búsquedas"><span class="more-full">Más búsquedas</span><span class="more-short" aria-hidden="true">Más</span></summary>
+            <div class="more-searches-list">
+              @for (term of quickSearchTerms.slice(3); track term) {
+                <button type="button" class="ui-button quick-search__button" [disabled]="loadingSearch" (click)="chooseQuickSearch(term, moreSearches)">{{ term }}</button>
+              }
+            </div>
+          </details>
+        }
       </section>
     </form>
   `,
