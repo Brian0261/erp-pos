@@ -4,7 +4,7 @@ import { HttpTestingController, provideHttpClientTesting } from "@angular/common
 import { provideZoneChangeDetection } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { provideRouter } from "@angular/router";
-import { of } from "rxjs";
+import { EMPTY, of } from "rxjs";
 
 import { AuthService } from "../../core/auth/auth.service";
 import { ConfirmDialogService } from "../../shared/dialogs/confirm-dialog.service";
@@ -46,7 +46,7 @@ describe("MONEY-QA-0 POS decimal precision reproduction", () => {
       imports: [PosPageComponent],
       providers: [
         provideZoneChangeDetection(), provideRouter([]), provideHttpClient(), provideHttpClientTesting(),
-        { provide: AuthService, useValue: { getToken: () => "synthetic-money-precision-credential",
+        { provide: AuthService, useValue: { credentialChanges$: EMPTY, getToken: () => "synthetic-money-precision-credential",
           me: () => of({ id: "qa-money-precision", roles: ["CAJERO"] }) } },
         { provide: WarehouseService, useValue: { list: () => of([
           { id: 1, code: "QA", name: "Synthetic warehouse", type: "STORE", active: true },
@@ -63,6 +63,7 @@ describe("MONEY-QA-0 POS decimal precision reproduction", () => {
     http = TestBed.inject(HttpTestingController);
     fixture = TestBed.createComponent(PosPageComponent);
     component = fixture.componentInstance;
+    fixture.changeDetectorRef.markForCheck();
     fixture.detectChanges();
     await fixture.whenStable();
   });
@@ -84,8 +85,10 @@ describe("MONEY-QA-0 POS decimal precision reproduction", () => {
     component.setQuantity(0, "3");
     component.setPaymentAmount(0, "0.30");
     component.openCheckoutModal();
+    fixture.changeDetectorRef.markForCheck();
     fixture.detectChanges();
     await fixture.whenStable();
+    fixture.changeDetectorRef.markForCheck();
     fixture.detectChanges();
 
     const displayedTotal = (fixture.nativeElement as HTMLElement)

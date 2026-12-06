@@ -1,5 +1,5 @@
 import { CommonModule } from "@angular/common";
-import { Component, DoCheck, ElementRef, HostListener, OnDestroy, OnInit, ViewChild } from "@angular/core";
+import { ChangeDetectorRef, Component, DoCheck, ElementRef, HostListener, Injector, OnDestroy, OnInit, ViewChild, afterNextRender, inject } from "@angular/core";
 import { FormBuilder, ReactiveFormsModule, Validators } from "@angular/forms";
 import { RouterLink } from "@angular/router";
 import { catchError, defer, EMPTY, map, Observable, Subscription, switchMap, throwError, timeout } from "rxjs";
@@ -442,7 +442,6 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
   private cartCheckRead = new Subscription();
   private cartCheckFingerprint: string | null = null;
   private cartCheckContext: string | null = null;
-  private cartFocusTimer: ReturnType<typeof setTimeout> | undefined;
   private verifiedCartContext: string | null = null;
   private reviewDialogOpen = false;
   private checkoutAfterVerification = false;
@@ -516,9 +515,13 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
   private isHydratingDraft = false;
   private searchGeneration = 0;
   private activeSearch: ProductSearchScope | null = null;
+  private readonly changeDetector = inject(ChangeDetectorRef);
+  private readonly injector = inject(Injector);
   private readonly searchOwner = new CatalogReadOwner(this.authService, () => {
     this.invalidateSearch(true);
-    if (!this.destroyed) this.searchErrorMessage = "La sesión cambió. Vuelve a abrir el POS para buscar productos.";
+    if (this.destroyed) return;
+    this.searchErrorMessage = "La sesión cambió. Vuelve a abrir el POS para buscar productos.";
+    this.changeDetector.markForCheck();
   });
 
   constructor(
@@ -547,7 +550,6 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
   ngOnDestroy(): void {
     this.destroyed = true;
     this.searchOwner.retire();
-    clearTimeout(this.cartFocusTimer);
     this.cancelCartVerification();
     this.cancelRecoverySelection();
     this.subscriptions.unsubscribe();
@@ -626,10 +628,12 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
       this.currentUserId = user.id;
       this.currentUserLoaded = true;
       this.maybeRestoreDraft();
+      this.changeDetector.markForCheck();
     }, () => {
       this.currentUserId = null;
       this.currentUserLoaded = true;
       this.maybeRestoreDraft();
+      this.changeDetector.markForCheck();
     });
   }
 
@@ -1116,6 +1120,7 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
       this.loadingLookup = false;
       this.loadingSearch = false;
       accept(result);
+      this.changeDetector.markForCheck();
     }, error => {
       if (!this.ownsSearch(scope)) return;
       this.loadingLookup = false;
@@ -1124,6 +1129,7 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
       this.searchErrorMessage = toHttpErrorMessage(error, scope.kind === "text"
         ? "No se pudo realizar la búsqueda por nombre."
         : "No se pudo consultar el producto por código.");
+      this.changeDetector.markForCheck();
     }, scope.read);
   }
 
@@ -1231,11 +1237,13 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
       return;
     }
     this.isCheckoutModalOpen = true;
+    this.changeDetector.markForCheck();
   }
 
   closeCheckoutModal(): void {
     this.checkoutAfterVerification = false;
     this.isCheckoutModalOpen = false;
+    this.changeDetector.markForCheck();
   }
 
   addToCart(product: PosProductResponse): void {
@@ -1666,6 +1674,7 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
     if (this.activeSearch) this.invalidateSearch();
     this.cashPhase = "loading";
     this.currentCashSession = null;
+    this.changeDetector.markForCheck();
     this.subscriptions.add(this.cashRegisterService.current().subscribe({
       next: (session) => {
         const open = session?.status === "OPEN" && Number.isSafeInteger(session.id) && session.id > 0;
@@ -1673,12 +1682,14 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
         this.cashPhase = open ? "open" : "error";
         this.cashSessionLoaded = true;
         this.maybeRestoreDraft();
+        this.changeDetector.markForCheck();
       },
       error: (error: unknown) => {
         this.currentCashSession = null;
         this.cashPhase = error instanceof HttpErrorResponse && error.status === 404 && error.error?.message === "No OPEN cash register session for current user" ? "closed" : "error";
         this.cashSessionLoaded = true;
         this.maybeRestoreDraft();
+        this.changeDetector.markForCheck();
       },
     }));
   }
@@ -1752,7 +1763,10 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
       this.bindRecovery(this.currentCashSession?.id ?? null);
       this.deliveryCandidate = { operationId: payload.operationId, token: this.authService.getToken()! };
       this.submitConfirmedSale(payload);
-    }).finally(() => this.confirmingSale = false);
+    }).finally(() => {
+      this.confirmingSale = false;
+      if (!this.destroyed) this.changeDetector.markForCheck();
+    });
   }
 
   private buildSaleRequest(operationId: string): CreateSaleRequest {
@@ -1784,6 +1798,7 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
       this.pendingPreparedVerified = false;
       this.preparationRejected = false;
       this.rejectedPreparationToken = null;
+      this.changeDetector.markForCheck();
       let preparationConfirmed = prepared;
       this.subscriptions.add(this.withVerifiedIdentity(this.receiptRecovery!, context => {
         const prepare = prepared ? defer(() => {
@@ -1806,6 +1821,7 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
               if (operation.state !== "PREPARED") {
                 this.submitting = false;
                 this.applyServerOperation(operation);
+                this.changeDetector.markForCheck();
                 return EMPTY;
               }
               preparationConfirmed = true;
@@ -1833,11 +1849,15 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
           this.deliveryCandidate = null;
           this.persistDraftState();
           this.continueReceiptRecovery(sale.saleNumber);
+          this.changeDetector.markForCheck();
         },
         error: (error: unknown) => {
           this.submitting = false;
           this.deliveryCandidate = null;
-          if (!this.requireRecoveryBinding()) return;
+          if (!this.requireRecoveryBinding()) {
+            if (!this.destroyed) this.changeDetector.markForCheck();
+            return;
+          }
           const response = error as HttpErrorResponse;
           const priceConflict = response.status === 409 && response.error?.code === "PRICE_CONFIRMATION_REQUIRED";
           // A confirmed preparation survives checkout rejection; only a separate NOT_STORED certificate proves absence.
@@ -1867,6 +1887,7 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
             "No se pudo registrar la venta.",
           );
           this.persistDraftState();
+          this.changeDetector.markForCheck();
         },
       }));
   }
@@ -1877,12 +1898,21 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
     if (!recovery || !request) return;
     this.submitting = true;
     this.preparationRejected = false;
+    this.changeDetector.markForCheck();
     this.subscriptions.add(this.withVerifiedIdentity(recovery, context => this.saleOperations.get(request.operationId, context)).subscribe({
-      next: operation => { this.submitting = false; this.applyServerOperation(operation); },
-      error: error => { this.submitting = false; this.preparationMissing = error instanceof HttpErrorResponse && error.status === 404;
+      next: operation => {
+        this.submitting = false;
+        this.applyServerOperation(operation);
+        this.changeDetector.markForCheck();
+      },
+      error: error => {
+        this.submitting = false;
+        this.preparationMissing = error instanceof HttpErrorResponse && error.status === 404;
         this.errorMessage = this.isAuthenticationRecoveryError(error) ? new BoundAuthSessionError().message
           : this.preparationMissing ? "No se encontró una preparación propia. Puedes preparar explícitamente la misma identidad; no se ejecutó ningún cobro."
-          : toHttpErrorMessage(error, "No se pudo consultar el resultado. Conserva la misma operación."); },
+          : toHttpErrorMessage(error, "No se pudo consultar el resultado. Conserva la misma operación.");
+        this.changeDetector.markForCheck();
+      },
     }));
   }
 
@@ -2022,6 +2052,7 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
   private readRecoverySelection(selection: NonNullable<PosPageComponent["recoveryAdoption"]>, accept: (operation: SaleOperation) => void): void {
     if (!this.validRecoverySelection(selection)) return;
     this.submitting = true; this.selectionBusy = true;
+    this.changeDetector.markForCheck();
     this.selectionReads.add(defer(() => {
       const context = createBoundAuthContext(selection.token);
       return this.authService.me(context).pipe(switchMap(actor => {
@@ -2035,10 +2066,12 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
     }).subscribe({ next: result => {
       this.selectionBusy = false; this.submitting = false;
       if (this.validRecoverySelection(selection)) accept(result);
+      this.changeDetector.markForCheck();
     }, error: error => {
       this.selectionBusy = false; this.submitting = false;
       const message = toHttpErrorMessage(error, "No se pudo verificar esta preparación. Tu compra no se modificó.");
       if (this.recoveryAdoption) this.recoverySelectionError = message; else this.errorMessage = message;
+      this.changeDetector.markForCheck();
     } }));
   }
 
@@ -2176,7 +2209,13 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
         this.recoveryBinding = null;
         this.pendingPreparedVerified = false;
         if (!this.foreignDraftPreserved) this.posStateService.clearAll(); this.warningMessage = "Operación conservada en Operaciones pendientes. Puedes preparar otra compra."; this.errorMessage = "";
-      }, error: error => { this.submitting = false; this.errorMessage = toHttpErrorMessage(error, "Verifica primero que la operación está conservada en el servidor."); },
+        this.changeDetector.markForCheck();
+      },
+      error: error => {
+        this.submitting = false;
+        this.errorMessage = toHttpErrorMessage(error, "Verifica primero que la operación está conservada en el servidor.");
+        this.changeDetector.markForCheck();
+      },
     }));
   }
 
@@ -2217,6 +2256,7 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
         this.warehouses = warehouses;
         this.warehousesLoaded = true;
         this.maybeRestoreDraft();
+        this.changeDetector.markForCheck();
       },
       error: (error: unknown) => {
         this.errorMessage = toHttpErrorMessage(
@@ -2225,6 +2265,7 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
         );
         this.warehousesLoaded = true;
         this.maybeRestoreDraft();
+        this.changeDetector.markForCheck();
       },
     });
   }
@@ -2299,12 +2340,14 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
     this.cartCheckContext = this.cartVerificationContext();
     this.cartCheckPhase = "checking"; this.cartCheckMessage = "Verificando condiciones de la compra…"; this.revalidating = true;
     this.draftReviewMessage = "";
+    this.changeDetector.markForCheck();
     const valid = () => !this.destroyed && generation === this.cartCheckGeneration && fingerprint === this.cartVerificationFingerprint()
       && !this.pendingSaleRequest && !this.receiptRecovery && !this.pendingOwnerBlocked;
     const stale = () => {
       if (generation !== this.cartCheckGeneration || this.destroyed) return;
       this.cancelCartVerification(); this.cartCheckPhase = "stale";
       this.cartCheckMessage = "La compra o la sesión cambió. La propuesta anterior no se aplicó; comprueba nuevamente.";
+      this.changeDetector.markForCheck();
     };
     const context = createBoundAuthContext(token);
     this.cartCheckRead.add(this.authService.me(context).pipe(switchMap(actor => {
@@ -2318,7 +2361,9 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
           const review = reviewCartConditions(original, products);
           if (review.issues.length) {
             this.cartCheckPhase = "blocked"; this.cartCheckMessage = review.issues.join("\n");
-            this.cartCheckFingerprint = null; this.checkoutAfterVerification = false; return;
+            this.cartCheckFingerprint = null; this.checkoutAfterVerification = false;
+            this.changeDetector.markForCheck();
+            return;
           }
           const apply = () => {
             if (!valid()) { stale(); return; }
@@ -2330,9 +2375,13 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
             this.persistDraftState();
             if (open) this.isCheckoutModalOpen = true;
             else if (this.reviewDialogOpen) {
-              clearTimeout(this.cartFocusTimer);
-              this.cartFocusTimer = setTimeout(() => { if (!this.destroyed && !this.isCheckoutModalOpen) this.checkoutLauncher?.nativeElement.focus(); }, 0);
+              afterNextRender(() => {
+                if (!this.destroyed && generation === this.cartCheckGeneration && !this.isCheckoutModalOpen) {
+                  this.checkoutLauncher?.nativeElement.focus();
+                }
+              }, { injector: this.injector });
             }
+            this.changeDetector.markForCheck();
           };
           if (!review.differences.length) { apply(); return; }
           this.cartCheckPhase = "changes"; this.cartCheckMessage = "Hay cambios pendientes. Revisa las condiciones antes de cobrar.";
@@ -2348,6 +2397,7 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
             paymentMessage = "Revisa los montos de pago en el cobro. No se pudo calcular el saldo ni el vuelto; los valores ingresados se conservan.";
           }
           this.reviewDialogOpen = true;
+          this.changeDetector.markForCheck();
           void this.confirmDialog.confirm({ title: "Se actualizaron condiciones de tu compra",
             description: review.differences.join("\n") + "\nTotal anterior: " + oldTotal + ". Total propuesto: S/ " + decimalText(total)
               + ".\nCantidades, descuentos y pagos se conservan. " + paymentMessage + "\nSin aplicar los cambios, el cobro seguirá pendiente de verificación.",
@@ -2357,17 +2407,29 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
             if (accepted) apply();
             else {
               this.cartCheckFingerprint = null; this.checkoutAfterVerification = false;
-              clearTimeout(this.cartFocusTimer);
-              this.cartFocusTimer = setTimeout(() => { if (!this.destroyed && !this.isCheckoutModalOpen) this.priceReviewButtonRef?.nativeElement.focus(); }, 0);
+              afterNextRender(() => {
+                if (!this.destroyed && generation === this.cartCheckGeneration && !this.isCheckoutModalOpen) {
+                  this.priceReviewButtonRef?.nativeElement.focus();
+                }
+              }, { injector: this.injector });
             }
           })
-            .finally(() => { if (generation === this.cartCheckGeneration) this.reviewDialogOpen = false; });
-        } catch { this.cartCheckPhase = "error"; this.cartCheckMessage = "No pudimos verificar tu compra. Conservamos tus productos y pagos. Vuelve a comprobar las condiciones antes de cobrar"; this.cartCheckFingerprint = null; this.checkoutAfterVerification = false; }
+            .finally(() => {
+              if (generation !== this.cartCheckGeneration || this.destroyed) return;
+              this.reviewDialogOpen = false;
+              this.changeDetector.markForCheck();
+            });
+        } catch {
+          this.cartCheckPhase = "error"; this.cartCheckMessage = "No pudimos verificar tu compra. Conservamos tus productos y pagos. Vuelve a comprobar las condiciones antes de cobrar";
+          this.cartCheckFingerprint = null; this.checkoutAfterVerification = false;
+          this.changeDetector.markForCheck();
+        }
       },
       error: () => {
         if (!valid()) { stale(); return; }
         this.revalidating = false; this.cartCheckPhase = "error"; this.cartCheckFingerprint = null; this.checkoutAfterVerification = false;
         this.cartCheckMessage = "No pudimos verificar tu compra. Conservamos tus productos y pagos. Vuelve a comprobar las condiciones antes de cobrar";
+        this.changeDetector.markForCheck();
       }
     }));
   }
@@ -2376,9 +2438,11 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
     this.billingSeriesService.list().subscribe({
       next: (rows) => {
         this.billingSeriesRows = rows.filter((row) => row.active);
+        this.changeDetector.markForCheck();
       },
       error: () => {
         this.billingSeriesRows = [];
+        this.changeDetector.markForCheck();
       },
     });
   }
@@ -2447,17 +2511,17 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
     }
     this.showGoToBillingAction = false;
     this.resetDraftAfterCheckout(true);
+    this.changeDetector.markForCheck();
     const result = this.visibleRecoveryResult, fingerprint = this.recoveryDraftFingerprint();
     if (result) {
-      clearTimeout(this.cartFocusTimer);
-      this.cartFocusTimer = setTimeout(() => {
+      afterNextRender(() => {
         if (this.visibleRecoveryResult === result && fingerprint === this.recoveryDraftFingerprint()
             && !this.isCheckoutModalOpen && !this.isFullCartOpen) {
           const notice = this.recoveryResultNotice?.nativeElement;
           notice?.focus({ preventScroll: true });
           notice?.scrollIntoView({ block: "center" });
         }
-      }, 0);
+      }, { injector: this.injector });
     }
   }
 
@@ -2487,7 +2551,10 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
       this.persistDraftState();
       return this.electronicDocumentService.createFromSale(context.saleId!, context.payload!, authContext);
     }).subscribe({
-      next: document => this.acceptRecoveredDocument(document, context),
+      next: document => {
+        this.acceptRecoveredDocument(document, context);
+        this.changeDetector.markForCheck();
+      },
       error: error => {
         this.submitting = false;
         this.successMessage = "";
@@ -2495,6 +2562,7 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
         this.showGoToBillingAction = true;
         // The durable marker is intentionally kept: a failed response is not proof of absence.
         if (!this.isAuthenticationRecoveryError(error)) this.queryReceiptResult();
+        this.changeDetector.markForCheck();
       },
     }));
   }
@@ -2506,7 +2574,11 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
     this.subscriptions.add(this.withVerifiedIdentity(context, authContext =>
       this.saleOperations.get(context.operationId!, authContext)).subscribe({
       next: operation => {
-        if (!this.operationMatchesBinding(operation)) { this.submitting = false; return; }
+        if (!this.operationMatchesBinding(operation)) {
+          this.submitting = false;
+          this.changeDetector.markForCheck();
+          return;
+        }
         const sameOperation = operation.operationId === context.operationId && operation.saleId === context.saleId && operation.state === "COMPLETED";
         const serverIntent = operation.receiptIntent;
         const normalized = (value: string | null | undefined) => value?.trim() || null;
@@ -2536,6 +2608,7 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
             : "No se encontró un comprobante compatible de forma inequívoca. El resultado sigue pendiente; revisa Comprobantes. No se repetirá su creación.";
           this.showGoToBillingAction = true;
         }
+        this.changeDetector.markForCheck();
       },
       error: error => {
         this.submitting = false;
@@ -2544,6 +2617,7 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
         this.warningMessage = this.isAuthenticationRecoveryError(error) ? new BoundAuthSessionError().message
           : "No se pudo consultar el comprobante. La operación sigue conservada; revisa Comprobantes antes de continuar.";
         this.showGoToBillingAction = true;
+        this.changeDetector.markForCheck();
       },
     }));
   }

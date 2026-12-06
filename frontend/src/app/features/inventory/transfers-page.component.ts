@@ -1,6 +1,6 @@
 import { CommonModule } from "@angular/common";
 import { HttpContext, HttpErrorResponse } from "@angular/common/http";
-import { Component, HostListener, OnDestroy, OnInit, ViewChild } from "@angular/core";
+import { ChangeDetectorRef, inject, Component, HostListener, OnDestroy, OnInit, ViewChild } from "@angular/core";
 import {
   FormArray,
   FormBuilder,
@@ -561,6 +561,8 @@ export class TransfersPageComponent implements OnInit, OnDestroy {
     return this.transferIntent?.dispatched === true;
   }
 
+  private readonly changeDetector = inject(ChangeDetectorRef);
+
   constructor(
     private readonly formBuilder: FormBuilder,
     private readonly warehouseService: WarehouseService,
@@ -1027,9 +1029,11 @@ export class TransfersPageComponent implements OnInit, OnDestroy {
       .subscribe({
         next: (warehouses) => {
           this.warehouses = warehouses;
+          this.changeDetector.markForCheck();
         },
         error: (error: unknown) => {
           this.errorMessage = toHttpErrorMessage(error, "No se pudieron cargar almacenes.");
+          this.changeDetector.markForCheck();
         },
       });
   }

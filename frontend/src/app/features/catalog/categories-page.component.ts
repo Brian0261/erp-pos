@@ -1,5 +1,5 @@
 import { CommonModule } from "@angular/common";
-import { Component, OnInit } from "@angular/core";
+import { ChangeDetectorRef, inject, Component, OnInit } from "@angular/core";
 import { FormBuilder, ReactiveFormsModule, Validators } from "@angular/forms";
 
 import { Category } from "./data/catalog.models";
@@ -298,6 +298,8 @@ export class CategoriesPageComponent implements OnInit {
   successMessage = "";
   editingCategoryId: number | null = null;
 
+  private readonly changeDetector = inject(ChangeDetectorRef);
+
   constructor(
     private readonly formBuilder: FormBuilder,
     private readonly categoryService: CategoryService,
@@ -444,12 +446,14 @@ export class CategoriesPageComponent implements OnInit {
     this.categoryService.list().subscribe({
       next: (categories) => {
         this.categories = categories;
+        this.changeDetector.markForCheck();
       },
       error: (error: unknown) => {
         this.errorMessage = toHttpErrorMessage(
           error,
           "No se pudieron cargar las categorias.",
         );
+        this.changeDetector.markForCheck();
       },
     });
   }

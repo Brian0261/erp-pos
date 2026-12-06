@@ -1,5 +1,5 @@
 import { CommonModule } from "@angular/common";
-import { Component, OnInit } from "@angular/core";
+import { ChangeDetectorRef, Component, OnInit, inject } from "@angular/core";
 import { FormBuilder, ReactiveFormsModule } from "@angular/forms";
 import { RouterLink } from "@angular/router";
 import { forkJoin } from "rxjs";
@@ -357,6 +357,8 @@ export class PurchaseOrdersPageComponent implements OnInit {
   errorMessage = "";
   successMessage = "";
 
+  private readonly changeDetector = inject(ChangeDetectorRef);
+
   constructor(
     private readonly formBuilder: FormBuilder,
     private readonly purchaseOrderService: PurchaseOrderService,
@@ -525,9 +527,11 @@ export class PurchaseOrdersPageComponent implements OnInit {
         this.canManage = user.roles.some((role) =>
           ["ADMIN", "ALMACENERO"].includes(role),
         );
+        this.changeDetector.markForCheck();
       },
       error: () => {
         this.canManage = false;
+        this.changeDetector.markForCheck();
       },
     });
   }
@@ -545,12 +549,14 @@ export class PurchaseOrdersPageComponent implements OnInit {
             item.name?.trim() || item.code?.trim() || `Almacen #${item.id}`,
           ]),
         );
+        this.changeDetector.markForCheck();
       },
       error: (error: unknown) => {
         this.errorMessage = toHttpErrorMessage(
           error,
           "No se pudieron cargar proveedores y almacenes.",
         );
+        this.changeDetector.markForCheck();
       },
     });
   }
@@ -573,6 +579,7 @@ export class PurchaseOrdersPageComponent implements OnInit {
         next: (orders) => {
           this.loading = false;
           this.orders = orders;
+          this.changeDetector.markForCheck();
         },
         error: (error: unknown) => {
           this.loading = false;
@@ -580,6 +587,7 @@ export class PurchaseOrdersPageComponent implements OnInit {
             error,
             "No se pudo cargar la lista de ordenes.",
           );
+          this.changeDetector.markForCheck();
         },
       });
   }

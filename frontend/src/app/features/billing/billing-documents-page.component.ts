@@ -1,6 +1,6 @@
 import { CommonModule } from "@angular/common";
 import { HttpErrorResponse } from "@angular/common/http";
-import { Component, OnInit } from "@angular/core";
+import { ChangeDetectorRef, Component, OnInit, inject } from "@angular/core";
 import { FormBuilder, ReactiveFormsModule } from "@angular/forms";
 import { Router, RouterLink } from "@angular/router";
 
@@ -567,6 +567,8 @@ export class BillingDocumentsPageComponent implements OnInit {
   successMessage = "";
   existingDocumentId: number | null = null;
 
+  private readonly changeDetector = inject(ChangeDetectorRef);
+
   constructor(
     private readonly formBuilder: FormBuilder,
     private readonly authService: AuthService,
@@ -589,9 +591,11 @@ export class BillingDocumentsPageComponent implements OnInit {
         }
 
         this.loadDocuments();
+        this.changeDetector.markForCheck();
       },
       error: () => {
         this.permissionMessage = "No se pudo validar permisos del usuario.";
+        this.changeDetector.markForCheck();
       },
     });
   }
@@ -789,6 +793,7 @@ export class BillingDocumentsPageComponent implements OnInit {
         next: (rows) => {
           this.loading = false;
           this.documents = this.applyClientFilters(rows);
+          this.changeDetector.markForCheck();
         },
         error: (error: unknown) => {
           this.loading = false;
@@ -796,6 +801,7 @@ export class BillingDocumentsPageComponent implements OnInit {
             error,
             "No se pudo cargar el listado de comprobantes.",
           );
+          this.changeDetector.markForCheck();
         },
       });
   }

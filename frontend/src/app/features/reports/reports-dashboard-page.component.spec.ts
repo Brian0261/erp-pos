@@ -1,12 +1,12 @@
 import { BOUND_AUTH_CREDENTIALS } from '../../core/auth/bound-auth-context';
 import { jwtInterceptor } from '../../core/interceptors/jwt.interceptor';
-import { provideHttpClient, withInterceptors } from '@angular/common/http';
+import { HttpInterceptorFn, provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { provideZoneChangeDetection } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { Subject } from 'rxjs';
+import { EMPTY, Subject, finalize, share } from 'rxjs';
 import { UserProfile } from '../../core/auth/auth.models';
 import { AuthService } from '../../core/auth/auth.service';
 import { ReportsDashboardPageComponent } from './reports-dashboard-page.component';
@@ -33,7 +33,7 @@ describe('ReportsDashboardPageComponent', () => {
       providers: [
         provideZoneChangeDetection(),
         provideRouter([]),
-        { provide: AuthService, useValue: { getToken: () => 'synthetic-existing-reports-owner', me: () => profile.asObservable() } },
+        { provide: AuthService, useValue: { credentialChanges$: EMPTY, getToken: () => 'synthetic-existing-reports-owner', me: () => profile.asObservable() } },
       ],
     });
     fixture = TestBed.createComponent(ReportsDashboardPageComponent);
@@ -154,13 +154,24 @@ describe('S2 Reports dashboard ownership in Chromium', () => {
   let http: HttpTestingController;
   let auth: AuthService;
   let previous: string | null;
+  let keepProfileResponse: boolean;
+  let profileReleased: ReturnType<typeof vi.fn<() => void>>;
 
   beforeEach(() => {
     previous = localStorage.getItem(key);
     localStorage.setItem(key, owner);
+    keepProfileResponse = false;
+    profileReleased = vi.fn();
+    // For the late-response tests, keep the transport alive after the view unsubscribes.
+    const keepLateResponse: HttpInterceptorFn = (request, next) => {
+      const response = next(request);
+      return keepProfileResponse && request.url === profileUrl
+        ? response.pipe(share({ resetOnRefCountZero: false }), finalize(() => profileReleased()))
+        : response;
+    };
     TestBed.configureTestingModule({
       imports: [ReportsDashboardPageComponent],
-      providers: [provideRouter([]), provideZoneChangeDetection(), provideHttpClient(withInterceptors([jwtInterceptor])),
+      providers: [provideRouter([]), provideZoneChangeDetection(), provideHttpClient(withInterceptors([keepLateResponse, jwtInterceptor])),
         provideHttpClientTesting()],
     });
     auth = TestBed.inject(AuthService);
@@ -204,12 +215,15 @@ describe('S2 Reports dashboard ownership in Chromium', () => {
   });
 
   it.each([false, true])('S2 C2 drops dashboard profile A after same-document login B, error=%s', failed => {
+    keepProfileResponse = true;
     const fixture = start();
     const request = http.expectOne(profileUrl);
     const context = request.request.context.get(BOUND_AUTH_CREDENTIALS);
     expect(request.request.headers.get('Authorization')).toBe('Bearer ' + owner);
     auth.login({ usernameOrEmail: 'synthetic', password: 'synthetic-only' }).subscribe();
     http.expectOne('/api/v1/auth/login').flush({ accessToken: replacement, tokenType: 'Bearer', expiresAt: '2032-12-31T00:00:00Z', user: profile });
+    expect(profileReleased).toHaveBeenCalledTimes(1);
+    expect(request.cancelled).toBe(false);
     if (failed) request.flush({}, { status: 401, statusText: 'Synthetic' });
     else request.flush(profile);
     fixture.detectChanges();
@@ -259,15 +273,17 @@ describe('S2 Reports dashboard ownership in Chromium', () => {
     }
   });
 
-  it('S2 clears eight already rendered cards on same-document logout at the next check', () => {
+  it('S2 clears eight already rendered cards on same-document logout at the next check', async () => {
     const fixture = start();
     http.expectOne(profileUrl).flush(profile);
-    fixture.detectChanges();
+    fixture.autoDetectChanges();
+    await fixture.whenStable();
     expect(fixture.nativeElement.querySelectorAll('.report-card')).toHaveLength(8);
     auth.logout();
     expect(fixture.nativeElement.querySelectorAll('.report-card')).toHaveLength(8);
-    fixture.detectChanges();
+    await fixture.whenStable();
     expectInactive(fixture);
+    http.expectNone(profileUrl);
   });
 
   it('clears idle visible cards after login inside Angular without a manual fixture check', async () => {

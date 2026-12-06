@@ -1,5 +1,5 @@
 import { CommonModule } from "@angular/common";
-import { Component, OnDestroy, OnInit } from "@angular/core";
+import { ChangeDetectorRef, Component, OnDestroy, OnInit, inject } from "@angular/core";
 import { FormBuilder, ReactiveFormsModule, Validators } from "@angular/forms";
 import { RouterLink } from "@angular/router";
 import { catchError, forkJoin, of } from "rxjs";
@@ -557,6 +557,8 @@ export class BillingConfigPageComponent implements OnInit, OnDestroy {
   errorMessage = "";
   successMessage = "";
 
+  private readonly changeDetector = inject(ChangeDetectorRef);
+
   constructor(
     private readonly formBuilder: FormBuilder,
     private readonly authService: AuthService,
@@ -590,6 +592,7 @@ export class BillingConfigPageComponent implements OnInit, OnDestroy {
     this.initialLoaderTimer = window.setTimeout(() => {
       if (this.initialLoading) {
         this.showInitialLoader = true;
+        this.changeDetector.markForCheck();
       }
     }, 280);
 
@@ -602,11 +605,13 @@ export class BillingConfigPageComponent implements OnInit, OnDestroy {
             "Solo ADMIN puede editar configuracion tributaria.";
           this.form.disable();
           this.finishInitialLoad();
+          this.changeDetector.markForCheck();
           return;
         }
 
         this.form.enable();
         this.loadProfile(true);
+        this.changeDetector.markForCheck();
       },
       error: () => {
         this.initialLoadError = "No se pudo validar permisos del usuario.";
@@ -618,6 +623,7 @@ export class BillingConfigPageComponent implements OnInit, OnDestroy {
           window.clearTimeout(this.initialLoaderTimer);
           this.initialLoaderTimer = null;
         }
+        this.changeDetector.markForCheck();
       },
     });
   }
@@ -758,6 +764,7 @@ export class BillingConfigPageComponent implements OnInit, OnDestroy {
         if (isInitial) {
           this.finishInitialLoad();
         }
+        this.changeDetector.markForCheck();
       },
       error: (error: unknown) => {
         this.loading = false;
@@ -777,6 +784,7 @@ export class BillingConfigPageComponent implements OnInit, OnDestroy {
           return;
         }
         this.errorMessage = message;
+        this.changeDetector.markForCheck();
       },
     });
   }

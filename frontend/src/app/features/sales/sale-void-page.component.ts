@@ -1,6 +1,6 @@
 import { HttpErrorResponse } from "@angular/common/http";
 import { CommonModule } from "@angular/common";
-import { afterNextRender, Component, DestroyRef, DoCheck, ElementRef, HostListener, inject, Injector, OnDestroy, OnInit, ViewChild } from "@angular/core";
+import { afterNextRender, ChangeDetectorRef, Component, DestroyRef, DoCheck, ElementRef, HostListener, inject, Injector, OnDestroy, OnInit, ViewChild } from "@angular/core";
 import { FormBuilder, ReactiveFormsModule, Validators } from "@angular/forms";
 import { ActivatedRoute, Router, RouterLink } from "@angular/router";
 import { firstValueFrom, forkJoin, Observable, Subject, Subscription, takeUntil, timeout } from "rxjs";
@@ -254,6 +254,7 @@ export class SaleVoidPageComponent implements OnInit, DoCheck, OnDestroy {
   @ViewChild("voidTitle") private voidTitle?: ElementRef<HTMLHeadingElement>;
   @ViewChild("confirmTrigger") private confirmTrigger?: ElementRef<HTMLButtonElement>;
   private readonly injector = inject(Injector);
+  private readonly changeDetector = inject(ChangeDetectorRef);
   private readonly destroyRef = inject(DestroyRef);
   readonly voidEffects = "Se repondrán las cantidades vendidas al inventario y la venta dejará de computar en el cálculo de su sesión de caja. Los pagos históricos se conservan. Esta operación no realiza reembolsos automáticos ni anula el comprobante electrónico.";
   readonly voidForm = this.formBuilder.nonNullable.group({
@@ -297,6 +298,7 @@ export class SaleVoidPageComponent implements OnInit, DoCheck, OnDestroy {
 
   ngOnInit(): void {
     this.credential = this.authService.getToken();
+    this.subscriptions.add(this.authService.credentialChanges$.subscribe(() => this.checkSession()));
     this.subscriptions.add(this.route.paramMap.subscribe(params => {
       this.clearProtected();
       const raw = params.get("id");
@@ -311,10 +313,12 @@ export class SaleVoidPageComponent implements OnInit, DoCheck, OnDestroy {
   @HostListener("window:focus")
   checkSession(): void {
     const token = this.authService.getToken();
-    if (this.credential === token) return;
+    if (!this.credential || this.credential === token) return;
+    this.credential = null;
     this.attempts.sessionFor(token);
     this.clearProtected();
     this.errorMessage = "La sesión cambió. Vuelve a abrir la venta con la sesión actual.";
+    this.changeDetector.markForCheck();
   }
 
   private clearProtected(): void {
@@ -406,6 +410,7 @@ export class SaleVoidPageComponent implements OnInit, DoCheck, OnDestroy {
       if (outcome.kind === "uncertain") {
         this.verificationMessage = "La venta aún figura registrada. El resultado del intento sigue por verificar.";
       }
+      this.changeDetector.markForCheck();
     });
     return true;
   }
@@ -423,12 +428,16 @@ export class SaleVoidPageComponent implements OnInit, DoCheck, OnDestroy {
       session: this.attempts.sessionFor(this.credential), cancelled: new Subject<void>() };
     this.scope = scope;
     this.loading = true;
+    this.changeDetector.markForCheck();
     try {
       await this.verifyEligibility(scope, previousAttempt?.kind === "rejected" ? previousAttempt : undefined);
     } catch (error) {
       this.readFailure(scope, error);
     } finally {
-      if (this.current(scope)) this.loading = false;
+      if (this.current(scope)) {
+        this.loading = false;
+        this.changeDetector.markForCheck();
+      }
     }
   }
 
@@ -439,12 +448,14 @@ export class SaleVoidPageComponent implements OnInit, DoCheck, OnDestroy {
       this.expired = true;
       this.clearProtected();
       this.errorMessage = "Sesión vencida. Inicia sesión para verificar la venta.";
+      this.changeDetector.markForCheck();
       return;
     }
     this.eligible = false;
     this.canReload = ![403, 404, 422].includes(status ?? 0);
     this.errorMessage = status === 403 || status === 422 ? "No tienes permiso para verificar la anulación de esta venta."
       : "No se pudieron verificar la venta, la caja y el comprobante. La anulación está bloqueada.";
+    this.changeDetector.markForCheck();
   }
 
   private showRejection(scope: VoidScope, error: HttpErrorResponse): void {
@@ -510,7 +521,10 @@ export class SaleVoidPageComponent implements OnInit, DoCheck, OnDestroy {
         }
       }
     } finally {
-      if (this.current(scope)) this.submitting = false;
+      if (this.current(scope)) {
+        this.submitting = false;
+        this.changeDetector.markForCheck();
+      }
       if (restoreFocus) this.restoreConfirmationFocus(scope);
     }
   }
@@ -534,6 +548,7 @@ export class SaleVoidPageComponent implements OnInit, DoCheck, OnDestroy {
     if (!scope || !key || !this.current(scope) || this.verifying || this.attemptState !== "uncertain") return;
     this.verifying = true;
     this.verificationMessage = "Consultando el estado actual de la venta…";
+    this.changeDetector.markForCheck();
     try {
       const sale = await this.read(this.salesService.getById(scope.id, createBoundAuthContext(scope.token)), scope);
       if (!this.current(scope)) return;
@@ -547,7 +562,10 @@ export class SaleVoidPageComponent implements OnInit, DoCheck, OnDestroy {
       if ((error as { status?: number } | null)?.status === 401) this.readFailure(scope, error);
       else this.verificationMessage = "No se pudo verificar el estado de la venta. Puedes consultar de nuevo.";
     } finally {
-      if (this.current(scope)) this.verifying = false;
+      if (this.current(scope)) {
+        this.verifying = false;
+        this.changeDetector.markForCheck();
+      }
     }
   }
 

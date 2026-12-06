@@ -2,7 +2,7 @@ import { Subscription } from "rxjs";
 import { createBoundAuthContext } from "../../core/auth/bound-auth-context";
 import { formatCommercialDay, isCommercialDate } from "../../shared/utils/commercial-date";
 import { CommonModule } from "@angular/common";
-import { Component, DoCheck, HostListener, OnDestroy, OnInit } from "@angular/core";
+import { ChangeDetectorRef, inject, Component, DoCheck, HostListener, OnDestroy, OnInit } from "@angular/core";
 import { FormBuilder, ReactiveFormsModule } from "@angular/forms";
 
 import { AuthService } from "../../core/auth/auth.service";
@@ -222,9 +222,11 @@ export class SalesReportPageComponent implements OnInit, OnDestroy, DoCheck {
   @HostListener("window:storage")
   @HostListener("window:focus")
   checkSession(): void {
-    if (this.credential === this.authService.getToken()) return;
+    if (!this.credential || this.credential === this.authService.getToken()) return;
+    this.credential = null;
     this.generation++; this.request.unsubscribe(); this.profile.unsubscribe(); this.report = null; this.canView = false; this.loading = false;
     this.permissionMessage = "La sesión cambió. Vuelve a abrir el reporte.";
+    this.changeDetector.markForCheck();
   }
   ngOnDestroy(): void { this.destroyed = true; this.generation++; this.request.unsubscribe(); this.profile.unsubscribe(); }
   loading = false;
@@ -232,6 +234,8 @@ export class SalesReportPageComponent implements OnInit, OnDestroy, DoCheck {
 
   permissionMessage = "";
   errorMessage = "";
+
+  private readonly changeDetector = inject(ChangeDetectorRef);
 
   constructor(
     private readonly formBuilder: FormBuilder,
@@ -242,7 +246,8 @@ export class SalesReportPageComponent implements OnInit, OnDestroy, DoCheck {
   ngOnInit(): void {
     this.credential = this.authService.getToken();
     if (!this.credential) { this.permissionMessage = "Inicia sesión para consultar el reporte."; return; }
-    this.profile = this.authService.me(createBoundAuthContext(this.credential)).subscribe({
+    this.profile.add(this.authService.credentialChanges$.subscribe(() => this.checkSession()));
+    this.profile.add(this.authService.me(createBoundAuthContext(this.credential)).subscribe({
       next: (user) => {
         if (!this.current()) return;
         this.canView = user.roles.some((role) =>
@@ -260,7 +265,7 @@ export class SalesReportPageComponent implements OnInit, OnDestroy, DoCheck {
         if (!this.current()) return;
         this.permissionMessage = "No se pudo validar permisos del usuario.";
       },
-    });
+    }));
   }
 
   applyFilters(): void {
@@ -298,6 +303,7 @@ export class SalesReportPageComponent implements OnInit, OnDestroy, DoCheck {
           if (!this.current(generation)) return;
           this.loading = false;
           this.report = this.normalizeReport(response);
+          this.changeDetector.markForCheck();
         },
         error: (error: unknown) => {
           if (!this.current(generation)) return;
@@ -306,6 +312,7 @@ export class SalesReportPageComponent implements OnInit, OnDestroy, DoCheck {
             error,
             "No se pudo cargar el reporte de ventas.",
           );
+          this.changeDetector.markForCheck();
         },
       });
   }

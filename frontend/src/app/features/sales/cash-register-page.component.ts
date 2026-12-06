@@ -1,5 +1,5 @@
 import { CommonModule } from "@angular/common";
-import { Component, DestroyRef, DoCheck, HostListener, inject, OnInit } from "@angular/core";
+import { ChangeDetectorRef, Component, DestroyRef, DoCheck, HostListener, inject, OnInit } from "@angular/core";
 import { FormBuilder, ReactiveFormsModule, Validators } from "@angular/forms";
 
 import { Subscription } from "rxjs";
@@ -744,6 +744,8 @@ export class CashRegisterPageComponent implements OnInit, DoCheck {
     return this.currentSession?.status === "OPEN";
   }
 
+  private readonly changeDetector = inject(ChangeDetectorRef);
+
   constructor(
     private readonly formBuilder: FormBuilder,
     private readonly cashRegisterService: CashRegisterService,
@@ -751,7 +753,11 @@ export class CashRegisterPageComponent implements OnInit, DoCheck {
   ) {}
 
   ngOnInit(): void {
-    this.destroyRef.onDestroy(() => this.cancelLookup());
+    const sessionChanges = this.auth.credentialChanges$.subscribe(() => this.checkLookupContext());
+    this.destroyRef.onDestroy(() => {
+      sessionChanges.unsubscribe();
+      this.cancelLookup();
+    });
     this.loadCurrentSession();
   }
 
@@ -777,6 +783,7 @@ export class CashRegisterPageComponent implements OnInit, DoCheck {
         this.loadingCurrent = false;
         this.currentSession = session;
         this.lastClosedSession = session.status === "CLOSED" ? session : null;
+        this.changeDetector.markForCheck();
       },
       error: (error: unknown) => {
         this.loadingCurrent = false;
@@ -787,10 +794,12 @@ export class CashRegisterPageComponent implements OnInit, DoCheck {
 
         if (message.startsWith("No encontrado:")) {
           this.currentSession = this.lastClosedSession;
+          this.changeDetector.markForCheck();
           return;
         }
 
         this.errorMessage = message;
+        this.changeDetector.markForCheck();
       },
     });
   }
@@ -826,6 +835,7 @@ export class CashRegisterPageComponent implements OnInit, DoCheck {
           this.lastClosedSession = null;
           this.successMessage = `Caja #${session.id} abierta correctamente.`;
           this.openForm.reset({ openingAmount: 0, notes: "" });
+          this.changeDetector.markForCheck();
         },
         error: (error: unknown) => {
           this.opening = false;
@@ -833,6 +843,7 @@ export class CashRegisterPageComponent implements OnInit, DoCheck {
             error,
             "No se pudo abrir la caja.",
           ));
+          this.changeDetector.markForCheck();
         },
       });
   }
@@ -894,6 +905,7 @@ export class CashRegisterPageComponent implements OnInit, DoCheck {
       this.closing = true;
       this.errorMessage = "";
       this.successMessage = "";
+      this.changeDetector.markForCheck();
       this.cashRegisterService.close(resource.id, payload, context).subscribe({
         next: (session) => {
           if (this.destroyRef.destroyed) return;
@@ -906,6 +918,7 @@ export class CashRegisterPageComponent implements OnInit, DoCheck {
           this.lastClosedSession = session;
           this.successMessage = `Caja #${session.id} cerrada correctamente.`;
           this.closeForm.reset({ countedAmount: 0, notes: "" });
+          this.changeDetector.markForCheck();
         },
         error: (error: unknown) => {
           if (this.destroyRef.destroyed) return;
@@ -918,10 +931,14 @@ export class CashRegisterPageComponent implements OnInit, DoCheck {
             error,
             "No se pudo cerrar la caja.",
           ));
+          this.changeDetector.markForCheck();
         },
       });
     } finally {
-      if (this.closeIntent === intent) this.closeIntent = null;
+      if (this.closeIntent === intent) {
+        this.closeIntent = null;
+        if (!this.destroyRef.destroyed) this.changeDetector.markForCheck();
+      }
     }
   }
 
@@ -971,6 +988,7 @@ export class CashRegisterPageComponent implements OnInit, DoCheck {
     lookup.transport.add(this.cashRegisterService.getById(lookup.id, context).subscribe({
       next: (session) => {
         if (this.finishLookup(lookup)) this.lookupSession = session;
+        this.changeDetector.markForCheck();
       },
       error: (error: unknown) => {
         if (!this.finishLookup(lookup)) return;
@@ -982,6 +1000,7 @@ export class CashRegisterPageComponent implements OnInit, DoCheck {
           error,
           "No se pudo obtener la caja solicitada.",
         ));
+        this.changeDetector.markForCheck();
       },
       complete: () => { this.finishLookup(lookup); },
     }));
@@ -1007,6 +1026,7 @@ export class CashRegisterPageComponent implements OnInit, DoCheck {
     this.lookupSession = null;
     this.lookupValidationMessage = "";
     this.lookupError = "La sesión cambió o no pudo verificarse. Vuelve a abrir esta vista.";
+    this.changeDetector.markForCheck();
   }
 
   formatMoney(value: number | null | undefined): string {

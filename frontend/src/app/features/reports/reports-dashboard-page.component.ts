@@ -1,5 +1,5 @@
 import { CommonModule } from "@angular/common";
-import { Component, DoCheck, HostListener, OnDestroy, OnInit } from "@angular/core";
+import { ChangeDetectorRef, inject, Component, DoCheck, HostListener, OnDestroy, OnInit } from "@angular/core";
 import { RouterLink } from "@angular/router";
 import { Subscription } from "rxjs";
 
@@ -230,6 +230,8 @@ export class ReportsDashboardPageComponent implements OnInit, DoCheck, OnDestroy
   cards: ReportShortcut[] = [];
   permissionMessage = "";
 
+  private readonly changeDetector = inject(ChangeDetectorRef);
+
   constructor(private readonly authService: AuthService) {}
 
   ngOnInit(): void {
@@ -244,6 +246,7 @@ export class ReportsDashboardPageComponent implements OnInit, DoCheck, OnDestroy
       return;
     }
     this.credential = credential;
+    this.reads.add(this.authService.credentialChanges$.subscribe(() => this.ownsSession()));
 
     this.reads.add(this.authService.me(context).subscribe({
       next: (user) => {
@@ -257,6 +260,7 @@ export class ReportsDashboardPageComponent implements OnInit, DoCheck, OnDestroy
           this.permissionMessage =
             "No tienes permisos para consultar reportes operativos.";
         }
+        this.changeDetector.markForCheck();
       },
       error: (error: unknown) => this.handleReadError(error, () => {
         this.permissionMessage = "No se pudo validar permisos del usuario.";
@@ -299,6 +303,7 @@ export class ReportsDashboardPageComponent implements OnInit, DoCheck, OnDestroy
     this.reads.unsubscribe();
     this.cards = [];
     this.permissionMessage = "La sesión cambió o no pudo verificarse. Vuelve a abrir esta vista.";
+    this.changeDetector.markForCheck();
   }
 
   private handleReadError(error: unknown, handleCurrentError: () => void): void {
@@ -308,5 +313,6 @@ export class ReportsDashboardPageComponent implements OnInit, DoCheck, OnDestroy
       return;
     }
     handleCurrentError();
+    this.changeDetector.markForCheck();
   }
 }

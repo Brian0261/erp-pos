@@ -3,7 +3,7 @@ import { provideZoneChangeDetection } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { provideRouter, Router } from "@angular/router";
 import { RouterTestingHarness } from "@angular/router/testing";
-import { of, Subject, throwError } from "rxjs";
+import { EMPTY, of, Subject, throwError } from "rxjs";
 import { AuthService } from "../../core/auth/auth.service";
 import { BOUND_AUTH_CREDENTIALS } from "../../core/auth/bound-auth-context";
 import { SalesService } from "./data/sales.service";
@@ -39,7 +39,7 @@ describe("Sales list query and trusted document presentation", () => {
     await TestBed.configureTestingModule({ providers: [
       provideZoneChangeDetection(), provideRouter([{ path: "ventas", component: SalesPageComponent }]),
       { provide: SalesService, useValue: sales },
-      { provide: AuthService, useValue: { getToken: () => token, me: () => of({ id: "qa", username: "synthetic", roles }) } },
+      { provide: AuthService, useValue: { credentialChanges$: EMPTY, getToken: () => token, me: () => of({ id: "qa", username: "synthetic", roles }) } },
     ] }).compileComponents();
     harness = await RouterTestingHarness.create();
   });

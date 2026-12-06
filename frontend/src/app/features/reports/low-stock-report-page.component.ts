@@ -1,5 +1,5 @@
 import { CommonModule } from "@angular/common";
-import { Component, DoCheck, HostListener, OnDestroy, OnInit } from "@angular/core";
+import { ChangeDetectorRef, inject, Component, DoCheck, HostListener, OnDestroy, OnInit } from "@angular/core";
 import { FormBuilder, ReactiveFormsModule } from "@angular/forms";
 import { Subscription } from "rxjs";
 
@@ -184,6 +184,8 @@ export class LowStockReportPageComponent implements OnInit, DoCheck, OnDestroy {
   permissionMessage = "";
   errorMessage = "";
 
+  private readonly changeDetector = inject(ChangeDetectorRef);
+
   constructor(
     private readonly formBuilder: FormBuilder,
     private readonly authService: AuthService,
@@ -202,6 +204,7 @@ export class LowStockReportPageComponent implements OnInit, DoCheck, OnDestroy {
       return;
     }
     this.credential = credential;
+    this.reads.add(this.authService.credentialChanges$.subscribe(() => this.ownsSession()));
 
     this.reads.add(this.authService.me(context).subscribe({
       next: (user) => {
@@ -213,6 +216,7 @@ export class LowStockReportPageComponent implements OnInit, DoCheck, OnDestroy {
 
         if (!this.canView) {
           this.permissionMessage = "No tienes permisos para ver este reporte.";
+          this.changeDetector.markForCheck();
           return;
         }
 
@@ -263,6 +267,7 @@ export class LowStockReportPageComponent implements OnInit, DoCheck, OnDestroy {
     this.appliedThreshold = null;
     this.errorMessage = "";
     this.permissionMessage = "La sesión cambió o no pudo verificarse. Vuelve a abrir esta vista.";
+    this.changeDetector.markForCheck();
   }
 
   private handleReadError(error: unknown, handleCurrentError: () => void): void {
@@ -272,6 +277,7 @@ export class LowStockReportPageComponent implements OnInit, DoCheck, OnDestroy {
       return;
     }
     handleCurrentError();
+    this.changeDetector.markForCheck();
   }
 
   applyFilters(): void {
@@ -306,6 +312,7 @@ export class LowStockReportPageComponent implements OnInit, DoCheck, OnDestroy {
     this.appliedThreshold ??= threshold;
     this.loading = true;
     this.errorMessage = "";
+    this.changeDetector.markForCheck();
 
     const context = createBoundAuthContext(this.credential);
     this.reads.add(this.reportsService.lowStock(threshold, context).subscribe({
@@ -318,6 +325,7 @@ export class LowStockReportPageComponent implements OnInit, DoCheck, OnDestroy {
           currentStock: this.numberOf(row.currentStock),
           threshold: this.numberOf(row.threshold),
         }));
+        this.changeDetector.markForCheck();
       },
       error: (error: unknown) => this.handleReadError(error, () => {
         this.loading = false;

@@ -98,7 +98,7 @@ test("stale deactivate sends one If-Match request and reloads without optimistic
   const state = await openSeriesPage(page, "DELETE");
 
   await page.getByRole("button", { name: "Desactivar", exact: true }).click();
-  await page.getByRole("button", { name: "Desactivar", exact: true }).last().click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Desactivar", exact: true }).click();
 
   await expect(page.getByText(/La serie fue modificada por otro usuario/)).toBeVisible();
   expect(state.mutations).toHaveLength(1);
@@ -112,7 +112,7 @@ test("stale reactivate sends one If-Match request and reloads without optimistic
 
   await page.getByRole("button", { name: "Mostrar", exact: true }).click();
   await page.getByRole("button", { name: "Activar", exact: true }).first().click();
-  await page.getByRole("button", { name: "Activar", exact: true }).last().click();
+  await page.getByRole("alertdialog").getByRole("button", { name: "Activar", exact: true }).click();
 
   await expect(page.getByText(/La serie fue modificada por otro usuario/)).toBeVisible();
   expect(state.mutations).toHaveLength(1);

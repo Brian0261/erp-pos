@@ -1,5 +1,5 @@
 import { CommonModule } from "@angular/common";
-import { Component, OnInit } from "@angular/core";
+import { ChangeDetectorRef, inject, Component, OnInit } from "@angular/core";
 import { FormBuilder, ReactiveFormsModule, Validators } from "@angular/forms";
 import { ActivatedRoute, RouterLink } from "@angular/router";
 import { forkJoin } from "rxjs";
@@ -1799,6 +1799,8 @@ export class OnlineProfileDetailPageComponent implements OnInit {
 
   selectedAssetFile: File | null = null;
 
+  private readonly changeDetector = inject(ChangeDetectorRef);
+
   constructor(
     private readonly formBuilder: FormBuilder,
     private readonly route: ActivatedRoute,
@@ -2600,6 +2602,7 @@ export class OnlineProfileDetailPageComponent implements OnInit {
         if (showSuccess) {
           this.successMessage = "Datos actualizados correctamente.";
         }
+        this.changeDetector.markForCheck();
       },
       error: (error: unknown) => {
         this.loading = false;
@@ -2607,6 +2610,7 @@ export class OnlineProfileDetailPageComponent implements OnInit {
           error,
           "No se pudo cargar el detalle del perfil online.",
         );
+        this.changeDetector.markForCheck();
       },
     });
   }

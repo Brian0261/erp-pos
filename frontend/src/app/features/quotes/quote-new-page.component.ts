@@ -1,5 +1,5 @@
 import { CommonModule } from "@angular/common";
-import { Component, OnInit } from "@angular/core";
+import { ChangeDetectorRef, Component, OnInit, inject } from "@angular/core";
 import {
   FormArray,
   FormBuilder,
@@ -568,6 +568,8 @@ export class QuoteNewPageComponent implements OnInit {
   successMessage = "";
   submitAttempted = false;
 
+  private readonly changeDetector = inject(ChangeDetectorRef);
+
   constructor(
     private readonly formBuilder: FormBuilder,
     private readonly productService: ProductService,
@@ -845,6 +847,7 @@ export class QuoteNewPageComponent implements OnInit {
           error,
           "No se pudieron cargar los productos.",
         );
+        this.changeDetector.markForCheck();
       },
     });
   }

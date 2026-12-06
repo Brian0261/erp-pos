@@ -4,12 +4,13 @@ import { provideHttpClientTesting, HttpTestingController } from "@angular/common
 import { provideZoneChangeDetection } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { ActivatedRoute, provideRouter } from "@angular/router";
-import { of, Subject, throwError } from "rxjs";
+import { EMPTY, of, Subject, throwError } from "rxjs";
 import { ConfirmDialogService } from "../../shared/dialogs/confirm-dialog.service";
 import { ProductService } from "../catalog/data/product.service";
 import { WarehouseService } from "../inventory/data/warehouse.service";
 import { CashRegisterService } from "../sales/data/cash-register.service";
 import { PosService } from "../sales/data/pos.service";
+import { PosProductResponse } from "../sales/data/sales.models";
 import { QuoteService } from "./data/quote.service";
 import { QuoteResponse } from "./data/quotes.models";
 import { QuoteConvertPageComponent } from "./quote-convert-page.component";
@@ -60,7 +61,7 @@ describe("P1-B quote confirmation and recovery", () => {
       { provide: CashRegisterService, useValue: { current: () => of({ id: 7, status: "OPEN" }) } },
       { provide: ConfirmDialogService, useValue: confirm },
       { provide: SaleOperationsService, useValue: operations },
-      { provide: AuthService, useValue: { getToken: () => "synthetic-quote-token", me: () => of({ id: "quote-owner", roles: ["CAJERO"] }) } },
+      { provide: AuthService, useValue: { credentialChanges$: EMPTY, getToken: () => "synthetic-quote-token", me: () => of({ id: "quote-owner", roles: ["CAJERO"] }) } },
     ] }).compileComponents();
     http = TestBed.inject(HttpTestingController); fixture = TestBed.createComponent(QuoteConvertPageComponent); page = fixture.componentInstance;
     await settle(); page.form.controls.warehouseId.setValue(1); page.setPaymentAmount(0, "10");
@@ -113,6 +114,39 @@ describe("P1-B quote confirmation and recovery", () => {
     page.resumePreparedConversion(); await settle();
     expect(quotes.convertToSale.mock.calls.length).toBe(2); expect(quotes.convertToSale.mock.lastCall![1]).toStrictEqual(first);
     expect(page.pendingRequest!.operationId).toBe(first.operationId);
+  });
+
+  it("renders a delayed proposal and a lost conversion response without another interaction", async () => {
+    const mounted = fixture!;
+    const root: HTMLElement = mounted.nativeElement;
+    const proposal = new Subject<PosProductResponse[]>();
+    const conversion = new Subject<QuoteResponse>();
+    pos.snapshot.mockReturnValue(proposal);
+    quotes.convertToSale.mockReturnValue(conversion);
+    mounted.autoDetectChanges();
+    await mounted.whenStable();
+
+    const button = (label: string) => [...root.querySelectorAll('button')]
+      .find(candidate => candidate.textContent?.trim() === label)!;
+    button("Revalidar precios y disponibilidad").click();
+    await mounted.whenStable();
+    expect(root.textContent).toContain("Revalidación pendiente");
+    proposal.next([{ productId: 101, sku: "QA", name: "Synthetic", barcode: null, salePrice: 10,
+      quantityPolicy: "WHOLE", stockAvailable: 10 }]);
+    proposal.complete();
+    await mounted.whenStable();
+    expect(root.textContent).not.toContain("Revalidación pendiente");
+
+    button("Convertir a venta").click();
+    await mounted.whenStable();
+    expect(quotes.convertToSale).toHaveBeenCalledTimes(1);
+    const expected = operations.prepare.mock.lastCall![0];
+    conversion.error(new HttpErrorResponse({ status: 504, error: { message: "Respuesta sintética perdida" } }));
+    await mounted.whenStable();
+    expect(root.textContent).toContain("Respuesta sintética perdida");
+    expect(page.pendingRequest?.operationId).toBe(expected.operationId);
+    expect(page.form.disabled).toBe(true);
+    expect(quotes.convertToSale).toHaveBeenCalledTimes(1);
   });
   it("requires new live review after a price conflict without changing quote history", async () => {
     page.refreshProposal();

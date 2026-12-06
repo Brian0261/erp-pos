@@ -1,5 +1,5 @@
 import { CommonModule } from "@angular/common";
-import { Component, DoCheck, HostListener, OnDestroy, OnInit } from "@angular/core";
+import { ChangeDetectorRef, Component, DoCheck, HostListener, OnDestroy, OnInit, inject } from "@angular/core";
 import {
   NavigationEnd,
   Router,
@@ -1401,6 +1401,7 @@ export class LayoutComponent implements OnInit, OnDestroy, DoCheck {
 
   private readonly subscriptions = new Subscription();
   private profileRead = new Subscription();
+  private readonly changeDetector = inject(ChangeDetectorRef);
   private profileOwner: string | null | undefined;
   private destroyed = false;
   private groupExpandedState: Record<string, boolean> = {};
@@ -1769,12 +1770,13 @@ export class LayoutComponent implements OnInit, OnDestroy, DoCheck {
         this.ensureActiveGroupExpanded();
       });
     this.subscriptions.add(navigationSub);
+    this.subscriptions.add(this.authService.credentialChanges$.subscribe(() => this.refreshProfileContext()));
 
     this.refreshProfileContext();
   }
 
   ngDoCheck(): void {
-    // Same-document credential changes do not emit a storage event here.
+    // Also check changes made directly in storage before the next render.
     this.refreshProfileContext();
   }
 
@@ -1797,6 +1799,7 @@ export class LayoutComponent implements OnInit, OnDestroy, DoCheck {
     this.closeUserMenu();
     this.refreshSidebarNodesForView();
     this.closeRailFlyout();
+    this.changeDetector.markForCheck();
     if (!owner) return;
     let context;
     try {
@@ -1819,6 +1822,7 @@ export class LayoutComponent implements OnInit, OnDestroy, DoCheck {
         this.currentUser = user;
         this.primaryRole = user.roles?.[0] || "N/A";
         this.refreshSidebarNodesForView();
+        this.changeDetector.markForCheck();
       },
       error: error => {
         if (isCurrent() && !(error instanceof BoundAuthSessionError)) this.logout();
@@ -2059,6 +2063,7 @@ export class LayoutComponent implements OnInit, OnDestroy, DoCheck {
 
       if (this.activeRailNodeId === groupId) {
         this.activeRailNodeId = null;
+        this.changeDetector.markForCheck();
       }
       this.railCloseTimeoutId = null;
     }, 90);

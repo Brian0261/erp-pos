@@ -1,5 +1,5 @@
 import { CommonModule } from "@angular/common";
-import { Component, OnInit } from "@angular/core";
+import { ChangeDetectorRef, inject, Component, OnInit } from "@angular/core";
 import { FormBuilder, ReactiveFormsModule, Validators } from "@angular/forms";
 
 import { ClassifiedQuantityPolicy, Unit } from "./data/catalog.models";
@@ -283,6 +283,8 @@ export class UnitsPageComponent implements OnInit {
   successMessage = "";
   editingUnitId: number | null = null;
 
+  private readonly changeDetector = inject(ChangeDetectorRef);
+
   constructor(
     private readonly formBuilder: FormBuilder,
     private readonly unitService: UnitService,
@@ -417,12 +419,14 @@ export class UnitsPageComponent implements OnInit {
     this.unitService.list().subscribe({
       next: (units) => {
         this.units = units;
+        this.changeDetector.markForCheck();
       },
       error: (error: unknown) => {
         this.errorMessage = toHttpErrorMessage(
           error,
           "No se pudieron cargar las unidades.",
         );
+        this.changeDetector.markForCheck();
       },
     });
   }

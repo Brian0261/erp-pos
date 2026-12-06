@@ -1,5 +1,5 @@
 import { CommonModule } from "@angular/common";
-import { Component, ElementRef, ViewChild } from "@angular/core";
+import { ChangeDetectorRef, inject, Component, ElementRef, ViewChild } from "@angular/core";
 import { RouterLink } from "@angular/router";
 
 import { ConfirmDialogService } from "../../shared/dialogs/confirm-dialog.service";
@@ -524,6 +524,8 @@ export class OnlineProfileImportPageComponent {
   errorMessage = "";
   successMessage = "";
 
+  private readonly changeDetector = inject(ChangeDetectorRef);
+
   constructor(
     private readonly ecommerceAdminService: EcommerceAdminService,
     private readonly confirmDialogService: ConfirmDialogService,
@@ -697,10 +699,12 @@ export class OnlineProfileImportPageComponent {
       next: (response) => {
         this.previewLoading = false;
         this.preview = response;
+        this.changeDetector.markForCheck();
       },
       error: (error: unknown) => {
         this.previewLoading = false;
         this.errorMessage = toHttpErrorMessage(error, "No se pudo validar el archivo.");
+        this.changeDetector.markForCheck();
       },
     });
   }

@@ -4,7 +4,7 @@ import { provideHttpClientTesting, HttpTestingController } from "@angular/common
 import { provideZoneChangeDetection } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { provideRouter } from "@angular/router";
-import { of, Subject, throwError } from "rxjs";
+import { EMPTY, of, Subject, throwError } from "rxjs";
 import { AuthService } from "../../core/auth/auth.service";
 import { BOUND_AUTH_CREDENTIALS } from "../../core/auth/bound-auth-context";
 import { jwtInterceptor } from "../../core/interceptors/jwt.interceptor";
@@ -56,7 +56,15 @@ describe("P1-B immutable checkout and recovery", () => {
     name: "Synthetic", salePrice: price, stockAvailable: 10, quantityPolicy: "WHOLE" });
   const rejection = (status: number, error: unknown = { message: "Synthetic rejection" }) =>
     throwError(() => new HttpErrorResponse({ status, error }));
-  const settle = async () => { fixture.detectChanges(); await fixture.whenStable(); fixture.detectChanges(); };
+  const mountFixture = () => {
+    fixture = TestBed.createComponent(PosPageComponent);
+    page = fixture.componentInstance;
+    fixture.autoDetectChanges();
+  };
+  const settle = async () => {
+    fixture.changeDetectorRef.markForCheck();
+    await fixture.whenStable();
+  };
   const populate = () => { page.cart = [{ ...live(), quantity: 1, discountAmount: 0 }];
     page.payments = [{ paymentMethod: "CASH", amount: 10, reference: "QA" }]; };
   const sale = (): SaleResponse => ({ id: 77, saleNumber: "S-QA", cashRegisterSessionId: 7, warehouseId: 1,
@@ -77,7 +85,7 @@ describe("P1-B immutable checkout and recovery", () => {
     subtotalAmount: 10, taxAmount: 0, totalAmount: 10, xmlGeneratedAt: null, signedAt: null, sentAt: null,
     providerTicket: null, providerMessage: null, createdAt: "", updatedAt: "", items: [] });
   const remount = async () => {
-    fixture.destroy(); fixture = TestBed.createComponent(PosPageComponent); page = fixture.componentInstance; await settle();
+    fixture.destroy(); mountFixture(); await settle();
   };
   const lookupAndResume = async () => {
     page.finalizeSale(); await settle(); page.confirmPreparedResume(); await settle();
@@ -118,7 +126,7 @@ describe("P1-B immutable checkout and recovery", () => {
     operations = createOperationDouble();
     await TestBed.configureTestingModule({ imports: [PosPageComponent], providers: [
       provideZoneChangeDetection(), provideRouter([]), provideHttpClient(), provideHttpClientTesting(),
-      { provide: AuthService, useValue: { getToken: () => "synthetic-session", me: () => of({ id: "qa-checkout", roles: ["CAJERO"] }) } },
+      { provide: AuthService, useValue: { credentialChanges$: EMPTY, getToken: () => "synthetic-session", me: () => of({ id: "qa-checkout", roles: ["CAJERO"] }) } },
       { provide: WarehouseService, useValue: { list: () => of([{ id: 1, code: "QA", name: "Synthetic", active: true }]) } },
       { provide: CashRegisterService, useValue: { current: () => of({ id: 7, status: "OPEN" }) } },
       { provide: PosService, useValue: pos }, { provide: SalesService, useValue: sales },
@@ -128,7 +136,7 @@ describe("P1-B immutable checkout and recovery", () => {
       { provide: SaleOperationsService, useValue: operations },
     ] }).compileComponents();
     state = TestBed.inject(PosStateService); http = TestBed.inject(HttpTestingController);
-    fixture = TestBed.createComponent(PosPageComponent); page = fixture.componentInstance;
+    mountFixture();
     await settle(); populate();
   });
   afterEach(() => {
@@ -220,7 +228,7 @@ describe("P1-B immutable checkout and recovery", () => {
   it("restores pending identity after remount without requiring a second sale proposal", async () => {
     sales.create.mockReturnValue(rejection(504)); page.finalizeSale(); await settle();
     const body = sales.create.mock.calls[0][0];
-    fixture.destroy(); fixture = TestBed.createComponent(PosPageComponent); page = fixture.componentInstance; await settle();
+    fixture.destroy(); mountFixture(); await settle();
     expect(page.pendingSaleRequest).toEqual(body);
     await lookupAndResume();
     expect(sales.create.mock.lastCall![0]).toEqual(body);
@@ -243,7 +251,7 @@ describe("P1-B immutable checkout and recovery", () => {
     sales.create.mockReturnValue(rejection(0)); page.finalizeSale(); await settle();
     const body = sales.create.mock.calls[0][0];
     vi.spyOn(TestBed.inject(AuthService), "me").mockReturnValue(of({ id: "another-actor", username: "qa", email: "qa@example.test", roles: ["CAJERO"] }));
-    fixture.destroy(); fixture = TestBed.createComponent(PosPageComponent); page = fixture.componentInstance; await settle();
+    fixture.destroy(); mountFixture(); await settle();
     expect(page.cart).toEqual([]); expect(page.pendingSaleRequest).toBeNull(); expect(page.receiptRecovery).toBeNull();
     page.addToCart(live()); page.saleForm.controls.code.setValue("query"); page.finalizeSale(); await settle();
     expect(page.cart.length).toBe(1); expect(sales.create).toHaveBeenCalledTimes(1);
@@ -254,7 +262,7 @@ describe("P1-B immutable checkout and recovery", () => {
     const body = sales.create.mock.calls[0][0];
     vi.spyOn(TestBed.inject(AuthService), "me").mockReturnValue(rejection(0));
     vi.spyOn(TestBed.inject(CashRegisterService), "current").mockReturnValue(rejection(0));
-    fixture.destroy(); fixture = TestBed.createComponent(PosPageComponent); page = fixture.componentInstance; await settle();
+    fixture.destroy(); mountFixture(); await settle();
     expect(state.load()!.pendingSaleRequest).toEqual(body); page.finalizeSale(); await settle();
     expect(sales.create).toHaveBeenCalledTimes(1);
   });
@@ -262,7 +270,7 @@ describe("P1-B immutable checkout and recovery", () => {
     sales.create.mockReturnValue(rejection(0)); page.finalizeSale(); await settle();
     const body = sales.create.mock.calls[0][0];
     vi.spyOn(TestBed.inject(CashRegisterService), "current").mockReturnValue(rejection(404));
-    fixture.destroy(); fixture = TestBed.createComponent(PosPageComponent); page = fixture.componentInstance; await settle();
+    fixture.destroy(); mountFixture(); await settle();
     expect(page.currentCashSession).toBeNull(); expect(page.pendingSaleRequest).toEqual(body);
     await lookupAndResume();
     expect(sales.create.mock.lastCall![0]).toEqual(body);
@@ -285,8 +293,6 @@ describe("P1-B immutable checkout and recovery", () => {
     expect(sales.create.mock.lastCall![0].confirmedTotal).toBe(12);
   });
   it("replaces an open checkout with a visible price review action and safe focus after 409", async () => {
-    // Render the re-enabled launcher before the deferred focus, as the application does.
-    fixture.autoDetectChanges();
     sales.create.mockReturnValue(rejection(409, { code: "PRICE_CONFIRMATION_REQUIRED", confirmedTotal: 10,
       proposedTotal: 12, changes: [{ productId: 101, confirmedUnitPrice: 10, currentUnitPrice: 12 }] }));
     page.openCheckoutModal(); await settle();
@@ -713,7 +719,7 @@ describe("P1-B POS authentication binding with the real HTTP interceptor", () =>
     status: "DRAFT", environment: "LOCAL", series: "F001", number: 1, fullNumber: "F001-00000001",
     customerName: "Cliente sintético", customerDocument: "20123456789", subtotalAmount: 10, taxAmount: 0, totalAmount: 10,
     xmlGeneratedAt: null, signedAt: null, sentAt: null, providerTicket: null, providerMessage: null, createdAt: "", updatedAt: "", items: [] });
-  const settle = async () => { fixture.detectChanges(); await fixture.whenStable(); fixture.detectChanges(); };
+  const settle = async () => { fixture.changeDetectorRef.markForCheck(); fixture.detectChanges(); await fixture.whenStable(); fixture.changeDetectorRef.markForCheck(); fixture.detectChanges(); };
   const me = () => http.expectOne(r => r.url.endsWith("/auth/me"));
   const salePost = () => http.expectOne(r => r.url.endsWith("/sales") && r.method === "POST");
   const preparePost = () => http.expectOne(r => r.url.endsWith("/sales/operations") && r.method === "POST");
@@ -727,6 +733,7 @@ describe("P1-B POS authentication binding with the real HTTP interceptor", () =>
   const resume = async () => { page.confirmPreparedResume(); await settle(); me().flush(owner); return salePost(); };
   const noPost = () => http.expectNone(r => r.method === "POST");
   const settleConfirmedNote = async (expectedToken: string, denied = false) => {
+    fixture.changeDetectorRef.markForCheck();
     fixture.detectChanges();
     if (!page.confirmedDelivery || page.confirmedDelivery.credential !== expectedToken) {
       http.expectNone(r => r.method === "GET" && r.url.endsWith("/sales/77"));
@@ -765,7 +772,7 @@ describe("P1-B POS authentication binding with the real HTTP interceptor", () =>
     ] }).compileComponents();
     auth = TestBed.inject(AuthService); vi.spyOn(auth, "getToken").mockImplementation(() => token);
     http = TestBed.inject(HttpTestingController); fixture = TestBed.createComponent(PosPageComponent); page = fixture.componentInstance;
-    fixture.detectChanges(); me().flush(owner); await settle();
+    fixture.changeDetectorRef.markForCheck(); fixture.detectChanges(); me().flush(owner); await settle();
     page.cart = [{ productId: 101, sku: "QA", barcode: null, name: "Synthetic", salePrice: 10, stockAvailable: 10,
       quantity: 1, discountAmount: 0, quantityPolicy: "WHOLE" }];
     page.payments = [{ paymentMethod: "CASH", amount: 10, reference: "QA" }];

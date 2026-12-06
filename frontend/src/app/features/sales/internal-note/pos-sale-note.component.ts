@@ -1,5 +1,6 @@
 import { CommonModule } from "@angular/common";
-import { Component, DoCheck, EventEmitter, Input, OnDestroy, Output } from "@angular/core";
+import { ChangeDetectorRef, Component, DestroyRef, DoCheck, EventEmitter, HostListener, Injector, Input, OnDestroy, Output, effect } from "@angular/core";
+import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { RouterLink } from "@angular/router";
 import { Subscription } from "rxjs";
 import { AuthService } from "../../../core/auth/auth.service";
@@ -110,10 +111,27 @@ export class PosSaleNoteComponent implements DoCheck, OnDestroy {
     this.documentPresentation = null; this.documentPhase = "idle";
     this.session.format = "a4"; void this.session.load(value.saleId, false);
   }
-  constructor(readonly session: NoteSession, private readonly auth: AuthService, private readonly documents: ElectronicDocumentService) {}
+  constructor(
+    readonly session: NoteSession,
+    private readonly auth: AuthService,
+    private readonly documents: ElectronicDocumentService,
+    private readonly changeDetector: ChangeDetectorRef,
+    destroyRef: DestroyRef,
+    injector: Injector,
+  ) {
+    this.auth.credentialChanges$.pipe(takeUntilDestroyed(destroyRef)).subscribe(() => this.checkSession());
+    effect(() => {
+      if (this.session.phase() === "error") this.checkSession();
+    }, { injector });
+  }
   ngDoCheck(): void {
+    this.checkSession();
+  }
+  @HostListener("window:storage")
+  checkSession(): void {
     if (this.current && this.current.credential !== this.auth.getToken()) {
       this.generation++; this.reads.unsubscribe(); this.current = null; this.visible = false; this.documentPresentation = null; this.documentPhase = "idle";
+      this.changeDetector.markForCheck();
     }
   }
   private valid(generation: number, delivery: PosConfirmedDelivery): boolean {
@@ -139,20 +157,28 @@ export class PosSaleNoteComponent implements DoCheck, OnDestroy {
     this.reads.add(this.documents.listBySaleId(delivery.saleId, createBoundAuthContext(delivery.credential)).subscribe({
       next: rows => {
         if (!this.valid(generation, delivery)) return;
-        if (!Array.isArray(rows)) { this.documentPhase = "error"; return; }
-        if (!rows.length) { this.documentPhase = "pending"; return; }
+        if (!Array.isArray(rows)) { this.publishDocument("error"); return; }
+        if (!rows.length) { this.publishDocument("pending"); return; }
         const document = rows[0];
-        if (!document) { this.documentPhase = "error"; return; }
+        if (!document) { this.publishDocument("error"); return; }
         const view = documentView({ hasElectronicDocument:true, documentId:document.id, documentType:document.documentType,
           fullNumber:document.fullNumber, status:document.status, environment:document.environment });
         if (document.saleId !== delivery.saleId || view.kind !== "present" || !view.knownStatus
             || !["LOCAL", "BETA", "PROD"].includes(document.environment) || !["RECEIPT", "INVOICE"].includes(document.documentType)
             || (delivery.receiptType !== "UNKNOWN" && document.documentType !== delivery.receiptType)) {
-          this.documentPhase = "error"; return;
+          this.publishDocument("error"); return;
         }
-        this.documentPresentation = view; this.documentPhase = "present";
-      }, error: () => { if (this.valid(generation, delivery)) { this.documentPresentation = null; this.documentPhase = "error"; } },
+        this.publishDocument("present", view);
+      },
+      error: () => {
+        if (this.valid(generation, delivery)) this.publishDocument("error");
+      },
     }));
+  }
+  private publishDocument(phase: "pending" | "present" | "error", view: DocumentView | null = null): void {
+    this.documentPresentation = view;
+    this.documentPhase = phase;
+    this.changeDetector.markForCheck();
   }
   ngOnDestroy(): void { this.destroyed = true; this.generation++; this.reads.unsubscribe(); clearTimeout(this.focusTimer); }
 }

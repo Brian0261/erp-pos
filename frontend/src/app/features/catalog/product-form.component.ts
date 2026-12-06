@@ -1,5 +1,5 @@
 import { CommonModule } from "@angular/common";
-import { Component, OnInit } from "@angular/core";
+import { ChangeDetectorRef, inject, Component, OnInit } from "@angular/core";
 import { FormBuilder, ReactiveFormsModule, Validators } from "@angular/forms";
 import { ActivatedRoute, Router, RouterLink } from "@angular/router";
 import { forkJoin } from "rxjs";
@@ -392,6 +392,8 @@ export class ProductFormComponent implements OnInit {
 
   private productId: number | null = null;
 
+  private readonly changeDetector = inject(ChangeDetectorRef);
+
   constructor(
     private readonly formBuilder: FormBuilder,
     private readonly categoryService: CategoryService,
@@ -482,6 +484,7 @@ export class ProductFormComponent implements OnInit {
         }
 
         this.loading = false;
+        this.changeDetector.markForCheck();
       },
       error: (error: unknown) => {
         this.loading = false;
@@ -489,6 +492,7 @@ export class ProductFormComponent implements OnInit {
           error,
           "No se pudieron cargar categorias/unidades activas.",
         );
+        this.changeDetector.markForCheck();
       },
     });
   }
@@ -507,6 +511,7 @@ export class ProductFormComponent implements OnInit {
           active: product.active,
         });
         this.loading = false;
+        this.changeDetector.markForCheck();
       },
       error: (error: unknown) => {
         this.loading = false;
@@ -514,6 +519,7 @@ export class ProductFormComponent implements OnInit {
           error,
           "No se pudo cargar el producto a editar.",
         );
+        this.changeDetector.markForCheck();
       },
     });
   }

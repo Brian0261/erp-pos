@@ -17,7 +17,7 @@ import type { Observable } from 'rxjs';
 import { AuthService } from '../../core/auth/auth.service';
 import type { SaleResponse, TodaySalesResponse } from '../sales/data/sales.models';
 import type { SalesService } from '../sales/data/sales.service';
-import { of, Subject, throwError } from 'rxjs';
+import { EMPTY, of, Subject, throwError } from 'rxjs';
 import { DashboardComponent } from './dashboard.component';
 
 describe('Dashboard server-authoritative day', () => {
@@ -64,9 +64,16 @@ describe('Dashboard server-authoritative day', () => {
     };
     type Args = ConstructorParameters<typeof DashboardComponent>;
     page = new DashboardComponent(
-      { getToken: () => token } as AuthService,
+      { credentialChanges$: EMPTY, getToken: () => token } as unknown as AuthService,
       sales as unknown as SalesService,
       {} as Args[2], {} as Args[3], {} as Args[4], {} as Args[5], {} as Args[6], {} as Args[7],
+      {
+        markForCheck: vi.fn(),
+        detach: vi.fn(),
+        detectChanges: vi.fn(),
+        checkNoChanges: vi.fn(),
+        reattach: vi.fn(),
+      },
     );
     page['viewCredential'] = token;
     kpi().visible = true;

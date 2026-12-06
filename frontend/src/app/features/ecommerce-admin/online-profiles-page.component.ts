@@ -1,5 +1,5 @@
 import { CommonModule } from "@angular/common";
-import { Component, DoCheck, ElementRef, HostListener, OnDestroy, OnInit, ViewChild } from "@angular/core";
+import { ChangeDetectorRef, inject, Component, DoCheck, ElementRef, HostListener, OnDestroy, OnInit, ViewChild } from "@angular/core";
 import { FormBuilder, ReactiveFormsModule } from "@angular/forms";
 import { RouterLink } from "@angular/router";
 import { forkJoin, Subscription, timer } from "rxjs";
@@ -536,6 +536,8 @@ export class OnlineProfilesPageComponent implements OnInit, DoCheck, OnDestroy {
   private listRead = new Subscription();
   private debounce = new Subscription();
 
+  private readonly changeDetector = inject(ChangeDetectorRef);
+
   constructor(
     private readonly formBuilder: FormBuilder,
     private readonly authService: AuthService,
@@ -559,6 +561,7 @@ export class OnlineProfilesPageComponent implements OnInit, DoCheck, OnDestroy {
       if (!this.canView) {
         this.owner.retire();
         this.permissionMessage = "No tienes permisos para revisar perfiles online en esta pantalla.";
+        this.changeDetector.markForCheck();
         return;
       }
       this.loadFilterOptions();
@@ -567,6 +570,7 @@ export class OnlineProfilesPageComponent implements OnInit, DoCheck, OnDestroy {
     }, () => {
       this.statusMessage = "";
       this.permissionMessage = "No se pudo validar permisos del usuario.";
+      this.changeDetector.markForCheck();
     });
   }
 
@@ -606,6 +610,7 @@ export class OnlineProfilesPageComponent implements OnInit, DoCheck, OnDestroy {
     this.filtersForm.reset(undefined, { emitEvent: false });
     this.statusMessage = "La sesión cambió. Vuelve a abrir Perfiles online.";
     if (restoreFocus) heading?.focus();
+    this.changeDetector.markForCheck();
   }
 
   clearFilters(): void {
@@ -807,6 +812,7 @@ export class OnlineProfilesPageComponent implements OnInit, DoCheck, OnDestroy {
     this.owner.subscriptions.add(read);
     const { page, size } = this;
     const filters = Object.freeze(this.currentFilters());
+    this.changeDetector.markForCheck();
     this.owner.read(context => this.ecommerceAdminService.listOnlineProfiles(page, size, filters, undefined, context), response => {
       this.loading = false;
       this.profiles = response.items;
@@ -815,9 +821,11 @@ export class OnlineProfilesPageComponent implements OnInit, DoCheck, OnDestroy {
       this.page = response.page;
       this.size = response.size;
       if (showSuccess) this.successMessage = "Listado actualizado correctamente.";
+      this.changeDetector.markForCheck();
     }, error => {
       this.loading = false;
       this.errorMessage = toHttpErrorMessage(error, "No se pudo cargar el listado de perfiles online.");
+      this.changeDetector.markForCheck();
     }, read);
   }
 
@@ -828,8 +836,10 @@ export class OnlineProfilesPageComponent implements OnInit, DoCheck, OnDestroy {
     }), ({ brands, onlineCategories }) => {
       this.brands = brands;
       this.onlineCategories = onlineCategories;
+      this.changeDetector.markForCheck();
     }, () => {
       this.optionsMessage = "No se pudieron cargar las opciones de filtro.";
+      this.changeDetector.markForCheck();
     });
   }
 

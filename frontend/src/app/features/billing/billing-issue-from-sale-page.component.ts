@@ -1,5 +1,5 @@
 import { CommonModule } from "@angular/common";
-import { Component, OnInit } from "@angular/core";
+import { ChangeDetectorRef, Component, OnInit, inject } from "@angular/core";
 import { FormBuilder, ReactiveFormsModule, Validators } from "@angular/forms";
 import { ActivatedRoute, Router, RouterLink } from "@angular/router";
 import { forkJoin } from "rxjs";
@@ -262,6 +262,8 @@ import { ConfirmDialogService } from "../../shared/dialogs/confirm-dialog.servic
           </div>
         </section>
       </section>
+    } @else if (errorMessage) {
+      <p class="ui-alert ui-alert--error" role="alert">{{ errorMessage }}</p>
     }
   `,
     styles: [
@@ -479,6 +481,8 @@ export class BillingIssueFromSalePageComponent implements OnInit {
   hasExistingDocument = false;
   existingDocumentId: number | null = null;
 
+  private readonly changeDetector = inject(ChangeDetectorRef);
+
   constructor(
     private readonly route: ActivatedRoute,
     private readonly router: Router,
@@ -513,9 +517,11 @@ export class BillingIssueFromSalePageComponent implements OnInit {
         }
 
         this.loadData();
+        this.changeDetector.markForCheck();
       },
       error: () => {
         this.permissionMessage = "No se pudo validar permisos del usuario.";
+        this.changeDetector.markForCheck();
       },
     });
   }
@@ -711,12 +717,14 @@ export class BillingIssueFromSalePageComponent implements OnInit {
         }
         this.seriesRows = seriesRows.filter((series) => series.active);
         this.filterSeries();
+        this.changeDetector.markForCheck();
       },
       error: (error: unknown) => {
         this.errorMessage = toHttpErrorMessage(
           error,
           "No se pudo cargar datos para emitir comprobante.",
         );
+        this.changeDetector.markForCheck();
       },
     });
   }

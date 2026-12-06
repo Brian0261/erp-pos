@@ -1,6 +1,6 @@
 import { CommonModule } from "@angular/common";
 import { HttpContext, HttpErrorResponse } from "@angular/common/http";
-import { Component, HostListener, OnDestroy, OnInit } from "@angular/core";
+import { ChangeDetectorRef, Component, HostListener, OnDestroy, OnInit, inject } from "@angular/core";
 import { FormBuilder, ReactiveFormsModule, Validators } from "@angular/forms";
 import { EMPTY, Subject, finalize, from, lastValueFrom, map, switchMap, take, takeUntil } from "rxjs";
 
@@ -707,6 +707,8 @@ export class BillingSeriesPageComponent implements OnInit, OnDestroy {
   errorMessage = "";
   successMessage = "";
 
+  private readonly changeDetector = inject(ChangeDetectorRef);
+
   constructor(
     private readonly formBuilder: FormBuilder,
     private readonly authService: AuthService,
@@ -754,6 +756,7 @@ export class BillingSeriesPageComponent implements OnInit, OnDestroy {
       this.retireView("No se pudo validar la sesión. Vuelve a abrir Series.");
       return;
     }
+    this.authService.credentialChanges$.pipe(takeUntil(this.retired$)).subscribe(() => this.ownsView());
     this.form.valueChanges.pipe(takeUntil(this.retired$)).subscribe(() => {
       if (this.intent && this.captureDraft() !== this.intent.draft) this.draftRevision++;
     });
@@ -767,9 +770,11 @@ export class BillingSeriesPageComponent implements OnInit, OnDestroy {
         this.canManage = true;
         this.form.enable();
         this.loadSeries();
+        this.changeDetector.markForCheck();
       },
       error: () => {
         if (this.ownsView()) this.retireView("No se pudo validar permisos del usuario.");
+        this.changeDetector.markForCheck();
       },
     });
   }
@@ -1003,6 +1008,7 @@ export class BillingSeriesPageComponent implements OnInit, OnDestroy {
     this.successMessage = "";
     this.errorMessage = "";
     this.permissionMessage = message;
+    this.changeDetector.markForCheck();
   }
 
   private canPrepare(): boolean {
@@ -1088,7 +1094,10 @@ export class BillingSeriesPageComponent implements OnInit, OnDestroy {
     } catch (error) {
       if (this.ownsIntent(intent)) this.handleSeriesFailure(intent, error);
     } finally {
-      if (this.intent === intent) this.intent = null;
+      if (this.intent === intent) {
+        this.intent = null;
+        this.changeDetector.markForCheck();
+      }
     }
   }
 
@@ -1195,7 +1204,10 @@ export class BillingSeriesPageComponent implements OnInit, OnDestroy {
     this.billingSeriesService.list(context).pipe(
       take(1),
       takeUntil(this.retired$),
-      finalize(() => { this.loadingSeries = false; }),
+      finalize(() => {
+        this.loadingSeries = false;
+        if (this.viewContext === context) this.changeDetector.markForCheck();
+      }),
     ).subscribe({
       next: rows => {
         if (!this.ownsView()) return;

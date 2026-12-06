@@ -4,7 +4,7 @@ import { HttpTestingController, provideHttpClientTesting } from "@angular/common
 import { NgZone, provideZoneChangeDetection } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { provideRouter } from "@angular/router";
-import { of, Subject, throwError } from "rxjs";
+import { EMPTY, of, Subject, throwError } from "rxjs";
 import { AuthService } from "../../core/auth/auth.service";
 import { BOUND_AUTH_CREDENTIALS } from "../../core/auth/bound-auth-context";
 import { ConfirmDialogService } from "../../shared/dialogs/confirm-dialog.service";
@@ -36,7 +36,7 @@ describe("A durable POS recovery", () => {
     status: "COMPLETED", subtotalAmount: 10, discountAmount: 0, totalAmount: 10, paidAmount: 10, changeAmount: 0,
     soldAt: "2026-10-21T00:00:00Z", voidedAt: null, voidedByUserId: null, voidReason: null, createdBy: "qa", items: [], payments: [] });
   const rejected = (status: number, error?: unknown) => throwError(() => new HttpErrorResponse({ status, error }));
-  const settle = async () => { fixture.detectChanges(); await fixture.whenStable(); fixture.detectChanges(); };
+  const settle = async () => { fixture.changeDetectorRef.markForCheck(); fixture.detectChanges(); await fixture.whenStable(); fixture.changeDetectorRef.markForCheck(); fixture.detectChanges(); };
   const existing = (state: SaleOperation["state"] = "PREPARED"): SaleOperation => ({ ...preparedOperation({ protocolVersion: 1, origin: "POS",
     operationId: "00000000-0000-4000-8000-000000000001", quoteId: null, quoteCommand: null,
     command: { operationId: "00000000-0000-4000-8000-000000000001", warehouseId: 1, confirmedTotal: 10,
@@ -62,7 +62,8 @@ describe("A durable POS recovery", () => {
     };
     confirm = { confirm: vi.fn<ConfirmDialogService["confirm"]>().mockReturnValue(Promise.resolve(true)) };
     await TestBed.configureTestingModule({ imports: [PosPageComponent], providers: [provideZoneChangeDetection(), provideRouter([]), provideHttpClient(), provideHttpClientTesting(),
-      { provide: AuthService, useValue: auth }, { provide: SaleOperationsService, useValue: operations }, { provide: SalesService, useValue: sales },
+      { provide: AuthService, useValue: { ...auth, credentialChanges$: EMPTY } },
+      { provide: SaleOperationsService, useValue: operations }, { provide: SalesService, useValue: sales },
       { provide: WarehouseService, useValue: { list: () => of([{ id: 1, active: true, name: "Synthetic", code: "QA" }]) } },
       { provide: CashRegisterService, useValue: { current: () => of({ id: 7, status: "OPEN" }) } },
       { provide: PosService, useValue: { search: () => of([]), snapshot: () => of([{ productId: 101, salePrice: 12, stockAvailable: 10, quantityPolicy: "WHOLE" }]) } },

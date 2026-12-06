@@ -77,6 +77,7 @@ describe('AuthService login ownership', () => {
   let previous: string | null;
   let auth: AuthService;
   let http: HttpTestingController;
+  let onCredentialChange: ReturnType<typeof vi.fn<(event: void) => void>>;
 
   beforeEach(() => {
     previous = localStorage.getItem(storageKey);
@@ -86,6 +87,8 @@ describe('AuthService login ownership', () => {
     });
     auth = TestBed.inject(AuthService);
     http = TestBed.inject(HttpTestingController);
+    onCredentialChange = vi.fn();
+    auth.credentialChanges$.subscribe(onCredentialChange);
   });
 
   afterEach(() => {
@@ -118,6 +121,7 @@ describe('AuthService login ownership', () => {
     second.flush({ accessToken: secondToken });
 
     expect(auth.getToken()).toBe(secondToken);
+    expect(onCredentialChange.mock.calls).toEqual([[undefined]]);
   });
 
   it('does not dispatch a replacement invalidated synchronously during previous cancellation', () => {
@@ -135,6 +139,7 @@ describe('AuthService login ownership', () => {
       second.unsubscribe();
     }
     expect(auth.getToken()).toBeNull();
+    expect(onCredentialChange).not.toHaveBeenCalled();
   });
 
   for (const result of ['success', 'denial'] as const) {
@@ -153,6 +158,7 @@ describe('AuthService login ownership', () => {
       expect(error).not.toHaveBeenCalled();
       expect(complete).toHaveBeenCalledTimes(1);
       expect(auth.getToken()).toBe(secondToken);
+      expect(onCredentialChange).not.toHaveBeenCalled();
     });
   }
 
@@ -175,5 +181,71 @@ describe('AuthService login ownership', () => {
     fresh.flush({ accessToken: secondToken });
 
     expect(auth.getToken()).toBe(secondToken);
+  });
+
+  it('publishes after an effective write or removal without exposing the credential', () => {
+    const hasCredential: boolean[] = [];
+    auth.credentialChanges$.subscribe(() => hasCredential.push(auth.isAuthenticated()));
+
+    auth.login(loginForm).subscribe();
+    loginRequest().flush({ accessToken: firstToken });
+    auth.login(loginForm).subscribe();
+    loginRequest().flush({ accessToken: firstToken });
+    auth.login(loginForm).subscribe();
+    loginRequest().flush({ accessToken: secondToken });
+    auth.logout();
+    auth.logout();
+
+    expect(hasCredential).toEqual([true, true, false]);
+    expect(onCredentialChange.mock.calls).toEqual([[undefined], [undefined], [undefined]]);
+  });
+
+  it('keeps native cross-document notifications separate from failed or cancelled logins', () => {
+    const error = vi.fn();
+    auth.login(loginForm).subscribe({ error });
+    loginRequest().flush(null, { status: 401, statusText: 'Synthetic denial' });
+    expect(error).toHaveBeenCalledTimes(1);
+
+    auth.login(loginForm).subscribe();
+    const pending = loginRequest();
+    localStorage.setItem(storageKey, secondToken);
+    window.dispatchEvent(new StorageEvent('storage', { key: storageKey, newValue: secondToken, storageArea: localStorage }));
+
+    expect(pending.cancelled).toBe(true);
+    expect(onCredentialChange).not.toHaveBeenCalled();
+    expect(auth.getToken()).toBe(secondToken);
+  });
+
+  it('suppresses login delivery when a notification subscriber logs out synchronously', () => {
+    auth.credentialChanges$.subscribe(() => {
+      if (auth.isAuthenticated()) auth.logout();
+    });
+    const next = vi.fn();
+    const complete = vi.fn();
+
+    auth.login(loginForm).subscribe({ next, complete });
+    loginRequest().flush({ accessToken: firstToken });
+
+    expect(auth.getToken()).toBeNull();
+    expect(next).not.toHaveBeenCalled();
+    expect(complete).toHaveBeenCalledTimes(1);
+    expect(onCredentialChange).toHaveBeenCalledTimes(2);
+  });
+
+  it('cancels only the previous login when a logout notification subscriber starts a replacement', () => {
+    localStorage.setItem(storageKey, firstToken);
+    auth.credentialChanges$.subscribe(() => {
+      if (!auth.isAuthenticated()) auth.login(loginForm).subscribe();
+    });
+    auth.login(loginForm).subscribe();
+    const previous = loginRequest();
+
+    auth.logout();
+    const replacement = loginRequest();
+    expect(previous.cancelled).toBe(true);
+    replacement.flush({ accessToken: secondToken });
+
+    expect(auth.getToken()).toBe(secondToken);
+    expect(onCredentialChange).toHaveBeenCalledTimes(2);
   });
 });

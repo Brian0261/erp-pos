@@ -1,5 +1,5 @@
 import { CommonModule } from "@angular/common";
-import { Component, DoCheck, ElementRef, HostListener, OnDestroy, OnInit, ViewChild } from "@angular/core";
+import { ChangeDetectorRef, inject, Component, DoCheck, ElementRef, HostListener, OnDestroy, OnInit, ViewChild } from "@angular/core";
 import { FormBuilder, ReactiveFormsModule } from "@angular/forms";
 import { catchError, forkJoin, of, Subscription, throwError } from "rxjs";
 
@@ -574,6 +574,8 @@ type ProductCacheItem = Pick<
   @ViewChild(ProductAutocompleteComponent)
   private readonly productAutocomplete?: ProductAutocompleteComponent;
 
+  private readonly changeDetector = inject(ChangeDetectorRef);
+
   constructor(
     private readonly formBuilder: FormBuilder,
     private readonly authService: AuthService,
@@ -590,12 +592,14 @@ type ProductCacheItem = Pick<
       if (!user.roles.some(role => ["ADMIN", "SUPERVISOR", "ALMACENERO", "CAJERO"].includes(role))) {
         this.owner.retire();
         this.statusMessage = "No tienes permisos para consultar Stock.";
+        this.changeDetector.markForCheck();
         return;
       }
       this.loadWarehousesAndStock();
     }, () => {
       this.statusMessage = "";
       this.errorMessage = "No se pudieron validar los permisos de Stock.";
+      this.changeDetector.markForCheck();
     });
   }
 
@@ -626,6 +630,7 @@ type ProductCacheItem = Pick<
     if (moveFocus) heading?.focus();
     if (!this.destroyed) this.productAutocomplete?.clear();
     this.statusMessage = "La sesión cambió. Vuelve a abrir Stock.";
+    this.changeDetector.markForCheck();
   }
 
   applyFilters(): void {
@@ -769,6 +774,7 @@ type ProductCacheItem = Pick<
 
   private loadWarehousesAndStock(): void {
     this.statusMessage = "Cargando almacenes…";
+    this.changeDetector.markForCheck();
     this.owner.read(context => this.warehouseService.list(true, context), warehouses => {
       this.warehouses = warehouses;
       this.enableFilters();
@@ -777,6 +783,7 @@ type ProductCacheItem = Pick<
       this.enableFilters();
       this.statusMessage = "";
       this.warehouseMessage = toHttpErrorMessage(error, "No se pudieron cargar almacenes para filtros.");
+      this.changeDetector.markForCheck();
     });
   }
 
@@ -795,6 +802,7 @@ type ProductCacheItem = Pick<
     this.owner.subscriptions.add(read);
     this.loading = true;
     this.statusMessage = "Cargando stock…";
+    this.changeDetector.markForCheck();
     const value = this.filtersForm.getRawValue();
     const filters = { page: this.page, size: this.pageSize, productId: value.productId ?? undefined, warehouseId: value.warehouseId ?? undefined };
     const selected = this.selectedProduct;
@@ -810,6 +818,7 @@ type ProductCacheItem = Pick<
       this.loading = false;
       this.statusMessage = "";
       this.errorMessage = toHttpErrorMessage(error, "No se pudo consultar el stock.");
+      this.changeDetector.markForCheck();
     }, read);
   }
 
@@ -819,6 +828,7 @@ type ProductCacheItem = Pick<
       this.loading = false;
       this.hasResult = true;
       this.statusMessage = "";
+      this.changeDetector.markForCheck();
     };
     if (!ids.length) {
       done();

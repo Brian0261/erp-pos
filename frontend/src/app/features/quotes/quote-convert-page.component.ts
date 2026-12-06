@@ -5,7 +5,7 @@ import { PosProductResponse } from "../sales/data/sales.models";
 import { immutableRequest } from "../sales/utils/checkout-confirmation";
 import { posLineCents, posPaidCents, posTotalCents } from "../sales/utils/pos-calculations";
 import { decimalText, moneyCents, quantityHundredths, scaledNumber, stockMillis } from "../sales/utils/pos-decimal";
-import { Component, OnDestroy, OnInit } from "@angular/core";
+import { ChangeDetectorRef, Component, OnDestroy, OnInit, inject } from "@angular/core";
 import { FormBuilder, ReactiveFormsModule, Validators } from "@angular/forms";
 import { ActivatedRoute, RouterLink } from "@angular/router";
 import { catchError, defer, EMPTY, forkJoin, map, Observable, of, Subscription, switchMap } from "rxjs";
@@ -397,6 +397,8 @@ interface PaymentLine {
           }
         </footer>
       </section>
+    } @else if (errorMessage) {
+      <p class="ui-alert ui-alert--error" role="alert">{{ errorMessage }}</p>
     }
   `,
     styles: [
@@ -726,6 +728,8 @@ export class QuoteConvertPageComponent implements OnInit, OnDestroy {
   errorMessage = "";
   successMessage = "";
 
+  private readonly changeDetector = inject(ChangeDetectorRef);
+
   constructor(
     private readonly route: ActivatedRoute,
     private readonly formBuilder: FormBuilder,
@@ -835,9 +839,11 @@ export class QuoteConvertPageComponent implements OnInit, OnDestroy {
     this.cashRegisterService.current().subscribe({
       next: (session) => {
         this.currentCashSession = session;
+        this.changeDetector.markForCheck();
       },
       error: () => {
         this.currentCashSession = null;
+        this.changeDetector.markForCheck();
       },
     });
   }
@@ -988,11 +994,18 @@ export class QuoteConvertPageComponent implements OnInit, OnDestroy {
       confirmText: "Convertir",
       cancelText: "Cancelar",
       variant: "warning",
-    }).catch(() => false).finally(() => this.confirming = false);
+    }).catch(() => false);
+    if (this.destroyed) return;
+    this.confirming = false;
     if (!confirmed) {
+      this.changeDetector.markForCheck();
       return;
     }
-    if (fingerprint !== this.conversionFingerprint()) { this.errorMessage = "La cotización, propuesta o pagos cambiaron. Revisa y confirma nuevamente."; return; }
+    if (fingerprint !== this.conversionFingerprint()) {
+      this.errorMessage = "La cotización, propuesta o pagos cambiaron. Revisa y confirma nuevamente.";
+      this.changeDetector.markForCheck();
+      return;
+    }
 
     this.errorMessage = "";
     this.successMessage = "";
@@ -1005,6 +1018,7 @@ export class QuoteConvertPageComponent implements OnInit, OnDestroy {
     this.pendingRequest = payload;
     this.form.disable({ emitEvent: false });
     this.submitting = true;
+    this.changeDetector.markForCheck();
     let preparationConfirmed = prepared;
     this.subscriptions.add(this.verified(context => {
       if (prepared) return this.quoteService.convertToSale(this.quoteId, payload, context);
@@ -1012,7 +1026,12 @@ export class QuoteConvertPageComponent implements OnInit, OnDestroy {
         command: null, quoteId: this.quoteId, quoteCommand: payload, receiptIntent: null }, context).pipe(switchMap(operation => {
           if (operation.operationId !== payload.operationId || operation.origin !== "QUOTE" || operation.quoteId !== this.quoteId)
             throw new Error("La preparación no corresponde a esta cotización.");
-          if (operation.state !== "PREPARED") { this.submitting = false; this.applyOperation(operation); return EMPTY; }
+          if (operation.state !== "PREPARED") {
+            this.submitting = false;
+            this.applyOperation(operation);
+            this.changeDetector.markForCheck();
+            return EMPTY;
+          }
           this.preparedOnServer = true; preparationConfirmed = true;
           if (this.auth.getToken() !== context.get(BOUND_AUTH_CREDENTIALS)?.token) throw new BoundAuthSessionError();
           return this.quoteService.convertToSale(this.quoteId, payload, context);
@@ -1025,23 +1044,30 @@ export class QuoteConvertPageComponent implements OnInit, OnDestroy {
         this.preparedOnServer = false;
         this.quote = convertedQuote;
         this.successMessage = `Cotizacion convertida correctamente a venta #${convertedQuote.convertedSaleId}.`;
+        this.changeDetector.markForCheck();
       },
       error: (error: unknown) => {
         this.submitting = false;
         const response = error as HttpErrorResponse;
         this.preparedOnServer = preparationConfirmed;
-        if (!preparationConfirmed) { this.errorMessage = "Respuesta de preparación incierta. No se envió la conversión. Consulta esta misma operación en el servidor."; return; }
+        if (!preparationConfirmed) {
+          this.errorMessage = "Respuesta de preparación incierta. No se envió la conversión. Consulta esta misma operación en el servidor.";
+          this.changeDetector.markForCheck();
+          return;
+        }
         if (response.status === 409 && response.error?.code === "PRICE_CONFIRMATION_REQUIRED") {
           this.proposalTotal = null; this.proposalProducts = [];
           this.errorMessage = `Total confirmado ${response.error.confirmedTotal}; total vigente ${response.error.proposedTotal ?? 'requiere revisar descuentos'}. Cancela explícitamente la preparación antes de revisar y confirmar otra compra. ` +
             response.error.changes.map((c: { productId: number; confirmedUnitPrice: number; currentUnitPrice: number }) =>
               `Producto #${c.productId}: ${c.confirmedUnitPrice} → ${c.currentUnitPrice}`).join("; ");
+          this.changeDetector.markForCheck();
           return;
         }
         this.errorMessage = toHttpErrorMessage(
           error,
           "No se pudo convertir la cotizacion.",
         );
+        this.changeDetector.markForCheck();
       },
     }));
   }
@@ -1064,9 +1090,17 @@ export class QuoteConvertPageComponent implements OnInit, OnDestroy {
     if (!this.pendingRequest) return;
     this.submitting = true;
     this.subscriptions.add(this.verified(context => this.operations.get(this.pendingRequest!.operationId, context)).subscribe({
-      next: operation => { this.submitting = false; this.applyOperation(operation); },
-      error: error => { this.submitting = false; this.preparationMissing = error instanceof HttpErrorResponse && error.status === 404;
-        this.errorMessage = toHttpErrorMessage(error, "No se pudo consultar esta conversión. Conserva su identidad."); },
+      next: operation => {
+        this.submitting = false;
+        this.applyOperation(operation);
+        this.changeDetector.markForCheck();
+      },
+      error: error => {
+        this.submitting = false;
+        this.preparationMissing = error instanceof HttpErrorResponse && error.status === 404;
+        this.errorMessage = toHttpErrorMessage(error, "No se pudo consultar esta conversión. Conserva su identidad.");
+        this.changeDetector.markForCheck();
+      },
     }));
   }
 
@@ -1077,7 +1111,13 @@ export class QuoteConvertPageComponent implements OnInit, OnDestroy {
       next: row => {
         this.submitting = false; this.applyOperation(row);
         if (resume && row.state === "PREPARED" && this.pendingRequest) this.resumePreparedConversion();
-      }, error: error => { this.submitting = false; this.errorMessage = toHttpErrorMessage(error, "No se pudo recuperar la conversión."); },
+        this.changeDetector.markForCheck();
+      },
+      error: error => {
+        this.submitting = false;
+        this.errorMessage = toHttpErrorMessage(error, "No se pudo recuperar la conversión.");
+        this.changeDetector.markForCheck();
+      },
     }));
   }
 
@@ -1088,7 +1128,10 @@ export class QuoteConvertPageComponent implements OnInit, OnDestroy {
     void this.confirmDialogService.confirm({ title: "Reanudar conversión preparada", description: `Se conservarán la cotización, caja e importes originales. Total ${pending.confirmedTotal}.`,
       confirmText: "Reanudar conversión", cancelText: "Conservar", variant: "warning" }).then(ok => {
         if (ok && this.pendingRequest === pending) this.submitConversion(pending, true);
-      }).finally(() => this.confirming = false);
+      }).finally(() => {
+        this.confirming = false;
+        if (!this.destroyed) this.changeDetector.markForCheck();
+      });
   }
 
   private applyOperation(operation: SaleOperation): void {
@@ -1130,8 +1173,16 @@ export class QuoteConvertPageComponent implements OnInit, OnDestroy {
     void this.confirmDialogService.confirm({ title: "Cancelar preparación", description: "La identidad quedará cancelada antes de revisar la propuesta.", confirmText: "Cancelar preparación", cancelText: "Conservar", variant: "warning" }).then(ok => {
       if (!ok) return; this.submitting = true;
       this.subscriptions.add(this.verified(context => this.operations.cancel(pending.operationId, context)).subscribe({
-        next: operation => { this.submitting = false; this.operationCancelled(operation); },
-        error: error => { this.submitting = false; this.errorMessage = toHttpErrorMessage(error, "No se pudo cancelar; consulta el resultado."); },
+        next: operation => {
+          this.submitting = false;
+          this.operationCancelled(operation);
+          this.changeDetector.markForCheck();
+        },
+        error: error => {
+          this.submitting = false;
+          this.errorMessage = toHttpErrorMessage(error, "No se pudo cancelar; consulta el resultado.");
+          this.changeDetector.markForCheck();
+        },
       }));
     });
   }
@@ -1172,12 +1223,14 @@ export class QuoteConvertPageComponent implements OnInit, OnDestroy {
           this.errorMessage =
             "La cotizacion no se puede convertir porque esta CONVERTED, CANCELLED o EXPIRED.";
         }
+        this.changeDetector.markForCheck();
       },
       error: (error: unknown) => {
         this.errorMessage = toHttpErrorMessage(
           error,
           "No se pudo cargar la pantalla de conversion.",
         );
+        this.changeDetector.markForCheck();
       },
     });
   }
@@ -1327,7 +1380,11 @@ export class QuoteConvertPageComponent implements OnInit, OnDestroy {
     this.posService.snapshot(quote.items.map(i => i.productId), warehouse).subscribe({
       next: products => {
         this.revalidating = false;
-        if (fingerprint !== this.conversionFingerprint()) { this.errorMessage = "La propuesta cambió durante la consulta; revalida nuevamente."; return; }
+        if (fingerprint !== this.conversionFingerprint()) {
+          this.errorMessage = "La propuesta cambió durante la consulta; revalida nuevamente.";
+          this.changeDetector.markForCheck();
+          return;
+        }
         try {
           const lines = quote.items.map(item => {
             const product = products.find(p => p.productId === item.productId);
@@ -1340,8 +1397,15 @@ export class QuoteConvertPageComponent implements OnInit, OnDestroy {
           this.proposalTotal = scaledNumber(posTotalCents(lines)); this.proposalProducts = products;
           this.errorMessage = "";
         } catch (error) { this.proposalTotal = null; this.proposalProducts = []; this.errorMessage = error instanceof Error ? error.message : "Propuesta inválida."; }
+        this.changeDetector.markForCheck();
       },
-      error: error => { this.revalidating = false; this.proposalTotal = null; this.proposalProducts = []; this.errorMessage = toHttpErrorMessage(error, "No se pudo revalidar."); },
+      error: error => {
+        this.revalidating = false;
+        this.proposalTotal = null;
+        this.proposalProducts = [];
+        this.errorMessage = toHttpErrorMessage(error, "No se pudo revalidar.");
+        this.changeDetector.markForCheck();
+      },
     });
   }
 

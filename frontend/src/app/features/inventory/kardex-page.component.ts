@@ -1,5 +1,5 @@
 import { CommonModule } from "@angular/common";
-import { Component, DoCheck, ElementRef, HostListener, OnDestroy, OnInit, ViewChild } from "@angular/core";
+import { ChangeDetectorRef, inject, Component, DoCheck, ElementRef, HostListener, OnDestroy, OnInit, ViewChild } from "@angular/core";
 import {
   FormBuilder,
   ReactiveFormsModule,
@@ -545,6 +545,8 @@ export class KardexPageComponent implements OnInit, DoCheck, OnDestroy {
   errorMessage = "";
   dateRangeErrorMessage = "";
 
+  private readonly changeDetector = inject(ChangeDetectorRef);
+
   constructor(
     private readonly formBuilder: FormBuilder,
     private readonly authService: AuthService,
@@ -559,6 +561,7 @@ export class KardexPageComponent implements OnInit, DoCheck, OnDestroy {
       if (!user.roles.some(role => role === "ADMIN" || role === "SUPERVISOR")) {
         this.owner.retire();
         this.statusMessage = "No tienes permisos para consultar Kardex.";
+        this.changeDetector.markForCheck();
         return;
       }
       this.canView = true;
@@ -573,6 +576,7 @@ export class KardexPageComponent implements OnInit, DoCheck, OnDestroy {
     }, () => {
       this.statusMessage = "";
       this.errorMessage = "No se pudieron validar los permisos de Kardex.";
+      this.changeDetector.markForCheck();
     });
   }
 
@@ -604,6 +608,7 @@ export class KardexPageComponent implements OnInit, DoCheck, OnDestroy {
     if (moveFocus) heading?.focus();
     if (!this.destroyed) this.productAutocomplete?.clear();
     this.statusMessage = "La sesión cambió. Vuelve a abrir Kardex.";
+    this.changeDetector.markForCheck();
   }
 
   search(): void {
@@ -855,6 +860,7 @@ export class KardexPageComponent implements OnInit, DoCheck, OnDestroy {
     this.owner.subscriptions.add(read);
     this.loading = true;
     this.statusMessage = "Consultando movimientos…";
+    this.changeDetector.markForCheck();
     const value = this.filtersForm.getRawValue();
     const filters = {
       productId: value.productId ?? undefined, warehouseId: value.warehouseId ?? undefined,
@@ -869,20 +875,25 @@ export class KardexPageComponent implements OnInit, DoCheck, OnDestroy {
       this.totalElements = response.totalElements;
       this.totalPages = Math.max(response.totalPages, 1);
       this.pageJumpValue = String(this.page + 1);
+      this.changeDetector.markForCheck();
     }, error => {
       this.loading = false;
       this.statusMessage = "";
       this.errorMessage = toHttpErrorMessage(error, "No se pudo consultar el kardex.");
+      this.changeDetector.markForCheck();
     }, read);
   }
 
   private loadWarehouses(): void {
     this.warehouseMessage = "Cargando almacenes…";
+    this.changeDetector.markForCheck();
     this.owner.read(context => this.warehouseService.list(true, context), warehouses => {
       this.warehouses = warehouses;
       this.warehouseMessage = "";
+      this.changeDetector.markForCheck();
     }, error => {
       this.warehouseMessage = toHttpErrorMessage(error, "No se pudieron cargar almacenes.");
+      this.changeDetector.markForCheck();
     });
   }
 

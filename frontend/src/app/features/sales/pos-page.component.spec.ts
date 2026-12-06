@@ -7,7 +7,7 @@ import {
 import { provideZoneChangeDetection } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { provideRouter } from "@angular/router";
-import { of, throwError } from "rxjs";
+import { EMPTY, of, throwError } from "rxjs";
 
 import { AuthService } from "../../core/auth/auth.service";
 import { UserProfile } from "../../core/auth/auth.models";
@@ -29,8 +29,9 @@ import { createOperationDouble } from "./testing/sale-operation-double";
 
 const SPEC_CREDENTIAL = "synthetic-pos-component-credential";
 
-function createAuthDouble(user: UserProfile): Mocked<Pick<AuthService, "me" | "getToken">> {
+function createAuthDouble(user: UserProfile): Mocked<Pick<AuthService, "me" | "getToken">> & Pick<AuthService, "credentialChanges$"> {
   const auth = {
+    credentialChanges$: EMPTY,
     me: vi.fn<AuthService["me"]>(),
     getToken: vi.fn<AuthService["getToken"]>(),
   };
@@ -110,6 +111,7 @@ describe("PosPageComponent cash and electronic payment policy", () => {
     http = TestBed.inject(HttpTestingController);
     fixture = TestBed.createComponent(PosPageComponent);
     component = fixture.componentInstance;
+    fixture.changeDetectorRef.markForCheck();
     fixture.detectChanges();
     await fixture.whenStable();
     component.cart = [{ productId: 101, sku: "QA-MONEY", barcode: null, name: "Synthetic product",
@@ -140,8 +142,10 @@ describe("PosPageComponent cash and electronic payment policy", () => {
     it(`enforces scenario ${scenario.name} and renders only cash-funded change`, async () => {
       component.payments = structuredClone(scenario.payments);
       component.openCheckoutModal();
+      fixture.changeDetectorRef.markForCheck();
       fixture.detectChanges();
       await fixture.whenStable();
+      fixture.changeDetectorRef.markForCheck();
       fixture.detectChanges();
       expect(component.change).toBe(scenario.change);
       expect(component.change).toBeLessThanOrEqual(scenario.payments
@@ -317,12 +321,12 @@ describe("PosPageComponent monetary reconciliation", () => {
       input.dispatchEvent(new Event("input", { bubbles: true }));
     };
     const render = async (): Promise<void> => {
-      fixture.detectChanges();
+      fixture.changeDetectorRef.markForCheck();
       await fixture.whenStable();
-      fixture.detectChanges();
     };
 
     try {
+      fixture.autoDetectChanges();
       await render();
       updateInput(element(host, 'input[formControlName="code"]'), "QA products");
       button(element(host, "app-pos-search-panel"), "Buscar").click();
@@ -427,9 +431,8 @@ describe("PosPageComponent controlled discount correction", () => {
   };
   const host = (): HTMLElement => fixture!.nativeElement;
   const render = async (): Promise<void> => {
-    fixture!.detectChanges();
+    fixture!.changeDetectorRef.markForCheck();
     await fixture!.whenStable();
-    fixture!.detectChanges();
   };
   const input = (control: HTMLInputElement, value: string): void => {
     control.value = value;
@@ -445,6 +448,7 @@ describe("PosPageComponent controlled discount correction", () => {
     draft = initialDraft === null ? null : structuredClone(initialDraft);
     fixture = TestBed.createComponent(PosPageComponent);
     component = fixture.componentInstance;
+    fixture.autoDetectChanges();
     await render();
   };
 

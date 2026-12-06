@@ -1,5 +1,5 @@
 import { CommonModule } from "@angular/common";
-import { Component, OnInit } from "@angular/core";
+import { ChangeDetectorRef, Component, OnInit, inject } from "@angular/core";
 import { ActivatedRoute, RouterLink } from "@angular/router";
 import { filtersFromContext, salesContext } from "../sales/sales-presentation";
 import { catchError, forkJoin, of } from "rxjs";
@@ -292,6 +292,8 @@ import { ConfirmDialogService } from "../../shared/dialogs/confirm-dialog.servic
           </div>
         </section>
       </section>
+    } @else if (errorMessage) {
+      <p class="ui-alert ui-alert--error" role="alert">{{ errorMessage }}</p>
     }
   `,
     styles: [
@@ -558,6 +560,8 @@ export class BillingDocumentDetailPageComponent implements OnInit {
   private documentId = 0;
   get salesReturnContext() { return salesContext(filtersFromContext(this.route.snapshot.queryParamMap)); }
 
+  private readonly changeDetector = inject(ChangeDetectorRef);
+
   constructor(
     private readonly route: ActivatedRoute,
     private readonly authService: AuthService,
@@ -590,9 +594,11 @@ export class BillingDocumentDetailPageComponent implements OnInit {
         }
 
         this.loadData();
+        this.changeDetector.markForCheck();
       },
       error: () => {
         this.permissionMessage = "No se pudo validar permisos del usuario.";
+        this.changeDetector.markForCheck();
       },
     });
   }
@@ -985,12 +991,14 @@ export class BillingDocumentDetailPageComponent implements OnInit {
                 ? ""
                 : "Aun no se ha generado el XML. Genera el XML para continuar con la firma y envio.";
           });
+        this.changeDetector.markForCheck();
       },
       error: (error: unknown) => {
         this.errorMessage = toHttpErrorMessage(
           error,
           "No se pudo cargar el detalle del comprobante.",
         );
+        this.changeDetector.markForCheck();
       },
     });
   }

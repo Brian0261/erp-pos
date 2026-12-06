@@ -4,7 +4,7 @@ import { provideZoneChangeDetection } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { provideRouter, Router } from "@angular/router";
 import { RouterTestingHarness } from "@angular/router/testing";
-import { finalize, of, Subject, throwError, TimeoutError } from "rxjs";
+import { EMPTY, finalize, of, Subject, throwError, TimeoutError } from "rxjs";
 import { AuthService } from "../../core/auth/auth.service";
 import { BOUND_AUTH_CREDENTIALS } from "../../core/auth/bound-auth-context";
 import { ConfirmDialogService } from "../../shared/dialogs/confirm-dialog.service";
@@ -37,13 +37,14 @@ describe("Sale void verification and recovery", () => {
       provideRouter([{ path: "ventas/:id/anular", component: SaleVoidPageComponent }, { path: "ventas/:id", children: [] }]),
       { provide: SalesService, useValue: sales }, { provide: CashRegisterService, useValue: cash },
       { provide: ElectronicDocumentService, useValue: documents }, { provide: ConfirmDialogService, useValue: dialog },
-      { provide: AuthService, useValue: { getToken: () => token, me: () => of({ id: actorId, username: sale.createdBy, roles }) } },
+      { provide: AuthService, useValue: { credentialChanges$: EMPTY, getToken: () => token, me: () => of({ id: actorId, username: sale.createdBy, roles }) } },
     ] }).compileComponents();
     harness = await RouterTestingHarness.create();
   });
 
   async function open(url = contextUrl) {
     page = await harness.navigateByUrl(url, SaleVoidPageComponent);
+    await expect.poll(() => page.loading).toBe(false);
     await harness.fixture.whenStable();
     harness.detectChanges();
     page.voidForm.controls.reason.setValue("Motivo sintético");
@@ -127,7 +128,8 @@ describe("Sale void verification and recovery", () => {
     await open();
     dialog.confirm.mockReturnValue(new Promise(resolve => confirm = resolve));
     const second = page.voidSale();
-    token = "different-actor"; harness.detectChanges();
+    token = "different-actor";
+    window.dispatchEvent(new Event("focus"));
     confirm(true); await second;
     expect(page.sale).toBeNull(); expect(sales.voidSale).not.toHaveBeenCalled();
   });
@@ -310,9 +312,9 @@ describe("Sale void verification and recovery", () => {
     response.next(noteSale(1, true));
     await completion;
     initialRead.next(sale);
-    await harness.fixture.whenStable();
+    const router = TestBed.inject(Router);
+    await expect.poll(() => router.url).toContain("status=voided");
     expect(sales.getById).toHaveBeenCalledTimes(reads + 2);
-    expect(TestBed.inject(Router).url).toContain("status=voided");
     expect(sales.voidSale).toHaveBeenCalledTimes(1);
   });
 
@@ -325,9 +327,9 @@ describe("Sale void verification and recovery", () => {
     const reads = sales.getById.mock.calls.length;
     sales.getById.mockReturnValue(of(noteSale(1, true)));
     await harness.navigateByUrl(contextUrl);
-    await harness.fixture.whenStable();
+    const router = TestBed.inject(Router);
+    await expect.poll(() => router.url).toContain("status=voided");
     expect(sales.getById).toHaveBeenCalledTimes(reads + 1);
-    expect(TestBed.inject(Router).url).toContain("status=voided");
     expect(sales.voidSale).toHaveBeenCalledTimes(1);
   });
 

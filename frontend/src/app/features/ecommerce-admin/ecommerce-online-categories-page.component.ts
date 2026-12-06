@@ -1,5 +1,5 @@
 import { CommonModule } from "@angular/common";
-import { Component, OnInit } from "@angular/core";
+import { ChangeDetectorRef, inject, Component, OnInit } from "@angular/core";
 import { FormBuilder, ReactiveFormsModule, Validators } from "@angular/forms";
 
 import { AuthService } from "../../core/auth/auth.service";
@@ -358,6 +358,8 @@ export class EcommerceOnlineCategoriesPageComponent implements OnInit {
   errorMessage = "";
   successMessage = "";
 
+  private readonly changeDetector = inject(ChangeDetectorRef);
+
   constructor(
     private readonly formBuilder: FormBuilder,
     private readonly authService: AuthService,
@@ -564,6 +566,7 @@ export class EcommerceOnlineCategoriesPageComponent implements OnInit {
         if (showSuccess) {
           this.successMessage = "Listado de categorías online actualizado.";
         }
+        this.changeDetector.markForCheck();
       },
       error: (error: unknown) => {
         this.loading = false;
@@ -571,6 +574,7 @@ export class EcommerceOnlineCategoriesPageComponent implements OnInit {
           error,
           "No se pudo cargar el listado de categorías online.",
         );
+        this.changeDetector.markForCheck();
       },
     });
   }

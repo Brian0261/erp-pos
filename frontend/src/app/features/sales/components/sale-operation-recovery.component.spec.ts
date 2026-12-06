@@ -4,7 +4,7 @@ import { HttpTestingController, provideHttpClientTesting } from "@angular/common
 import { provideZoneChangeDetection } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { provideRouter } from "@angular/router";
-import { of, Subject, throwError } from "rxjs";
+import { EMPTY, of, Subject, throwError } from "rxjs";
 import { AuthService } from "../../../core/auth/auth.service";
 import { SaleOperation, SaleOperationPage, SaleOperationsService } from "../data/sale-operations.service";
 import { createOperationDouble, preparedOperation } from "../testing/sale-operation-double";
@@ -19,7 +19,7 @@ describe("A owner operation discovery", () => {
   const row = (id = "00000000-0000-4000-8000-000000000001"): SaleOperation => preparedOperation({ protocolVersion: 1, origin: "POS", operationId: id,
     command: { operationId: id, warehouseId: 1, confirmedTotal: 10, items: [{ productId: 1, quantity: 1, confirmedUnitPrice: 10 }], payments: [{ paymentMethod: "CASH", amount: 10 }] },
     quoteId: null, quoteCommand: null, receiptIntent: { receiptType: "TICKET", payload: null } });
-  const settle = async () => { fixture.detectChanges(); await fixture.whenStable(); fixture.detectChanges(); };
+  const settle = async () => { fixture.changeDetectorRef.markForCheck(); fixture.detectChanges(); await fixture.whenStable(); fixture.changeDetectorRef.markForCheck(); fixture.detectChanges(); };
   beforeEach(async () => {
     token = "synthetic-token";
     operations = createOperationDouble();
@@ -28,7 +28,8 @@ describe("A owner operation discovery", () => {
       me: vi.fn<AuthService["me"]>().mockReturnValue(of({ id: "owner", username: "qa", email: "qa@example.test", roles: ["CAJERO"] })),
     };
     await TestBed.configureTestingModule({ imports: [SaleOperationRecoveryComponent], providers: [provideZoneChangeDetection(), provideRouter([]), provideHttpClient(), provideHttpClientTesting(),
-      { provide: SaleOperationsService, useValue: operations }, { provide: AuthService, useValue: auth }] }).compileComponents();
+      { provide: SaleOperationsService, useValue: operations },
+      { provide: AuthService, useValue: { ...auth, credentialChanges$: EMPTY } }] }).compileComponents();
     fixture = TestBed.createComponent(SaleOperationRecoveryComponent); panel = fixture.componentInstance; http = TestBed.inject(HttpTestingController); await settle();
   });
   afterEach(() => {
@@ -48,6 +49,27 @@ describe("A owner operation discovery", () => {
     expect(operations.prepare).not.toHaveBeenCalled(); expect(resume).not.toHaveBeenCalled(); expect(recover).not.toHaveBeenCalled();
     expect((fixture.nativeElement as HTMLElement).textContent).toContain("Página 1 de 3");
     panel.load(1); await settle(); expect(operations.list.mock.lastCall![0]).toBe(1);
+  });
+
+  it("renders a delayed prepared operation without selecting or dispatching it", async () => {
+    const response = new Subject<SaleOperationPage>();
+    const operation = row();
+    operations.list.mockReturnValue(response);
+    fixture.autoDetectChanges();
+    const host: HTMLElement = fixture.nativeElement;
+    host.querySelector("button")!.click();
+    await fixture.whenStable();
+    expect(host.querySelector('[aria-busy="true"]')).not.toBeNull();
+
+    response.next({ items: [operation], page: 0, size: 10, totalItems: 1, totalPages: 1 });
+    response.complete();
+    await fixture.whenStable();
+
+    expect(host.querySelector("[data-operation-id]")?.getAttribute("data-operation-id")).toBe(operation.operationId);
+    expect(host.querySelector('[aria-busy="false"]')).not.toBeNull();
+    expect(operations.get).not.toHaveBeenCalled();
+    expect(operations.prepare).not.toHaveBeenCalled();
+    expect(panel.selected).toBeNull();
   });
   it("loads one selected identity and emits resume only after the explicit button", async () => {
     operations.get.mockReturnValue(of(row())); const resume = vi.spyOn(panel.resume, "emit").mockImplementation(() => undefined);

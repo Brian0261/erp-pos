@@ -1,5 +1,5 @@
 import { CommonModule } from "@angular/common";
-import { Component, inject, OnDestroy, OnInit } from "@angular/core";
+import { ChangeDetectorRef, Component, inject, OnDestroy, OnInit } from "@angular/core";
 import {
   FormBuilder,
   ReactiveFormsModule,
@@ -413,6 +413,8 @@ const QUANTITY_PATTERN = /^(?:0\.[1-9]|[1-9]\d*(?:\.[0-9])?)$/;
     return this.adjustmentIntent !== null;
   }
 
+  private readonly changeDetector = inject(ChangeDetectorRef);
+
   constructor(
     private readonly formBuilder: FormBuilder,
     private readonly warehouseService: WarehouseService,
@@ -468,6 +470,7 @@ const QUANTITY_PATTERN = /^(?:0\.[1-9]|[1-9]\d*(?:\.[0-9])?)$/;
     this.successMessage = "";
     const intent = Symbol();
     this.adjustmentIntent = intent;
+    this.changeDetector.markForCheck();
     try {
       const confirmed = await this.confirmDialog.confirm({
         title: "Confirmar ajuste de stock",
@@ -523,7 +526,10 @@ const QUANTITY_PATTERN = /^(?:0\.[1-9]|[1-9]\d*(?:\.[0-9])?)$/;
         },
       });
     } finally {
-      if (this.adjustmentIntent === intent) this.adjustmentIntent = null;
+      if (this.adjustmentIntent === intent) {
+        this.adjustmentIntent = null;
+        this.changeDetector.markForCheck();
+      }
     }
   }
 
@@ -675,12 +681,14 @@ const QUANTITY_PATTERN = /^(?:0\.[1-9]|[1-9]\d*(?:\.[0-9])?)$/;
       .subscribe({
         next: (warehouses) => {
           this.warehouses = warehouses;
+          this.changeDetector.markForCheck();
         },
         error: (error: unknown) => {
           this.errorMessage = toHttpErrorMessage(
             error,
             "No se pudieron cargar almacenes.",
           );
+          this.changeDetector.markForCheck();
         },
       });
   }

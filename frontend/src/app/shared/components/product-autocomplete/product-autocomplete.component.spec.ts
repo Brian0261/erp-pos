@@ -1,6 +1,6 @@
 import { provideHttpClient } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
-import { ChangeDetectorRef, Component, provideZoneChangeDetection } from "@angular/core";
+import { ChangeDetectorRef, Component, provideZonelessChangeDetection, signal } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { By } from "@angular/platform-browser";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -16,12 +16,12 @@ type OutputName = "query" | "clear" | "selected" | "focus" | "blur";
 @Component({
   imports: [ProductAutocompleteComponent],
   template: `
-    @for (row of rows; track row) {
+    @for (row of rows(); track row) {
       <section [attr.data-row]="row">
         <app-product-autocomplete
           [filterMode]="filterMode"
           [syncSelectedToInput]="syncSelectedToInput"
-          [selectedProduct]="selected"
+          [selectedProduct]="selected()"
           (queryChange)="record(row, 'query', $event)"
           (cleared)="record(row, 'clear')"
           (productSelected)="record(row, 'selected', $event)"
@@ -33,10 +33,10 @@ type OutputName = "query" | "clear" | "selected" | "focus" | "blur";
   `,
 })
 class RowHost {
-  rows = [1, 2];
+  readonly rows = signal([1, 2]);
   filterMode = false;
   syncSelectedToInput = false;
-  selected: ProductLookupResponse | null = null;
+  readonly selected = signal<ProductLookupResponse | null>(null);
   destroyOn: OutputName | null = null;
   events: unknown[][] = [];
 
@@ -45,7 +45,7 @@ class RowHost {
   record(row: number, event: OutputName, value?: unknown): void {
     this.events.push([row, event, value]);
     if (event === this.destroyOn) {
-      this.rows = this.rows.filter((id) => id !== row);
+      this.rows.update(ids => ids.filter(id => id !== row));
       this.changes.detectChanges();
     }
   }
@@ -58,7 +58,7 @@ describe("ProductAutocompleteComponent lookup lifecycle", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
     TestBed.configureTestingModule({
       imports: [ProductAutocompleteComponent, RowHost],
-      providers: [provideZoneChangeDetection(), provideHttpClient(), provideHttpClientTesting()],
+      providers: [provideZonelessChangeDetection(), provideHttpClient(), provideHttpClientTesting()],
     });
     http = TestBed.inject(HttpTestingController);
   });
@@ -123,6 +123,10 @@ describe("ProductAutocompleteComponent lookup lifecycle", () => {
     return { host, row, render };
   }
 
+  function scrollCallback(component: ProductAutocompleteComponent): FrameRequestCallback {
+    return (component as unknown as { scrollActiveOption: FrameRequestCallback }).scrollActiveOption;
+  }
+
   function state(c: ProductAutocompleteComponent) {
     return { results: c.results, error: c.errorMessage, loading: c.loading, panel: c.panelOpen, index: c.activeIndex };
   }
@@ -139,7 +143,7 @@ describe("ProductAutocompleteComponent lookup lifecycle", () => {
     tick(1000);
     http.expectNone(isLookup);
     expect(query).not.toHaveBeenCalled();
-    expect(frames).not.toHaveBeenCalled();
+    expect(frames.mock.calls.filter(([cb]) => cb === scrollCallback(v.c))).toHaveLength(0);
     expect(state(v.c)).toEqual(settled);
   });
 
@@ -158,38 +162,44 @@ describe("ProductAutocompleteComponent lookup lifecycle", () => {
     tick(1000);
     http.expectNone(isLookup);
     expect(query.mock.calls).toEqual([["alpha"]]);
-    expect(frames).not.toHaveBeenCalled();
+    expect(frames.mock.calls.filter(([cb]) => cb === scrollCallback(v.c))).toHaveLength(0);
     expect(state(v.c)).toEqual(settled);
   });
 
   it("cancels its pending frame, including handle zero, and ignores a retained callback after destroy", () => {
-    const queue = vi.spyOn(window, "requestAnimationFrame").mockReturnValue(0);
-    const cancel = vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => {});
     const scroll = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
     const v = mount();
+    const requested = scrollCallback(v.c);
+    const raf = window.requestAnimationFrame.bind(window);
+    const queue = vi.spyOn(window, "requestAnimationFrame").mockImplementation(cb => cb === requested ? 0 : raf(cb));
+    const cancel = vi.spyOn(window, "cancelAnimationFrame");
+    const frames = () => queue.mock.calls.filter(([cb]) => cb === requested);
     v.type("alpha"); tick(); expectLookup("alpha").flush([alpha]); v.render();
     const option = v.options()[0];
     expect(option).toBeDefined();
-    const stale = queue.mock.calls[0][0];
+    const stale = frames()[0][0];
     v.f.destroy();
     v.c.ngOnDestroy();
-    expect(cancel.mock.calls).toEqual([[0]]);
+    expect(cancel.mock.calls.filter(([id]) => id === 0)).toEqual([[0]]);
     stale(0);
     expect(scroll).not.toHaveBeenCalled();
-    expect(queue).toHaveBeenCalledTimes(1);
+    expect(frames()).toHaveLength(1);
   });
 
   it("clears the handle when the frame runs and scrolls only the active option", () => {
-    const queue = vi.spyOn(window, "requestAnimationFrame").mockReturnValue(11);
-    const cancel = vi.spyOn(window, "cancelAnimationFrame").mockImplementation(() => {});
     const scroll = vi.spyOn(Element.prototype, "scrollIntoView").mockImplementation(() => {});
     const v = mount();
+    const requested = scrollCallback(v.c);
+    const raf = window.requestAnimationFrame.bind(window);
+    const queue = vi.spyOn(window, "requestAnimationFrame").mockImplementation(cb => cb === requested ? 170000000 : raf(cb));
+    const cancel = vi.spyOn(window, "cancelAnimationFrame");
+    const frames = () => queue.mock.calls.filter(([cb]) => cb === requested);
     v.type("alpha"); tick(); expectLookup("alpha").flush([alpha, beta]); v.render();
-    queue.mock.calls[0][0](0);
+    frames()[0][0](0);
     expect(scroll.mock.instances[0]).toBe(v.options()[0]);
     expect(scroll).toHaveBeenCalledWith({ block: "nearest" });
     v.f.destroy();
-    expect(cancel).not.toHaveBeenCalled();
+    expect(cancel.mock.calls.filter(([id]) => id === 170000000)).toHaveLength(0);
   });
 
   it("waits exactly 250ms, normalizes whitespace, enforces minChars and preserves the GET contract", () => {
@@ -211,6 +221,24 @@ describe("ProductAutocompleteComponent lookup lifecycle", () => {
     http.expectNone(isLookup);
     expect(events.mock.calls).toEqual([["ab"], ["SKU A"]]);
     expect(v.options()).toHaveLength(1);
+  });
+
+  it("renders accepted suggestions and the active option after a deferred HTTP response", async () => {
+    vi.useRealTimers();
+    const fixture = TestBed.createComponent(ProductAutocompleteComponent);
+    await fixture.whenStable();
+    const root: HTMLElement = fixture.nativeElement;
+    const field = root.querySelector<HTMLInputElement>("input")!;
+    field.value = "alpha";
+    field.dispatchEvent(new Event("input", { bubbles: true }));
+    const read = await vi.waitFor(() => expectLookup("alpha"));
+    await fixture.whenStable();
+    expect(root.textContent).toContain("Buscando...");
+    read.flush([alpha]);
+    await fixture.whenStable();
+    const option = root.querySelector<HTMLElement>('[role="option"]')!;
+    expect(option.textContent).toContain("Alpha");
+    expect(field.getAttribute("aria-activedescendant")).toBe(option.id);
   });
 
   it("cancels the previous live GET at the next debounced query and recovers from empty and error", () => {
@@ -255,7 +283,7 @@ describe("ProductAutocompleteComponent lookup lifecycle", () => {
     v.type("beta"); old.flush([alpha]); v.render();
     expect(v.options()).toHaveLength(0);
     expect(v.field.getAttribute("aria-activedescendant")).toBeNull();
-    expect(frames).not.toHaveBeenCalled();
+    expect(frames.mock.calls.filter(([cb]) => cb === scrollCallback(v.c))).toHaveLength(0);
     tick(); expectLookup("beta").flush([beta]); v.render();
     expect(v.options()[0].textContent).toContain("Beta");
   });
@@ -323,7 +351,7 @@ describe("ProductAutocompleteComponent lookup lifecycle", () => {
   });
 
   it("keeps filterMode as a text filter and does not clear the selected input on edits", () => {
-    const { host, row } = rows((parent) => { parent.filterMode = true; parent.selected = alpha; });
+    const { host, row } = rows((parent) => { parent.filterMode = true; parent.selected.set(alpha); });
     const v = row(1);
     v.type("free text"); tick(); expectLookup("free text").flush([]); v.render();
     expect(host.events).toEqual([[1, "query", "free text"]]);
@@ -332,13 +360,13 @@ describe("ProductAutocompleteComponent lookup lifecycle", () => {
   });
 
   it.each(["debounce", "HTTP"])("syncSelectedToInput preserves hydrated labels and invalidates %s without emitting", (phase) => {
-    const { host, row, render } = rows((parent) => { parent.syncSelectedToInput = true; parent.selected = alpha; });
+    const { host, row, render } = rows((parent) => { parent.syncSelectedToInput = true; parent.selected.set(alpha); });
     const v = row(1);
     expect(v.field.value).toBe("Alpha (SKU: SKU-A)");
     v.type("alpha");
     let active;
     if (phase === "HTTP") { tick(); active = expectLookup("alpha"); }
-    host.selected = beta; render();
+    host.selected.set(beta); render();
     tick();
     if (active) expect(active.cancelled).toBe(true);
     http.expectNone(isLookup);
@@ -410,7 +438,7 @@ describe("ProductAutocompleteComponent lookup lifecycle", () => {
     const pendingA = expectLookup("alpha debounce");
     expect(closing.cancelled).toBe(true);
     a.type("alpha not submitted");
-    host.rows = [2]; render();
+    host.rows.set([2]); render();
     expect(pendingA.cancelled).toBe(true);
     expect(survivor.cancelled).toBe(false);
     survivor.flush([beta]); render();
@@ -418,7 +446,7 @@ describe("ProductAutocompleteComponent lookup lifecycle", () => {
     expect(b.options()[0].textContent).toContain("Beta");
     expect(document.activeElement).toBe(b.field);
     expect(row(2).c).toBe(b.c);
-    host.rows = [2, 1]; render();
+    host.rows.set([2, 1]); render();
     const fresh = row(1);
     expect(fresh.c).not.toBe(a.c);
     expect(fresh.field.getAttribute("aria-controls")).not.toBe(oldId);
@@ -429,7 +457,7 @@ describe("ProductAutocompleteComponent lookup lifecycle", () => {
   });
 
   it.each(["query", "clear"] as const)("destruction inside the debounced %s output cuts the synchronous pipeline", (output) => {
-    const { host, row } = rows((parent) => { parent.destroyOn = output; parent.selected = alpha; });
+    const { host, row } = rows((parent) => { parent.destroyOn = output; parent.selected.set(alpha); });
     const v = row(1);
     const clear = vi.spyOn(v.c.cleared, "emit");
     const settled = state(v.c);

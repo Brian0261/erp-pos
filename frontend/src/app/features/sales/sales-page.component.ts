@@ -1,5 +1,5 @@
 import { CommonModule } from "@angular/common";
-import { Component, DoCheck, ElementRef, HostListener, OnDestroy, OnInit } from "@angular/core";
+import { ChangeDetectorRef, Component, DoCheck, ElementRef, HostListener, Injector, OnDestroy, OnInit, afterNextRender, inject } from "@angular/core";
 import { FormBuilder, ReactiveFormsModule } from "@angular/forms";
 import { ActivatedRoute, ParamMap, Params, Router, RouterLink } from "@angular/router";
 import { Subscription, timeout } from "rxjs";
@@ -58,12 +58,16 @@ export class SalesPageComponent implements OnInit, OnDestroy, DoCheck {
   private focusPage = false;
   private readonly currency = new Intl.NumberFormat("es-PE", { style: "currency", currency: "PEN" });
 
+  private readonly changeDetector = inject(ChangeDetectorRef);
+  private readonly injector = inject(Injector);
+
   constructor(private readonly forms: FormBuilder, private readonly salesService: SalesService,
     private readonly auth: AuthService, private readonly route: ActivatedRoute, private readonly router: Router,
     private readonly host: ElementRef<HTMLElement>, private readonly returnFocus: SalesReturnFocus) {}
 
   ngOnInit(): void {
     this.credential = this.auth.getToken();
+    this.subscriptions.add(this.auth.credentialChanges$.subscribe(() => this.checkSession()));
     this.restoreId = this.returnFocus.take(this.credential);
     this.subscriptions.add(this.route.queryParamMap.subscribe(params => {
       if (this.actorReady && this.current()) this.loadFromUrl(params);
@@ -94,6 +98,7 @@ export class SalesPageComponent implements OnInit, OnDestroy, DoCheck {
         this.canFilterUser = !this.cashier && actor.roles.some(role => role === "ADMIN" || role === "SUPERVISOR");
         this.actorReady = true;
         this.loadFromUrl(this.route.snapshot.queryParamMap);
+        this.changeDetector.markForCheck();
       },
       error: error => { if (this.current()) this.handleReadError(error); },
     });
@@ -103,7 +108,8 @@ export class SalesPageComponent implements OnInit, OnDestroy, DoCheck {
   @HostListener("window:storage")
   @HostListener("window:focus")
   checkSession(): void {
-    if (this.credential === this.auth.getToken() || this.destroyed) return;
+    if (this.destroyed || !this.credential || this.credential === this.auth.getToken()) return;
+    this.credential = null;
     this.generation++;
     this.request.unsubscribe();
     this.profileRequest.unsubscribe();
@@ -225,6 +231,7 @@ export class SalesPageComponent implements OnInit, OnDestroy, DoCheck {
     this.loading = true;
     this.errorMessage = "";
     this.canRetry = false;
+    this.changeDetector.markForCheck();
     this.request = this.salesService.listPage(query, createBoundAuthContext(this.credential)).pipe(timeout(20_000)).subscribe({
       next: result => {
         if (!this.current() || generation !== this.generation) return;
@@ -249,6 +256,7 @@ export class SalesPageComponent implements OnInit, OnDestroy, DoCheck {
         this.result = result;
         this.loading = false;
         this.restoreFocus(generation);
+        this.changeDetector.markForCheck();
       },
       error: error => {
         if (this.current() && generation === this.generation) {
@@ -281,6 +289,7 @@ export class SalesPageComponent implements OnInit, OnDestroy, DoCheck {
     this.errorMessage = message;
     this.canRetry = canRetry;
     this.restoreFocus(this.generation);
+    this.changeDetector.markForCheck();
   }
 
   rememberDetail(id: number): void {
@@ -293,13 +302,13 @@ export class SalesPageComponent implements OnInit, OnDestroy, DoCheck {
     const focusPage = this.focusPage;
     this.restoreId = null;
     this.focusPage = false;
-    requestAnimationFrame(() => {
+    afterNextRender(() => {
       if (!this.current() || generation !== this.generation) return;
       const selector = focusPage ? '[aria-current="page"]' : '[data-sale-id="' + id + '"]';
       const element = this.host.nativeElement.querySelector<HTMLElement>(selector)
         ?? this.host.nativeElement.querySelector<HTMLElement>("#sales-title");
       element?.focus();
-    });
+    }, { injector: this.injector });
   }
 
   get sales(): SalesListItem[] { return this.result?.items ?? []; }

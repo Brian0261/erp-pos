@@ -1,5 +1,5 @@
 import { CommonModule } from "@angular/common";
-import { Component, HostListener, OnDestroy, OnInit } from "@angular/core";
+import { ChangeDetectorRef, Component, HostListener, OnDestroy, OnInit, inject } from "@angular/core";
 import { ActivatedRoute, RouterLink } from "@angular/router";
 
 
@@ -293,6 +293,8 @@ export class OutboxEventDetailPageComponent implements OnInit, OnDestroy {
     return this.uncertain.has(this.routeId);
   }
 
+  private readonly changeDetector = inject(ChangeDetectorRef);
+
   constructor(
     private readonly route: ActivatedRoute,
     private readonly authService: AuthService,
@@ -302,6 +304,7 @@ export class OutboxEventDetailPageComponent implements OnInit, OnDestroy {
   ngOnInit(): void {
     const context = this.captureView();
     if (!context) return;
+    this.authService.credentialChanges$.pipe(takeUntil(this.retired$)).subscribe(() => this.checkSession());
 
     this.route.paramMap.pipe(
       map(params => params.get("id")),
@@ -340,6 +343,7 @@ export class OutboxEventDetailPageComponent implements OnInit, OnDestroy {
     this.checkingProfile = false;
     this.uncertain.clear();
     this.permissionMessage = message;
+    if (message) this.changeDetector.markForCheck();
   }
 
   private cancelRoute(): void {
@@ -436,20 +440,24 @@ export class OutboxEventDetailPageComponent implements OnInit, OnDestroy {
     this.event = null;
     this.errorMessage = "";
     this.successMessage = "";
+    this.changeDetector.markForCheck();
     read.add(this.outboxService.getById(id, context).pipe(timeout(OUTBOX_TIMEOUT_MS), take(1)).subscribe({
       next: response => {
         if (this.read !== read || this.routeId !== id || !this.ownsView()) return;
         this.reading = false;
         if (!this.hasEventIdentity(response, id)) {
           this.errorMessage = "La respuesta no corresponde al evento solicitado.";
+          this.changeDetector.markForCheck();
           return;
         }
         this.event = response;
+        this.changeDetector.markForCheck();
       },
       error: (error: unknown) => {
         if (this.read !== read || this.routeId !== id || !this.ownsView() || this.handleAccessError(error)) return;
         this.reading = false;
         this.errorMessage = toHttpErrorMessage(error, "No se pudo cargar el detalle del evento.");
+        this.changeDetector.markForCheck();
       },
     }));
   }
@@ -553,7 +561,10 @@ export class OutboxEventDetailPageComponent implements OnInit, OnDestroy {
       }),
       takeUntil(this.routeEnded$),
       finalize(() => {
-        if (this.intent === intent) this.intent = null;
+        if (this.intent === intent) {
+          this.intent = null;
+          this.changeDetector.markForCheck();
+        }
       }),
     ).subscribe();
   }

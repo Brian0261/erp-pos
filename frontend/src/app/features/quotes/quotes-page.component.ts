@@ -1,5 +1,5 @@
 import { CommonModule } from "@angular/common";
-import { Component, OnInit } from "@angular/core";
+import { ChangeDetectorRef, Component, OnInit, inject } from "@angular/core";
 import { FormBuilder, ReactiveFormsModule } from "@angular/forms";
 import { RouterLink } from "@angular/router";
 
@@ -438,6 +438,8 @@ export class QuotesPageComponent implements OnInit {
   errorMessage = "";
   successMessage = "";
 
+  private readonly changeDetector = inject(ChangeDetectorRef);
+
   constructor(
     private readonly formBuilder: FormBuilder,
     private readonly quoteService: QuoteService,
@@ -629,6 +631,7 @@ export class QuotesPageComponent implements OnInit {
         next: (quotes) => {
           this.loading = false;
           this.quotes = quotes;
+          this.changeDetector.markForCheck();
         },
         error: (error: unknown) => {
           this.loading = false;
@@ -636,6 +639,7 @@ export class QuotesPageComponent implements OnInit {
             error,
             "No se pudieron cargar las cotizaciones.",
           );
+          this.changeDetector.markForCheck();
         },
       });
   }

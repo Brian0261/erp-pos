@@ -1,5 +1,5 @@
 import { CommonModule } from "@angular/common";
-import { Component } from "@angular/core";
+import { ChangeDetectorRef, inject, Component } from "@angular/core";
 import { RouterLink } from "@angular/router";
 
 import {
@@ -870,6 +870,8 @@ export class ProductImportPageComponent {
     ).length;
   }
 
+  private readonly changeDetector = inject(ChangeDetectorRef);
+
   constructor(private readonly productImportService: ProductImportService) {}
 
   onFileSelected(event: Event): void {
@@ -989,6 +991,7 @@ export class ProductImportPageComponent {
         this.previewPage = 1;
         this.previewFilter = "all";
         this.successMessage = "";
+        this.changeDetector.markForCheck();
       },
       error: (error: unknown) => {
         this.previewLoading = false;
@@ -996,6 +999,7 @@ export class ProductImportPageComponent {
           error,
           "No se pudo validar el archivo.",
         );
+        this.changeDetector.markForCheck();
       },
     });
   }

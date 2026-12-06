@@ -94,7 +94,10 @@ describe('POS checkout modal presentation and focus isolation', () => {
     await open(); const close = vi.spyOn(fixture.componentInstance.close, 'emit').mockReturnValue(undefined), finalize = vi.spyOn(fixture.componentInstance.finalize, 'emit').mockReturnValue(undefined);
     fixture.componentRef.setInput('receiptType', 'INVOICE'); fixture.componentRef.setInput('invoiceRucInvalid', true);
     fixture.componentRef.setInput('receiptValidationError', 'RUC requerido'); fixture.detectChanges();
-    fixture.componentInstance.handleFinalize(); fixture.detectChanges(); expect(finalize).not.toHaveBeenCalled();
+    fixture.componentInstance.handleFinalize();
+    fixture.changeDetectorRef.markForCheck();
+    fixture.detectChanges();
+    expect(finalize).not.toHaveBeenCalled();
     expect(panel().textContent).toContain('Completa los datos requeridos de la factura.');
     fixture.componentRef.setInput('receiptValidationError','');fixture.componentRef.setInput('invoiceRucInvalid',false);fixture.detectChanges();fixture.componentInstance.handleFinalize();expect(finalize).toHaveBeenCalledTimes(1);
     fixture.componentInstance.handleClose(); expect(close).toHaveBeenCalledTimes(1);
