@@ -23,219 +23,246 @@ import { ConfirmDialogService } from "../../shared/dialogs/confirm-dialog.servic
     selector: "app-billing-issue-from-sale-page",
     imports: [CommonModule, ReactiveFormsModule, RouterLink],
     template: `
-    <section class="ui-card billing-issue-page" *ngIf="sale">
-      <header class="ui-page-head">
-        <div>
-          <h1 class="ui-page-title">Emitir comprobante pendiente</h1>
-          <p class="ui-page-description">
-            Emite el comprobante de una venta ya registrada.
-          </p>
-          <p class="ui-page-description">
-            Revisa la venta, selecciona la serie y completa los datos del cliente si corresponde.
-          </p>
-          <p class="ui-page-description ui-page-description--meta">
-            Venta: {{ sale.saleNumber }} · ID interno: {{ sale.id }}
-          </p>
-        </div>
-        <a
-          class="ui-button ui-button--secondary"
-          [routerLink]="['/ventas', sale.id]"
-        >
-          Ver venta
-        </a>
-      </header>
-
-      <p class="ui-alert ui-alert--error" *ngIf="permissionMessage">
-        {{ permissionMessage }}
-      </p>
-      <p class="ui-alert ui-alert--error" *ngIf="errorMessage">
-        {{ errorMessage }}
-      </p>
-      <p class="ui-alert ui-alert--success" *ngIf="successMessage">
-        {{ successMessage }}
-      </p>
-      <div class="form-actions" *ngIf="hasExistingDocument">
-        <p class="ui-alert ui-alert--error">
-          Esta venta ya tiene comprobante asociado.
-        </p>
-        <a
-          class="ui-button ui-button--secondary"
-          *ngIf="existingDocumentId"
-          [routerLink]="['/facturacion/comprobantes', existingDocumentId]"
-        >
-          Ver comprobante
-        </a>
-        <a class="ui-button ui-button--secondary" [routerLink]="['/facturacion/comprobantes']">
-          Volver a Comprobantes
-        </a>
-        <a class="ui-button ui-button--secondary" [routerLink]="['/ventas', sale.id]">
-          Volver a Venta
-        </a>
-      </div>
-
-      <section class="steps-strip">
-        <span class="ui-badge step-badge">Paso 1: Venta</span>
-        <span class="ui-badge step-badge">Paso 2: Tipo y serie</span>
-        <span class="ui-badge step-badge">Paso 3: Cliente</span>
-        <span class="ui-badge step-badge">Paso 4: Confirmacion</span>
-      </section>
-
-      <section class="summary-grid">
-        <article class="summary-card">
-          <h2>Venta</h2>
-          <div class="kv-row"><span class="label">Estado</span><strong>{{ saleStatusLabel(sale.status) }}</strong></div>
-          <div class="kv-row"><span class="label">Total</span><strong>{{ formatCurrency(sale.totalAmount) }}</strong></div>
-          <div class="kv-row"><span class="label">Fecha</span><strong>{{ formatDate(sale.soldAt) }}</strong></div>
-        </article>
-
-        <article class="summary-card">
-          <h2>Referencia de venta</h2>
-          <div class="kv-row"><span class="label">Referencia</span><strong>{{ sale.saleNumber }}</strong></div>
-          <div class="kv-row"><span class="label">ID interno</span><strong>{{ sale.id }}</strong></div>
-          <div class="kv-row"><span class="label">Registrado por</span><strong>{{ sale.createdBy || "-" }}</strong></div>
-        </article>
-
-        <article class="summary-card">
-          <h2>Operación</h2>
-          <div class="kv-row"><span class="label">Caja</span><strong>Sesión {{ sale.cashRegisterSessionId }}</strong></div>
-          <div class="kv-row"><span class="label">Almacén</span><strong>Almacén {{ sale.warehouseId }}</strong></div>
-          <div class="kv-row"><span class="label">Usuario</span><strong>{{ sale.createdBy }}</strong></div>
-        </article>
-
-        <article class="summary-card">
-          <h2>Comprobante a emitir</h2>
-          <div class="kv-row"><span class="label">Tipo</span><strong>{{ typeLabel(form.controls.documentType.value || "RECEIPT") }}</strong></div>
-          <div class="kv-row"><span class="label">Serie</span><strong>{{ selectedSeriesLabel() }}</strong></div>
-          <div class="kv-row"><span class="label">Total de referencia</span><strong>{{ formatCurrency(sale.totalAmount) }}</strong></div>
-        </article>
-      </section>
-
-      <form
-        *ngIf="!hasExistingDocument"
-        [formGroup]="form"
-        class="form-layout"
-        (ngSubmit)="submit()"
-      >
-        <section class="form-section">
-          <header class="section-head">
-            <h2>Paso 2: Tipo y serie</h2>
-          </header>
-
-          <div class="form-grid form-grid--two">
-            <label class="field">
-              <span>Tipo comprobante *</span>
-              <select formControlName="documentType" (change)="onTypeChanged()">
-                <option *ngFor="let type of documentTypes" [value]="type">
-                  {{ typeLabel(type) }}
-                </option>
-              </select>
-              <small class="field-help" aria-hidden="true">&nbsp;</small>
-            </label>
-
-            <label class="field">
-              <span>Serie *</span>
-              <select formControlName="billingSeriesId">
-                <option [ngValue]="null">Selecciona serie</option>
-                <option
-                  *ngFor="let series of filteredSeries"
-                  [ngValue]="series.id"
-                >
-                  {{ series.series }} - {{ environmentLabel(series.environment) }}
-                </option>
-              </select>
-              <small
-                class="field-help"
-                [ngClass]="{ 'field-help--error': isInvalid('billingSeriesId') }"
-              >
-                {{ isInvalid("billingSeriesId") ? "Debes seleccionar una serie." : " " }}
-              </small>
-            </label>
+    @if (sale) {
+      <section class="ui-card billing-issue-page">
+        <header class="ui-page-head">
+          <div>
+            <h1 class="ui-page-title">Emitir comprobante pendiente</h1>
+            <p class="ui-page-description">
+              Emite el comprobante de una venta ya registrada.
+            </p>
+            <p class="ui-page-description">
+              Revisa la venta, selecciona la serie y completa los datos del cliente si corresponde.
+            </p>
+            <p class="ui-page-description ui-page-description--meta">
+              Venta: {{ sale.saleNumber }} · ID interno: {{ sale.id }}
+            </p>
           </div>
-        </section>
-
-        <section class="form-section">
-          <header class="section-head">
-            <h2>Paso 3: Datos del cliente</h2>
-          </header>
-
-          <div class="form-grid form-grid--two">
-            <label class="field">
-              <span>Nombre cliente</span>
-              <input
-                type="text"
-                maxlength="180"
-                formControlName="customerName"
-              />
-              <small class="field-error" *ngIf="invoiceCustomerInvalid()">
-                Para FACTURA, customerName y customerDocument son obligatorios.
-              </small>
-            </label>
-
-            <label class="field">
-              <span>Documento cliente</span>
-              <input
-                type="text"
-                maxlength="40"
-                formControlName="customerDocument"
-              />
-              <small class="field-error" *ngIf="invoiceCustomerInvalid()">
-                Para FACTURA, customerName y customerDocument son obligatorios.
-              </small>
-            </label>
-          </div>
-
-          <p class="ui-alert ui-alert--info" *ngIf="form.controls.documentType.value === 'RECEIPT'">
-            Puedes emitir como consumidor final. Si necesitas identificar al cliente, completa nombre y documento.
-          </p>
-          <p class="ui-alert ui-alert--warning" *ngIf="form.controls.documentType.value === 'INVOICE'">
-            Para factura, completa razon social/RUC o los datos requeridos segun el formulario actual.
-          </p>
-        </section>
-
-        <div class="form-actions">
-          <button
-            type="submit"
-            class="ui-button ui-button--primary"
-            [disabled]="submitting || !canIssue"
+          <a
+            class="ui-button ui-button--secondary"
+            [routerLink]="['/ventas', sale.id]"
           >
-            {{ submitting ? "Emitiendo..." : "Emitir comprobante" }}
-          </button>
-        </div>
-      </form>
-
-      <section class="data-section">
-        <header class="section-head">
-          <h2>Items de venta</h2>
+            Ver venta
+          </a>
         </header>
 
-        <div class="ui-table-wrapper">
-          <table class="ui-table issue-table">
-            <thead>
-              <tr>
-                <th>Producto</th>
-                <th>Cant.</th>
-                <th>P. unitario</th>
-                <th>Descuento</th>
-                <th>Importe</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr *ngFor="let item of sale.items">
-                <td>
-                  <div class="item-primary">{{ productPrimaryLabel(item.productName) }}</div>
-                  <div class="item-secondary">SKU: {{ item.sku || "Sin SKU" }}</div>
-                  <div class="item-secondary" *ngIf="item.barcode">Codigo: {{ item.barcode }}</div>
-                </td>
-                <td>{{ item.quantity | number: "1.0-3" }}</td>
-                <td>{{ formatCurrency(item.unitPrice) }}</td>
-                <td>{{ formatCurrency(item.discountAmount) }}</td>
-                <td>{{ formatCurrency(item.lineTotal) }}</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
+        @if (permissionMessage) {
+          <p class="ui-alert ui-alert--error">
+            {{ permissionMessage }}
+          </p>
+        }
+        @if (errorMessage) {
+          <p class="ui-alert ui-alert--error">
+            {{ errorMessage }}
+          </p>
+        }
+        @if (successMessage) {
+          <p class="ui-alert ui-alert--success">
+            {{ successMessage }}
+          </p>
+        }
+        @if (hasExistingDocument) {
+          <div class="form-actions">
+            <p class="ui-alert ui-alert--error">
+              Esta venta ya tiene comprobante asociado.
+            </p>
+            @if (existingDocumentId) {
+              <a
+                class="ui-button ui-button--secondary"
+                [routerLink]="['/facturacion/comprobantes', existingDocumentId]"
+              >
+                Ver comprobante
+              </a>
+            }
+            <a class="ui-button ui-button--secondary" [routerLink]="['/facturacion/comprobantes']">
+              Volver a Comprobantes
+            </a>
+            <a class="ui-button ui-button--secondary" [routerLink]="['/ventas', sale.id]">
+              Volver a Venta
+            </a>
+          </div>
+        }
+
+        <section class="steps-strip">
+          <span class="ui-badge step-badge">Paso 1: Venta</span>
+          <span class="ui-badge step-badge">Paso 2: Tipo y serie</span>
+          <span class="ui-badge step-badge">Paso 3: Cliente</span>
+          <span class="ui-badge step-badge">Paso 4: Confirmacion</span>
+        </section>
+
+        <section class="summary-grid">
+          <article class="summary-card">
+            <h2>Venta</h2>
+            <div class="kv-row"><span class="label">Estado</span><strong>{{ saleStatusLabel(sale.status) }}</strong></div>
+            <div class="kv-row"><span class="label">Total</span><strong>{{ formatCurrency(sale.totalAmount) }}</strong></div>
+            <div class="kv-row"><span class="label">Fecha</span><strong>{{ formatDate(sale.soldAt) }}</strong></div>
+          </article>
+
+          <article class="summary-card">
+            <h2>Referencia de venta</h2>
+            <div class="kv-row"><span class="label">Referencia</span><strong>{{ sale.saleNumber }}</strong></div>
+            <div class="kv-row"><span class="label">ID interno</span><strong>{{ sale.id }}</strong></div>
+            <div class="kv-row"><span class="label">Registrado por</span><strong>{{ sale.createdBy || "-" }}</strong></div>
+          </article>
+
+          <article class="summary-card">
+            <h2>Operación</h2>
+            <div class="kv-row"><span class="label">Caja</span><strong>Sesión {{ sale.cashRegisterSessionId }}</strong></div>
+            <div class="kv-row"><span class="label">Almacén</span><strong>Almacén {{ sale.warehouseId }}</strong></div>
+            <div class="kv-row"><span class="label">Usuario</span><strong>{{ sale.createdBy }}</strong></div>
+          </article>
+
+          <article class="summary-card">
+            <h2>Comprobante a emitir</h2>
+            <div class="kv-row"><span class="label">Tipo</span><strong>{{ typeLabel(form.controls.documentType.value || "RECEIPT") }}</strong></div>
+            <div class="kv-row"><span class="label">Serie</span><strong>{{ selectedSeriesLabel() }}</strong></div>
+            <div class="kv-row"><span class="label">Total de referencia</span><strong>{{ formatCurrency(sale.totalAmount) }}</strong></div>
+          </article>
+        </section>
+
+        @if (!hasExistingDocument) {
+          <form
+            [formGroup]="form"
+            class="form-layout"
+            (ngSubmit)="submit()"
+          >
+            <section class="form-section">
+              <header class="section-head">
+                <h2>Paso 2: Tipo y serie</h2>
+              </header>
+
+              <div class="form-grid form-grid--two">
+                <label class="field">
+                  <span>Tipo comprobante *</span>
+                  <select formControlName="documentType" (change)="onTypeChanged()">
+                    @for (type of documentTypes; track type) {
+                      <option [value]="type">
+                        {{ typeLabel(type) }}
+                      </option>
+                    }
+                  </select>
+                  <small class="field-help" aria-hidden="true">&nbsp;</small>
+                </label>
+
+                <label class="field">
+                  <span>Serie *</span>
+                  <select formControlName="billingSeriesId">
+                    <option [ngValue]="null">Selecciona serie</option>
+                    @for (series of filteredSeries; track series.id) {
+                      <option
+                        [ngValue]="series.id"
+                      >
+                        {{ series.series }} - {{ environmentLabel(series.environment) }}
+                      </option>
+                    }
+                  </select>
+                  <small
+                    class="field-help"
+                    [ngClass]="{ 'field-help--error': isInvalid('billingSeriesId') }"
+                  >
+                    {{ isInvalid("billingSeriesId") ? "Debes seleccionar una serie." : " " }}
+                  </small>
+                </label>
+              </div>
+            </section>
+
+            <section class="form-section">
+              <header class="section-head">
+                <h2>Paso 3: Datos del cliente</h2>
+              </header>
+
+              <div class="form-grid form-grid--two">
+                <label class="field">
+                  <span>Nombre cliente</span>
+                  <input
+                    type="text"
+                    maxlength="180"
+                    formControlName="customerName"
+                  />
+                  @if (invoiceCustomerInvalid()) {
+                    <small class="field-error">
+                      Para FACTURA, customerName y customerDocument son obligatorios.
+                    </small>
+                  }
+                </label>
+
+                <label class="field">
+                  <span>Documento cliente</span>
+                  <input
+                    type="text"
+                    maxlength="40"
+                    formControlName="customerDocument"
+                  />
+                  @if (invoiceCustomerInvalid()) {
+                    <small class="field-error">
+                      Para FACTURA, customerName y customerDocument son obligatorios.
+                    </small>
+                  }
+                </label>
+              </div>
+
+              @if (form.controls.documentType.value === 'RECEIPT') {
+                <p class="ui-alert ui-alert--info">
+                  Puedes emitir como consumidor final. Si necesitas identificar al cliente, completa nombre y documento.
+                </p>
+              }
+              @if (form.controls.documentType.value === 'INVOICE') {
+                <p class="ui-alert ui-alert--warning">
+                  Para factura, completa razon social/RUC o los datos requeridos segun el formulario actual.
+                </p>
+              }
+            </section>
+
+            <div class="form-actions">
+              <button
+                type="submit"
+                class="ui-button ui-button--primary"
+                [disabled]="submitting || !canIssue"
+              >
+                {{ submitting ? "Emitiendo..." : "Emitir comprobante" }}
+              </button>
+            </div>
+          </form>
+        }
+
+        <section class="data-section">
+          <header class="section-head">
+            <h2>Items de venta</h2>
+          </header>
+
+          <div class="ui-table-wrapper">
+            <table class="ui-table issue-table">
+              <thead>
+                <tr>
+                  <th>Producto</th>
+                  <th>Cant.</th>
+                  <th>P. unitario</th>
+                  <th>Descuento</th>
+                  <th>Importe</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (item of sale.items; track item.id) {
+                  <tr>
+                    <td>
+                      <div class="item-primary">{{ productPrimaryLabel(item.productName) }}</div>
+                      <div class="item-secondary">SKU: {{ item.sku || "Sin SKU" }}</div>
+                      @if (item.barcode) {
+                        <div class="item-secondary">Codigo: {{ item.barcode }}</div>
+                      }
+                    </td>
+                    <td>{{ item.quantity | number: "1.0-3" }}</td>
+                    <td>{{ formatCurrency(item.unitPrice) }}</td>
+                    <td>{{ formatCurrency(item.discountAmount) }}</td>
+                    <td>{{ formatCurrency(item.lineTotal) }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </section>
       </section>
-    </section>
+    }
   `,
     styles: [
         `

@@ -32,15 +32,21 @@ import { SalesService } from "../sales/data/sales.service";
         </div>
       </header>
 
-      <p class="ui-alert ui-alert--error" *ngIf="permissionMessage">
-        {{ permissionMessage }}
-      </p>
-      <p class="ui-alert ui-alert--error" *ngIf="errorMessage">
-        {{ errorMessage }}
-      </p>
-      <p class="ui-alert ui-alert--success" *ngIf="successMessage">
-        {{ successMessage }}
-      </p>
+      @if (permissionMessage) {
+        <p class="ui-alert ui-alert--error">
+          {{ permissionMessage }}
+        </p>
+      }
+      @if (errorMessage) {
+        <p class="ui-alert ui-alert--error">
+          {{ errorMessage }}
+        </p>
+      }
+      @if (successMessage) {
+        <p class="ui-alert ui-alert--success">
+          {{ successMessage }}
+        </p>
+      }
 
       <section class="issue-action-section" [formGroup]="filtersForm">
         <header class="section-head">
@@ -74,14 +80,16 @@ import { SalesService } from "../sales/data/sales.service";
             Ir al POS
           </a>
         </div>
-        <div class="issue-action-row" *ngIf="existingDocumentId">
-          <a
-            class="ui-button ui-button--secondary"
-            [routerLink]="['/facturacion/comprobantes', existingDocumentId]"
-          >
-            Ver comprobante
-          </a>
-        </div>
+        @if (existingDocumentId) {
+          <div class="issue-action-row">
+            <a
+              class="ui-button ui-button--secondary"
+              [routerLink]="['/facturacion/comprobantes', existingDocumentId]"
+            >
+              Ver comprobante
+            </a>
+          </div>
+        }
       </section>
 
       <section class="filter-section">
@@ -98,9 +106,11 @@ import { SalesService } from "../sales/data/sales.service";
             <span>Tipo</span>
             <select formControlName="type">
               <option value="">Todos</option>
-              <option *ngFor="let type of documentTypes" [value]="type">
-                {{ typeLabel(type) }}
-              </option>
+              @for (type of documentTypes; track type) {
+                <option [value]="type">
+                  {{ typeLabel(type) }}
+                </option>
+              }
             </select>
             <small class="field-help" aria-hidden="true">&nbsp;</small>
           </label>
@@ -109,9 +119,11 @@ import { SalesService } from "../sales/data/sales.service";
             <span>Estado</span>
             <select formControlName="status">
               <option value="">Todos</option>
-              <option *ngFor="let status of statuses" [value]="status">
-                {{ statusLabel(status) }}
-              </option>
+              @for (status of statuses; track status) {
+                <option [value]="status">
+                  {{ statusLabel(status) }}
+                </option>
+              }
             </select>
             <small class="field-help" aria-hidden="true">&nbsp;</small>
           </label>
@@ -203,67 +215,71 @@ import { SalesService } from "../sales/data/sales.service";
               </tr>
             </thead>
             <tbody>
-              <tr *ngFor="let document of documents">
-                <td>
-                  <span
-                    class="ui-badge type-badge"
-                    [ngClass]="
-                      document.documentType === 'INVOICE'
-                        ? 'type-badge--invoice'
-                        : 'type-badge--receipt'
-                    "
-                  >
-                    {{ typeLabel(document.documentType) }}
-                  </span>
-                </td>
-                <td>
-                  <strong>{{ document.fullNumber }}</strong>
-                  <div class="meta-note">
-                    Serie {{ document.series }} - Nro {{ document.number }}
-                  </div>
-                </td>
-                <td>
-                  <strong>{{
-                    document.customerName || "CONSUMIDOR FINAL"
-                  }}</strong>
-                  <div class="meta-note">
-                    {{ document.customerDocument || "Sin documento" }}
-                  </div>
-                </td>
-                <td>
-                  <span class="cell-total">{{ formatCurrency(document.totalAmount) }}</span>
-                </td>
-                <td>
-                  <span
-                    class="ui-badge status-badge"
-                    [ngClass]="statusClass(document.status)"
-                  >
-                    {{ statusLabel(document.status) }}
-                  </span>
-                </td>
-                <td>{{ formatDate(document.createdAt) }}</td>
-                <td class="row-actions">
-                  <a
-                    class="ui-button ui-button--secondary action-btn"
-                    [routerLink]="['/facturacion/comprobantes', document.id]"
-                  >
-                    Ver detalle
-                  </a>
-                  <a
-                    class="ui-button ui-button--secondary action-btn"
-                    [routerLink]="['/ventas', document.saleId]"
-                  >
-                    Ver venta
-                  </a>
-                </td>
-              </tr>
-              <tr *ngIf="!loading && documents.length === 0">
-                <td colspan="7" class="ui-table__empty">
-                  <div class="ui-empty-state">
-                    No hay comprobantes para los filtros seleccionados.
-                  </div>
-                </td>
-              </tr>
+              @for (document of documents; track document.id) {
+                <tr>
+                  <td>
+                    <span
+                      class="ui-badge type-badge"
+                      [ngClass]="
+                        document.documentType === 'INVOICE'
+                          ? 'type-badge--invoice'
+                          : 'type-badge--receipt'
+                      "
+                    >
+                      {{ typeLabel(document.documentType) }}
+                    </span>
+                  </td>
+                  <td>
+                    <strong>{{ document.fullNumber }}</strong>
+                    <div class="meta-note">
+                      Serie {{ document.series }} - Nro {{ document.number }}
+                    </div>
+                  </td>
+                  <td>
+                    <strong>{{
+                      document.customerName || "CONSUMIDOR FINAL"
+                    }}</strong>
+                    <div class="meta-note">
+                      {{ document.customerDocument || "Sin documento" }}
+                    </div>
+                  </td>
+                  <td>
+                    <span class="cell-total">{{ formatCurrency(document.totalAmount) }}</span>
+                  </td>
+                  <td>
+                    <span
+                      class="ui-badge status-badge"
+                      [ngClass]="statusClass(document.status)"
+                    >
+                      {{ statusLabel(document.status) }}
+                    </span>
+                  </td>
+                  <td>{{ formatDate(document.createdAt) }}</td>
+                  <td class="row-actions">
+                    <a
+                      class="ui-button ui-button--secondary action-btn"
+                      [routerLink]="['/facturacion/comprobantes', document.id]"
+                    >
+                      Ver detalle
+                    </a>
+                    <a
+                      class="ui-button ui-button--secondary action-btn"
+                      [routerLink]="['/ventas', document.saleId]"
+                    >
+                      Ver venta
+                    </a>
+                  </td>
+                </tr>
+              }
+              @if (!loading && documents.length === 0) {
+                <tr>
+                  <td colspan="7" class="ui-table__empty">
+                    <div class="ui-empty-state">
+                      No hay comprobantes para los filtros seleccionados.
+                    </div>
+                  </td>
+                </tr>
+              }
             </tbody>
           </table>
         </div>

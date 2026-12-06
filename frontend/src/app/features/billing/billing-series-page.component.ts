@@ -53,30 +53,38 @@ const UNCERTAIN_SERIES =
             Cada ambiente usa series propias y solo puede existir una serie vigente por tipo de comprobante y ambiente.
           </p>
         </div>
-        <div class="head-actions" *ngIf="canManage">
-          <span class="ui-badge mode-badge" [class.mode-badge--edit]="!!editingId">
-            {{ editingId ? "Modo edicion" : "Formulario cerrado" }}
-          </span>
-          <button
-            type="button"
-            class="ui-button ui-button--primary"
-            (click)="openCreateForm()"
-            [disabled]="loading"
-          >
-            Nueva serie
-          </button>
-        </div>
+        @if (canManage) {
+          <div class="head-actions">
+            <span class="ui-badge mode-badge" [class.mode-badge--edit]="!!editingId">
+              {{ editingId ? "Modo edicion" : "Formulario cerrado" }}
+            </span>
+            <button
+              type="button"
+              class="ui-button ui-button--primary"
+              (click)="openCreateForm()"
+              [disabled]="loading"
+            >
+              Nueva serie
+            </button>
+          </div>
+        }
       </header>
 
-      <p class="ui-alert ui-alert--error" *ngIf="permissionMessage">
-        {{ permissionMessage }}
-      </p>
-      <p class="ui-alert ui-alert--error" *ngIf="errorMessage">
-        {{ errorMessage }}
-      </p>
-      <p class="ui-alert ui-alert--success" *ngIf="successMessage">
-        {{ successMessage }}
-      </p>
+      @if (permissionMessage) {
+        <p class="ui-alert ui-alert--error">
+          {{ permissionMessage }}
+        </p>
+      }
+      @if (errorMessage) {
+        <p class="ui-alert ui-alert--error">
+          {{ errorMessage }}
+        </p>
+      }
+      @if (successMessage) {
+        <p class="ui-alert ui-alert--success">
+          {{ successMessage }}
+        </p>
+      }
 
       <section class="environment-strip" aria-label="Estado por ambiente">
         <span class="env-chip env-chip--local"><strong>LOCAL:</strong> simulacion local.</span>
@@ -84,113 +92,121 @@ const UNCERTAIN_SERIES =
         <span class="env-chip env-chip--prod"><strong>PROD:</strong> produccion bloqueada.</span>
       </section>
 
-      <section class="form-section" *ngIf="showForm">
-        <header class="section-head">
-          <h2>{{ editingId ? "Editar serie" : "Nueva serie" }}</h2>
-          <p class="ui-page-description" *ngIf="editingContext">
-            Editando serie {{ editingContext.series }} / ambiente {{ editingContext.environment }}.
-          </p>
-        </header>
+      @if (showForm) {
+        <section class="form-section">
+          <header class="section-head">
+            <h2>{{ editingId ? "Editar serie" : "Nueva serie" }}</h2>
+            @if (editingContext) {
+              <p class="ui-page-description">
+                Editando serie {{ editingContext.series }} / ambiente {{ editingContext.environment }}.
+              </p>
+            }
+          </header>
 
-        <form
-          [formGroup]="form"
-          class="form-grid form-grid--two"
-          (ngSubmit)="submit()"
-        >
-          <label class="field">
-            <span>Tipo documento *</span>
-            <select formControlName="documentType">
-              <option *ngFor="let type of documentTypes" [value]="type">
-                {{ typeLabel(type) }}
-              </option>
-            </select>
-            <small
-              class="field-help"
-              [ngClass]="{ 'field-help--error': isInvalid('documentType') }"
-            >
-              {{ isInvalid("documentType") ? "Selecciona el tipo de comprobante." : " " }}
-            </small>
-          </label>
-
-          <label class="field">
-            <span>Serie *</span>
-            <input
-              type="text"
-              maxlength="4"
-              formControlName="series"
-              placeholder="F001 o B001"
-            />
-            <small
-              class="field-help"
-              [ngClass]="{ 'field-help--error': isInvalid('series') || seriesPatternInvalid() }"
-            >
-              {{
-                isInvalid("series") || seriesPatternInvalid()
-                  ? seriesValidationMessage()
-                  : "Formato esperado por tipo: F### o B###."
-              }}
-            </small>
-          </label>
-
-          <label class="field">
-            <span>Proximo correlativo *</span>
-            <input
-              type="number"
-              min="1"
-              step="1"
-              formControlName="currentNumber"
-            />
-            <small
-              class="field-help"
-              [ngClass]="{ 'field-help--error': isInvalid('currentNumber') }"
-            >
-              {{
-                isInvalid("currentNumber")
-                  ? "El proximo correlativo debe ser mayor o igual que 1."
-                  : "Es el siguiente numero que se emitira para esta serie."
-              }}
-            </small>
-          </label>
-
-          <label class="field">
-            <span>Ambiente *</span>
-            <select formControlName="environment">
-              <option *ngFor="let env of environments" [value]="env">
-                {{ env }}
-              </option>
-            </select>
-            <small
-              class="field-help"
-              [ngClass]="{ 'field-help--error': isInvalid('environment') }"
-            >
-              {{ isInvalid("environment") ? "Selecciona un ambiente." : "Define donde se usara la serie." }}
-            </small>
-          </label>
-
-          <label class="field field--inline full">
-            <input type="checkbox" formControlName="active" />
-            <span>Serie activa</span>
-          </label>
-
-          <div class="form-actions full">
-            <button
-              type="button"
-              class="ui-button ui-button--secondary"
-                (click)="closeForm()"
-                [disabled]="loading"
+          <form
+            [formGroup]="form"
+            class="form-grid form-grid--two"
+            (ngSubmit)="submit()"
+          >
+            <label class="field">
+              <span>Tipo documento *</span>
+              <select formControlName="documentType">
+                @for (type of documentTypes; track type) {
+                  <option [value]="type">
+                    {{ typeLabel(type) }}
+                  </option>
+                }
+              </select>
+              <small
+                class="field-help"
+                [ngClass]="{ 'field-help--error': isInvalid('documentType') }"
               >
-                Cancelar
+                {{ isInvalid("documentType") ? "Selecciona el tipo de comprobante." : " " }}
+              </small>
+            </label>
+
+            <label class="field">
+              <span>Serie *</span>
+              <input
+                type="text"
+                maxlength="4"
+                formControlName="series"
+                placeholder="F001 o B001"
+              />
+              <small
+                class="field-help"
+                [ngClass]="{ 'field-help--error': isInvalid('series') || seriesPatternInvalid() }"
+              >
+                {{
+                  isInvalid("series") || seriesPatternInvalid()
+                    ? seriesValidationMessage()
+                    : "Formato esperado por tipo: F### o B###."
+                }}
+              </small>
+            </label>
+
+            <label class="field">
+              <span>Proximo correlativo *</span>
+              <input
+                type="number"
+                min="1"
+                step="1"
+                formControlName="currentNumber"
+              />
+              <small
+                class="field-help"
+                [ngClass]="{ 'field-help--error': isInvalid('currentNumber') }"
+              >
+                {{
+                  isInvalid("currentNumber")
+                    ? "El proximo correlativo debe ser mayor o igual que 1."
+                    : "Es el siguiente numero que se emitira para esta serie."
+                }}
+              </small>
+            </label>
+
+            <label class="field">
+              <span>Ambiente *</span>
+              <select formControlName="environment">
+                @for (env of environments; track env) {
+                  <option [value]="env">
+                    {{ env }}
+                  </option>
+                }
+              </select>
+              <small
+                class="field-help"
+                [ngClass]="{ 'field-help--error': isInvalid('environment') }"
+              >
+                {{ isInvalid("environment") ? "Selecciona un ambiente." : "Define donde se usara la serie." }}
+              </small>
+            </label>
+
+            <label class="field field--inline full">
+              <input type="checkbox" formControlName="active" />
+              <span>Serie activa</span>
+            </label>
+
+            <div class="form-actions full">
+              <button
+                type="button"
+                class="ui-button ui-button--secondary"
+                  (click)="closeForm()"
+                  [disabled]="loading"
+                >
+                  Cancelar
+                </button>
+              <button
+                type="submit"
+                class="ui-button ui-button--primary"
+                [disabled]="loading || !canManage"
+              >
+                {{ loading ? "Guardando..." : submitLabel }}
               </button>
-            <button
-              type="submit"
-              class="ui-button ui-button--primary"
-              [disabled]="loading || !canManage"
-            >
-              {{ loading ? "Guardando..." : submitLabel }}
-            </button>
-          </div>
-        </form>
-      </section>
+            </div>
+          </form>
+        </section>
+      }
 
       <section class="data-section">
         <header class="section-head">
@@ -202,18 +218,22 @@ const UNCERTAIN_SERIES =
             <span>Tipo</span>
             <select [value]="typeFilter" (change)="onTypeFilterChange($any($event.target).value)">
               <option value="ALL">Todos</option>
-              <option *ngFor="let type of documentTypes" [value]="type">
-                {{ typeLabel(type) }}
-              </option>
+              @for (type of documentTypes; track type) {
+                <option [value]="type">
+                  {{ typeLabel(type) }}
+                </option>
+              }
             </select>
           </label>
           <label class="field">
             <span>Ambiente</span>
             <select [value]="environmentFilter" (change)="onEnvironmentFilterChange($any($event.target).value)">
               <option value="ALL">Todos</option>
-              <option *ngFor="let env of environments" [value]="env">
-                {{ env }}
-              </option>
+              @for (env of environments; track env) {
+                <option [value]="env">
+                  {{ env }}
+                </option>
+              }
             </select>
           </label>
           <label class="field">
@@ -241,53 +261,57 @@ const UNCERTAIN_SERIES =
                 </tr>
               </thead>
               <tbody>
-                <tr *ngFor="let series of activeRows">
-                  <td>
-                    <span
-                      class="ui-badge type-badge"
-                      [ngClass]="
-                        series.documentType === 'INVOICE'
-                          ? 'type-badge--invoice'
-                          : 'type-badge--receipt'
-                      "
-                    >
-                      {{ typeLabel(series.documentType) }}
-                    </span>
-                  </td>
-                  <td><strong>{{ series.series }}</strong></td>
-                  <td>{{ formatNumber(series.currentNumber) }}</td>
-                  <td>{{ series.environment }}</td>
-                  <td>
-                    <span class="ui-badge ui-badge--success">ACTIVA</span>
-                  </td>
-                  <td>
-                    <div class="row-actions">
-                      <button
-                        type="button"
-                        class="ui-button ui-button--secondary action-btn"
-                        (click)="edit(series)"
-                        [disabled]="!canManage"
+                @for (series of activeRows; track series.id) {
+                  <tr>
+                    <td>
+                      <span
+                        class="ui-badge type-badge"
+                        [ngClass]="
+                          series.documentType === 'INVOICE'
+                            ? 'type-badge--invoice'
+                            : 'type-badge--receipt'
+                        "
                       >
-                        Editar
-                      </button>
-                      <button
-                        type="button"
-                        class="ui-button ui-button--danger action-btn"
-                        (click)="deactivate(series)"
-                        [disabled]="!canManage || loading"
-                      >
-                        Desactivar
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-                <tr *ngIf="!loading && activeRows.length === 0">
-                  <td colspan="6" class="ui-table__empty">
-                    <div class="ui-empty-state">
-                      No hay series vigentes con los filtros seleccionados.
-                    </div>
-                  </td>
-                </tr>
+                        {{ typeLabel(series.documentType) }}
+                      </span>
+                    </td>
+                    <td><strong>{{ series.series }}</strong></td>
+                    <td>{{ formatNumber(series.currentNumber) }}</td>
+                    <td>{{ series.environment }}</td>
+                    <td>
+                      <span class="ui-badge ui-badge--success">ACTIVA</span>
+                    </td>
+                    <td>
+                      <div class="row-actions">
+                        <button
+                          type="button"
+                          class="ui-button ui-button--secondary action-btn"
+                          (click)="edit(series)"
+                          [disabled]="!canManage"
+                        >
+                          Editar
+                        </button>
+                        <button
+                          type="button"
+                          class="ui-button ui-button--danger action-btn"
+                          (click)="deactivate(series)"
+                          [disabled]="!canManage || loading"
+                        >
+                          Desactivar
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                }
+                @if (!loading && activeRows.length === 0) {
+                  <tr>
+                    <td colspan="6" class="ui-table__empty">
+                      <div class="ui-empty-state">
+                        No hay series vigentes con los filtros seleccionados.
+                      </div>
+                    </td>
+                  </tr>
+                }
               </tbody>
             </table>
           </div>
@@ -308,69 +332,75 @@ const UNCERTAIN_SERIES =
             Una serie inactiva conserva la trazabilidad de comprobantes
             emitidos.
           </p>
-          <div class="ui-table-wrapper" *ngIf="showHistorical">
-            <table class="ui-table series-table">
-              <thead>
-                <tr>
-                  <th>Tipo</th>
-                  <th>Serie</th>
-                  <th>Proximo correlativo</th>
-                  <th>Ambiente</th>
-                  <th>Estado</th>
-                  <th>Acciones</th>
-                </tr>
-              </thead>
-              <tbody>
-                <tr *ngFor="let series of inactiveRows">
-                  <td>
-                    <span
-                      class="ui-badge type-badge"
-                      [ngClass]="
-                        series.documentType === 'INVOICE'
-                          ? 'type-badge--invoice'
-                          : 'type-badge--receipt'
-                      "
-                    >
-                      {{ typeLabel(series.documentType) }}
-                    </span>
-                  </td>
-                  <td><strong>{{ series.series }}</strong></td>
-                  <td>{{ formatNumber(series.currentNumber) }}</td>
-                  <td>{{ series.environment }}</td>
-                  <td>
-                    <span class="ui-badge ui-badge--neutral">INACTIVA</span>
-                  </td>
-                  <td>
-                    <div class="row-actions">
-                      <button
-                        type="button"
-                        class="ui-button ui-button--secondary action-btn"
-                        (click)="edit(series)"
-                        [disabled]="!canManage"
-                      >
-                        Editar
-                      </button>
-                      <button
-                        type="button"
-                        class="ui-button ui-button--primary action-btn"
-                        (click)="activate(series)"
-                        [disabled]="!canManage || loading"
-                      >
-                        Activar
-                      </button>
-                    </div>
-                  </td>
-                </tr>
-                <tr *ngIf="!loading && inactiveRows.length === 0">
-                  <td colspan="6" class="ui-table__empty">
-                    <div class="ui-empty-state">
-                      No hay series historicas con los filtros seleccionados.
-                    </div>
-                  </td>
-                </tr>
-              </tbody>
-            </table>
-          </div>
+          @if (showHistorical) {
+            <div class="ui-table-wrapper">
+              <table class="ui-table series-table">
+                <thead>
+                  <tr>
+                    <th>Tipo</th>
+                    <th>Serie</th>
+                    <th>Proximo correlativo</th>
+                    <th>Ambiente</th>
+                    <th>Estado</th>
+                    <th>Acciones</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (series of inactiveRows; track series.id) {
+                    <tr>
+                      <td>
+                        <span
+                          class="ui-badge type-badge"
+                          [ngClass]="
+                            series.documentType === 'INVOICE'
+                              ? 'type-badge--invoice'
+                              : 'type-badge--receipt'
+                          "
+                        >
+                          {{ typeLabel(series.documentType) }}
+                        </span>
+                      </td>
+                      <td><strong>{{ series.series }}</strong></td>
+                      <td>{{ formatNumber(series.currentNumber) }}</td>
+                      <td>{{ series.environment }}</td>
+                      <td>
+                        <span class="ui-badge ui-badge--neutral">INACTIVA</span>
+                      </td>
+                      <td>
+                        <div class="row-actions">
+                          <button
+                            type="button"
+                            class="ui-button ui-button--secondary action-btn"
+                            (click)="edit(series)"
+                            [disabled]="!canManage"
+                          >
+                            Editar
+                          </button>
+                          <button
+                            type="button"
+                            class="ui-button ui-button--primary action-btn"
+                            (click)="activate(series)"
+                            [disabled]="!canManage || loading"
+                          >
+                            Activar
+                          </button>
+                        </div>
+                      </td>
+                    </tr>
+                  }
+                  @if (!loading && inactiveRows.length === 0) {
+                    <tr>
+                      <td colspan="6" class="ui-table__empty">
+                        <div class="ui-empty-state">
+                          No hay series historicas con los filtros seleccionados.
+                        </div>
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          }
         </section>
       </section>
     </section>

@@ -28,9 +28,9 @@ interface BillingProfileExtras {
     selector: "app-billing-config-page",
     imports: [CommonModule, ReactiveFormsModule, RouterLink],
     template: `
-    <ng-container *ngIf="!initialLoading || showInitialLoader">
+    @if (!initialLoading || showInitialLoader) {
       <section class="ui-card billing-config-page">
-        <ng-container *ngIf="initialLoading && showInitialLoader">
+        @if (initialLoading && showInitialLoader) {
           <div class="initial-loader">
             <h2 class="ui-page-title">Configuracion tributaria</h2>
             <p class="ui-page-description">
@@ -40,12 +40,14 @@ interface BillingProfileExtras {
               Estamos validando perfiles y series por ambiente.
             </p>
           </div>
-        </ng-container>
+        }
 
-        <ng-container *ngIf="!initialLoading && !initialLoaded">
-          <p class="ui-alert ui-alert--error" *ngIf="initialLoadError">
-            {{ initialLoadError }}
-          </p>
+        @if (!initialLoading && !initialLoaded) {
+          @if (initialLoadError) {
+            <p class="ui-alert ui-alert--error">
+              {{ initialLoadError }}
+            </p>
+          }
           <div class="form-actions form-actions--start">
             <button
               type="button"
@@ -55,9 +57,9 @@ interface BillingProfileExtras {
               Recargar
             </button>
           </div>
-        </ng-container>
+        }
 
-        <ng-container *ngIf="initialLoaded">
+        @if (initialLoaded) {
           <header class="ui-page-head">
             <div>
               <h1 class="ui-page-title">Configuracion tributaria</h1>
@@ -74,25 +76,33 @@ interface BillingProfileExtras {
           </header>
 
           <section class="summary-grid">
-            <article class="summary-card" *ngFor="let env of environments">
-              <h2>{{ env }}</h2>
-              <div class="kv-row"><span class="label">Perfil</span><strong>{{ profileStatusLabel(env) }}</strong></div>
-              <div class="kv-row"><span class="label">Series activas</span><strong>{{ activeSeriesCount(env) }}</strong></div>
-              <div class="kv-row"><span class="label">Firma</span><strong>{{ signatureStatusLabel(env) }}</strong></div>
-              <div class="kv-row"><span class="label">Proveedor</span><strong>{{ providerStatusLabel(env) }}</strong></div>
-              <div class="kv-row"><span class="label">Estado</span><strong>{{ environmentReadinessLabel(env) }}</strong></div>
-            </article>
+            @for (env of environments; track env) {
+              <article class="summary-card">
+                <h2>{{ env }}</h2>
+                <div class="kv-row"><span class="label">Perfil</span><strong>{{ profileStatusLabel(env) }}</strong></div>
+                <div class="kv-row"><span class="label">Series activas</span><strong>{{ activeSeriesCount(env) }}</strong></div>
+                <div class="kv-row"><span class="label">Firma</span><strong>{{ signatureStatusLabel(env) }}</strong></div>
+                <div class="kv-row"><span class="label">Proveedor</span><strong>{{ providerStatusLabel(env) }}</strong></div>
+                <div class="kv-row"><span class="label">Estado</span><strong>{{ environmentReadinessLabel(env) }}</strong></div>
+              </article>
+            }
           </section>
 
-          <p class="ui-alert ui-alert--error" *ngIf="permissionMessage">
-            {{ permissionMessage }}
-          </p>
-          <p class="ui-alert ui-alert--error" *ngIf="errorMessage">
-            {{ errorMessage }}
-          </p>
-          <p class="ui-alert ui-alert--success" *ngIf="successMessage">
-            {{ successMessage }}
-          </p>
+          @if (permissionMessage) {
+            <p class="ui-alert ui-alert--error">
+              {{ permissionMessage }}
+            </p>
+          }
+          @if (errorMessage) {
+            <p class="ui-alert ui-alert--error">
+              {{ errorMessage }}
+            </p>
+          }
+          @if (successMessage) {
+            <p class="ui-alert ui-alert--success">
+              {{ successMessage }}
+            </p>
+          }
 
           <form [formGroup]="form" class="form-layout" (ngSubmit)="submit()">
             <section class="form-section">
@@ -107,9 +117,11 @@ interface BillingProfileExtras {
                     formControlName="environment"
                     (change)="onEnvironmentChanged()"
                   >
-                    <option *ngFor="let env of environments" [value]="env">
-                      {{ env }}
-                    </option>
+                    @for (env of environments; track env) {
+                      <option [value]="env">
+                        {{ env }}
+                      </option>
+                    }
                   </select>
                 </label>
 
@@ -119,18 +131,26 @@ interface BillingProfileExtras {
                 </label>
               </div>
 
-              <p class="ui-alert ui-alert--info" *ngIf="selectedEnvironment === 'LOCAL'">
-                Este perfil se usara para comprobantes emitidos con series LOCAL. El envio es simulado y no representa transmision tributaria real.
-              </p>
-              <p class="ui-alert ui-alert--info" *ngIf="selectedEnvironment === 'BETA'">
-                Este perfil se usara para comprobantes emitidos con series BETA. Usalo para pruebas controladas/sandbox.
-              </p>
-              <p class="ui-alert ui-alert--warning" *ngIf="selectedEnvironment === 'PROD'">
-                Produccion esta bloqueada hasta configurar firma XML real y proveedor tributario real. No se enviaran comprobantes reales en esta fase.
-              </p>
-              <p class="ui-alert ui-alert--warning" *ngIf="hasActiveSeriesWithoutProfile(selectedEnvironment)">
-                Hay series activas en este ambiente, pero falta un perfil tributario activo. La emision fallara hasta crear o activar el perfil.
-              </p>
+              @if (selectedEnvironment === 'LOCAL') {
+                <p class="ui-alert ui-alert--info">
+                  Este perfil se usara para comprobantes emitidos con series LOCAL. El envio es simulado y no representa transmision tributaria real.
+                </p>
+              }
+              @if (selectedEnvironment === 'BETA') {
+                <p class="ui-alert ui-alert--info">
+                  Este perfil se usara para comprobantes emitidos con series BETA. Usalo para pruebas controladas/sandbox.
+                </p>
+              }
+              @if (selectedEnvironment === 'PROD') {
+                <p class="ui-alert ui-alert--warning">
+                  Produccion esta bloqueada hasta configurar firma XML real y proveedor tributario real. No se enviaran comprobantes reales en esta fase.
+                </p>
+              }
+              @if (hasActiveSeriesWithoutProfile(selectedEnvironment)) {
+                <p class="ui-alert ui-alert--warning">
+                  Hay series activas en este ambiente, pero falta un perfil tributario activo. La emision fallara hasta crear o activar el perfil.
+                </p>
+              }
             </section>
 
             <section class="form-section">
@@ -278,12 +298,16 @@ interface BillingProfileExtras {
                 </label>
               </div>
 
-              <p class="ui-alert ui-alert--info" *ngIf="selectedEnvironment === 'LOCAL' || selectedEnvironment === 'BETA'">
-                En Local/Beta puedes trabajar con simulacion. Las referencias pueden quedar vacias si no se realizara firma real.
-              </p>
-              <p class="ui-alert ui-alert--warning" *ngIf="selectedEnvironment === 'PROD'">
-                En Produccion se requieren referencias seguras para certificado, contrasena y proveedor. El envio productivo sigue bloqueado hasta implementar firma y proveedor reales.
-              </p>
+              @if (selectedEnvironment === 'LOCAL' || selectedEnvironment === 'BETA') {
+                <p class="ui-alert ui-alert--info">
+                  En Local/Beta puedes trabajar con simulacion. Las referencias pueden quedar vacias si no se realizara firma real.
+                </p>
+              }
+              @if (selectedEnvironment === 'PROD') {
+                <p class="ui-alert ui-alert--warning">
+                  En Produccion se requieren referencias seguras para certificado, contrasena y proveedor. El envio productivo sigue bloqueado hasta implementar firma y proveedor reales.
+                </p>
+              }
             </section>
 
             <div class="form-actions">
@@ -307,9 +331,9 @@ interface BillingProfileExtras {
               </button>
             </div>
           </form>
-        </ng-container>
+        }
       </section>
-    </ng-container>
+    }
   `,
     styles: [
         `

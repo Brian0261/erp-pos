@@ -21,238 +21,278 @@ import { ConfirmDialogService } from "../../shared/dialogs/confirm-dialog.servic
     selector: "app-billing-document-detail-page",
     imports: [CommonModule, RouterLink],
     template: `
-    <section class="ui-card billing-document-detail-page" *ngIf="document">
-      <header class="ui-page-head">
-        <div>
-          <h1 class="ui-page-title">Detalle de comprobante</h1>
-          <p class="ui-page-description">
-            {{ formatDocumentType(document.documentType) }} {{ document.fullNumber }}
+    @if (document) {
+      <section class="ui-card billing-document-detail-page">
+        <header class="ui-page-head">
+          <div>
+            <h1 class="ui-page-title">Detalle de comprobante</h1>
+            <p class="ui-page-description">
+              {{ formatDocumentType(document.documentType) }} {{ document.fullNumber }}
+            </p>
+            <p class="ui-page-description">
+              Consulta el estado electronico, XML, historial y venta asociada.
+            </p>
+          </div>
+          <div class="header-actions">
+            <span
+              class="ui-badge status-badge"
+              [ngClass]="statusClass(document.status)"
+            >
+              {{ formatStatus(document.status) }}
+            </span>
+            <a
+              class="ui-button ui-button--secondary"
+              [routerLink]="['/facturacion/comprobantes']"
+            >
+              Volver al listado
+            </a>
+          </div>
+        </header>
+
+        @if (permissionMessage) {
+          <p class="ui-alert ui-alert--error">
+            {{ permissionMessage }}
           </p>
-          <p class="ui-page-description">
-            Consulta el estado electronico, XML, historial y venta asociada.
+        }
+        @if (errorMessage) {
+          <p class="ui-alert ui-alert--error">
+            {{ errorMessage }}
           </p>
-        </div>
-        <div class="header-actions">
-          <span
-            class="ui-badge status-badge"
-            [ngClass]="statusClass(document.status)"
-          >
-            {{ formatStatus(document.status) }}
-          </span>
-          <a
+        }
+        @if (successMessage) {
+          <p class="ui-alert ui-alert--success">
+            {{ successMessage }}
+          </p>
+        }
+
+        <section class="summary-grid">
+          <article class="summary-card">
+            <h2>Comprobante</h2>
+            <div class="kv-row"><span class="label">Tipo</span><strong>{{ formatDocumentType(document.documentType) }}</strong></div>
+            <div class="kv-row"><span class="label">Numero</span><strong>{{ document.fullNumber }}</strong></div>
+            <div class="kv-row"><span class="label">Estado</span><strong class="ui-badge status-badge" [ngClass]="statusClass(document.status)">{{ formatStatus(document.status) }}</strong></div>
+            <div class="kv-row"><span class="label">Total</span><strong>{{ formatCurrency(document.totalAmount) }}</strong></div>
+            <div class="kv-row"><span class="label">Ambiente</span><strong>{{ formatEnvironment(document.environment) }}</strong></div>
+          </article>
+
+          <article class="summary-card">
+            <h2>Cliente y venta</h2>
+            <div class="kv-row"><span class="label">Cliente</span><strong>{{ document.customerName || "CONSUMIDOR FINAL" }}</strong></div>
+            <div class="kv-row"><span class="label">Documento</span><strong>{{ document.customerDocument || "Sin documento" }}</strong></div>
+            <div class="kv-row">
+              <span class="label">Venta asociada</span>
+              <strong>
+                <a
+                  class="inline-link"
+                  [routerLink]="['/ventas', document.saleId]"
+                  [queryParams]="salesReturnContext"
+                >
+                  #{{ document.saleId }}
+                </a>
+              </strong>
+            </div>
+            <div class="kv-row"><span class="label">Referencia</span><strong>Venta #{{ document.saleId }}</strong></div>
+          </article>
+
+          <article class="summary-card">
+            <h2>Estado electronico</h2>
+            <div class="kv-row kv-row--top">
+              <span class="label">XML</span>
+              <span class="kv-value">
+                <strong>{{ document.xmlGeneratedAt ? "Generado" : "No generado" }}</strong>
+                @if (document.xmlGeneratedAt) {
+                  <span class="summary-note">{{ formatDateTime(document.xmlGeneratedAt) }}</span>
+                }
+              </span>
+            </div>
+            <div class="kv-row kv-row--top">
+              <span class="label">Firma</span>
+              <span class="kv-value">
+                <strong>{{ document.signedAt ? "Firmado" : "Pendiente" }}</strong>
+                @if (document.signedAt) {
+                  <span class="summary-note">{{ formatDateTime(document.signedAt) }}</span>
+                }
+              </span>
+            </div>
+            <div class="kv-row kv-row--top">
+              <span class="label">Envio</span>
+              <span class="kv-value">
+                <strong>{{ document.sentAt ? "Enviado" : "Pendiente" }}</strong>
+                @if (document.sentAt) {
+                  <span class="summary-note">{{ formatDateTime(document.sentAt) }}</span>
+                }
+              </span>
+            </div>
+            <div class="kv-row kv-row--top"><span class="label">Respuesta</span><strong class="response-value">{{ document.providerMessage || "Sin respuesta" }}</strong></div>
+          </article>
+        </section>
+
+        <section class="data-section">
+          <header class="section-head">
+            <h2>Progreso electronico</h2>
+          </header>
+          <div class="progress-track">
+            <span class="progress-step" [ngClass]="stepClass(0)">1. Borrador</span>
+            <span class="progress-step" [ngClass]="stepClass(1)">2. XML generado</span>
+            <span class="progress-step" [ngClass]="stepClass(2)">3. Firmado</span>
+            <span class="progress-step" [ngClass]="stepClass(3)">4. Enviado</span>
+            <span class="progress-step" [ngClass]="stepClass(4)">5. Aceptado</span>
+          </div>
+          @if (isSpecialTerminalStatus()) {
+            <p class="ui-alert ui-alert--warning">
+              Estado actual: {{ formatStatus(document.status) }}. Revisa historial y mensaje del proveedor.
+            </p>
+          }
+          @if (isSimulationEnvironment()) {
+            <p class="ui-alert ui-alert--info">
+              {{ simulationEnvironmentMessage() }}
+            </p>
+          }
+          @if (isProdSendBlocked()) {
+            <p class="ui-alert ui-alert--warning">
+              Produccion bloqueada: falta proveedor tributario real.
+            </p>
+          }
+        </section>
+
+        <section class="workflow-actions">
+          @if (canGenerate()) {
+            <button type="button" class="ui-button action-generate" (click)="generateXml()" [disabled]="processing">
+              Generar XML
+            </button>
+          }
+          @if (canSign()) {
+            <button type="button" class="ui-button action-sign" (click)="signXml()" [disabled]="processing">
+              Firmar comprobante
+            </button>
+          }
+          @if (canSend()) {
+            <button type="button" class="ui-button action-send" (click)="sendToProvider()" [disabled]="processing">
+              {{ getSendLabel(document.environment) }}
+            </button>
+          }
+          <button
+            type="button"
             class="ui-button ui-button--secondary"
-            [routerLink]="['/facturacion/comprobantes']"
+            (click)="loadData()"
+            [disabled]="processing"
           >
-            Volver al listado
-          </a>
-        </div>
-      </header>
-
-      <p class="ui-alert ui-alert--error" *ngIf="permissionMessage">
-        {{ permissionMessage }}
-      </p>
-      <p class="ui-alert ui-alert--error" *ngIf="errorMessage">
-        {{ errorMessage }}
-      </p>
-      <p class="ui-alert ui-alert--success" *ngIf="successMessage">
-        {{ successMessage }}
-      </p>
-
-      <section class="summary-grid">
-        <article class="summary-card">
-          <h2>Comprobante</h2>
-          <div class="kv-row"><span class="label">Tipo</span><strong>{{ formatDocumentType(document.documentType) }}</strong></div>
-          <div class="kv-row"><span class="label">Numero</span><strong>{{ document.fullNumber }}</strong></div>
-          <div class="kv-row"><span class="label">Estado</span><strong class="ui-badge status-badge" [ngClass]="statusClass(document.status)">{{ formatStatus(document.status) }}</strong></div>
-          <div class="kv-row"><span class="label">Total</span><strong>{{ formatCurrency(document.totalAmount) }}</strong></div>
-          <div class="kv-row"><span class="label">Ambiente</span><strong>{{ formatEnvironment(document.environment) }}</strong></div>
-        </article>
-
-        <article class="summary-card">
-          <h2>Cliente y venta</h2>
-          <div class="kv-row"><span class="label">Cliente</span><strong>{{ document.customerName || "CONSUMIDOR FINAL" }}</strong></div>
-          <div class="kv-row"><span class="label">Documento</span><strong>{{ document.customerDocument || "Sin documento" }}</strong></div>
-          <div class="kv-row">
-            <span class="label">Venta asociada</span>
-            <strong>
-              <a
-                class="inline-link"
-                [routerLink]="['/ventas', document.saleId]"
-                [queryParams]="salesReturnContext"
-              >
-                #{{ document.saleId }}
-              </a>
-            </strong>
-          </div>
-          <div class="kv-row"><span class="label">Referencia</span><strong>Venta #{{ document.saleId }}</strong></div>
-        </article>
-
-        <article class="summary-card">
-          <h2>Estado electronico</h2>
-          <div class="kv-row kv-row--top">
-            <span class="label">XML</span>
-            <span class="kv-value">
-              <strong>{{ document.xmlGeneratedAt ? "Generado" : "No generado" }}</strong>
-              <span class="summary-note" *ngIf="document.xmlGeneratedAt">{{ formatDateTime(document.xmlGeneratedAt) }}</span>
-            </span>
-          </div>
-          <div class="kv-row kv-row--top">
-            <span class="label">Firma</span>
-            <span class="kv-value">
-              <strong>{{ document.signedAt ? "Firmado" : "Pendiente" }}</strong>
-              <span class="summary-note" *ngIf="document.signedAt">{{ formatDateTime(document.signedAt) }}</span>
-            </span>
-          </div>
-          <div class="kv-row kv-row--top">
-            <span class="label">Envio</span>
-            <span class="kv-value">
-              <strong>{{ document.sentAt ? "Enviado" : "Pendiente" }}</strong>
-              <span class="summary-note" *ngIf="document.sentAt">{{ formatDateTime(document.sentAt) }}</span>
-            </span>
-          </div>
-          <div class="kv-row kv-row--top"><span class="label">Respuesta</span><strong class="response-value">{{ document.providerMessage || "Sin respuesta" }}</strong></div>
-        </article>
-      </section>
-
-      <section class="data-section">
-        <header class="section-head">
-          <h2>Progreso electronico</h2>
-        </header>
-        <div class="progress-track">
-          <span class="progress-step" [ngClass]="stepClass(0)">1. Borrador</span>
-          <span class="progress-step" [ngClass]="stepClass(1)">2. XML generado</span>
-          <span class="progress-step" [ngClass]="stepClass(2)">3. Firmado</span>
-          <span class="progress-step" [ngClass]="stepClass(3)">4. Enviado</span>
-          <span class="progress-step" [ngClass]="stepClass(4)">5. Aceptado</span>
-        </div>
-        <p class="ui-alert ui-alert--warning" *ngIf="isSpecialTerminalStatus()">
-          Estado actual: {{ formatStatus(document.status) }}. Revisa historial y mensaje del proveedor.
-        </p>
-        <p class="ui-alert ui-alert--info" *ngIf="isSimulationEnvironment()">
-          {{ simulationEnvironmentMessage() }}
-        </p>
-        <p class="ui-alert ui-alert--warning" *ngIf="isProdSendBlocked()">
-          Produccion bloqueada: falta proveedor tributario real.
-        </p>
-      </section>
-
-      <section class="workflow-actions">
-        <button type="button" class="ui-button action-generate" (click)="generateXml()" [disabled]="processing" *ngIf="canGenerate()">
-          Generar XML
-        </button>
-        <button type="button" class="ui-button action-sign" (click)="signXml()" [disabled]="processing" *ngIf="canSign()">
-          Firmar comprobante
-        </button>
-        <button type="button" class="ui-button action-send" (click)="sendToProvider()" [disabled]="processing" *ngIf="canSend()">
-          {{ getSendLabel(document.environment) }}
-        </button>
-        <button
-          type="button"
-          class="ui-button ui-button--secondary"
-          (click)="loadData()"
-          [disabled]="processing"
-        >
-          Actualizar historial
-        </button>
-      </section>
-
-      <section class="data-section">
-        <header class="section-head">
-          <h2>Items</h2>
-        </header>
-
-        <div class="ui-table-wrapper">
-          <table class="ui-table detail-table">
-            <thead>
-              <tr>
-                <th>Producto</th>
-                <th>Cant.</th>
-                <th>P. unitario</th>
-                <th>Descuento</th>
-                <th>Total</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr *ngFor="let item of document.items">
-                <td>
-                  <div class="item-primary">{{ productPrimaryLabel(item.productName, item.description) }}</div>
-                  <div class="item-secondary">SKU: {{ item.sku || "Sin SKU" }}</div>
-                  <div class="item-secondary" *ngIf="item.barcode">Codigo: {{ item.barcode }}</div>
-                </td>
-                <td>{{ item.quantity | number: "1.0-3" }}</td>
-                <td>{{ formatCurrency(item.unitPrice) }}</td>
-                <td>{{ formatCurrency(item.discountAmount) }}</td>
-                <td>{{ formatCurrency(item.lineTotal) }}</td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
-      </section>
-
-      <section class="data-section">
-        <header class="section-head">
-          <h2>XML generado/firmado</h2>
-        </header>
-
-        <div class="xml-summary" *ngIf="xmlFile">
-          <p class="xml-meta"><strong>Archivo:</strong> {{ xmlFile.fileName }}</p>
-          <p class="xml-meta"><strong>Estado:</strong> XML generado</p>
-          <p class="xml-meta"><strong>Generado el:</strong> {{ formatDateTime(document.xmlGeneratedAt) }}</p>
-          <button type="button" class="ui-button ui-button--secondary" (click)="xmlTechnicalOpen = !xmlTechnicalOpen">
-            {{ xmlTechnicalOpen ? "Ocultar XML tecnico" : "Ver XML tecnico" }}
+            Actualizar historial
           </button>
-        </div>
-        <p class="ui-alert ui-alert--info" *ngIf="!xmlFile">
-          {{
-            xmlMessage ||
-              "Aun no se ha generado el XML. Genera el XML para continuar con la firma y envio."
-          }}
-        </p>
-        <pre class="xml-content" *ngIf="xmlFile && xmlTechnicalOpen">{{ xmlFile.content }}</pre>
-      </section>
+        </section>
 
-      <section class="data-section">
-        <header class="section-head">
-          <h2>Historial</h2>
-        </header>
+        <section class="data-section">
+          <header class="section-head">
+            <h2>Items</h2>
+          </header>
 
-        <div class="ui-table-wrapper">
-          <table class="ui-table detail-table">
-            <thead>
-              <tr>
-                <th>Fecha</th>
-                <th>Estado anterior</th>
-                <th>Estado nuevo</th>
-                <th>Evento</th>
-                <th>Usuario</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr *ngFor="let row of historyRows">
-                <td>{{ formatDateTime(row.changedAt) }}</td>
-                <td>
-                  <span class="ui-badge" [ngClass]="row.previousStatus ? statusClass(row.previousStatus) : ''">
-                    {{ row.previousStatus ? formatStatus(row.previousStatus) : "-" }}
-                  </span>
-                </td>
-                <td>
-                  <span class="ui-badge" [ngClass]="statusClass(row.newStatus)">
-                    {{ formatStatus(row.newStatus) }}
-                  </span>
-                </td>
-                <td>{{ translateHistoryMessage(row.message) }}</td>
-                <td>{{ row.changedBy }}</td>
-              </tr>
-              <tr *ngIf="historyRows.length === 0">
-                <td colspan="5" class="ui-table__empty">
-                  <div class="ui-empty-state">No hay historial disponible.</div>
-                </td>
-              </tr>
-            </tbody>
-          </table>
-        </div>
+          <div class="ui-table-wrapper">
+            <table class="ui-table detail-table">
+              <thead>
+                <tr>
+                  <th>Producto</th>
+                  <th>Cant.</th>
+                  <th>P. unitario</th>
+                  <th>Descuento</th>
+                  <th>Total</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (item of document.items; track item.id) {
+                  <tr>
+                    <td>
+                      <div class="item-primary">{{ productPrimaryLabel(item.productName, item.description) }}</div>
+                      <div class="item-secondary">SKU: {{ item.sku || "Sin SKU" }}</div>
+                      @if (item.barcode) {
+                        <div class="item-secondary">Codigo: {{ item.barcode }}</div>
+                      }
+                    </td>
+                    <td>{{ item.quantity | number: "1.0-3" }}</td>
+                    <td>{{ formatCurrency(item.unitPrice) }}</td>
+                    <td>{{ formatCurrency(item.discountAmount) }}</td>
+                    <td>{{ formatCurrency(item.lineTotal) }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </section>
+
+        <section class="data-section">
+          <header class="section-head">
+            <h2>XML generado/firmado</h2>
+          </header>
+
+          @if (xmlFile) {
+            <div class="xml-summary">
+              <p class="xml-meta"><strong>Archivo:</strong> {{ xmlFile.fileName }}</p>
+              <p class="xml-meta"><strong>Estado:</strong> XML generado</p>
+              <p class="xml-meta"><strong>Generado el:</strong> {{ formatDateTime(document.xmlGeneratedAt) }}</p>
+              <button type="button" class="ui-button ui-button--secondary" (click)="xmlTechnicalOpen = !xmlTechnicalOpen">
+                {{ xmlTechnicalOpen ? "Ocultar XML tecnico" : "Ver XML tecnico" }}
+              </button>
+            </div>
+          }
+          @if (!xmlFile) {
+            <p class="ui-alert ui-alert--info">
+              {{
+                xmlMessage ||
+                  "Aun no se ha generado el XML. Genera el XML para continuar con la firma y envio."
+              }}
+            </p>
+          }
+          @if (xmlFile && xmlTechnicalOpen) {
+            <pre class="xml-content">{{ xmlFile.content }}</pre>
+          }
+        </section>
+
+        <section class="data-section">
+          <header class="section-head">
+            <h2>Historial</h2>
+          </header>
+
+          <div class="ui-table-wrapper">
+            <table class="ui-table detail-table">
+              <thead>
+                <tr>
+                  <th>Fecha</th>
+                  <th>Estado anterior</th>
+                  <th>Estado nuevo</th>
+                  <th>Evento</th>
+                  <th>Usuario</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (row of historyRows; track row.id) {
+                  <tr>
+                    <td>{{ formatDateTime(row.changedAt) }}</td>
+                    <td>
+                      <span class="ui-badge" [ngClass]="row.previousStatus ? statusClass(row.previousStatus) : ''">
+                        {{ row.previousStatus ? formatStatus(row.previousStatus) : "-" }}
+                      </span>
+                    </td>
+                    <td>
+                      <span class="ui-badge" [ngClass]="statusClass(row.newStatus)">
+                        {{ formatStatus(row.newStatus) }}
+                      </span>
+                    </td>
+                    <td>{{ translateHistoryMessage(row.message) }}</td>
+                    <td>{{ row.changedBy }}</td>
+                  </tr>
+                }
+                @if (historyRows.length === 0) {
+                  <tr>
+                    <td colspan="5" class="ui-table__empty">
+                      <div class="ui-empty-state">No hay historial disponible.</div>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </section>
       </section>
-    </section>
+    }
   `,
     styles: [
         `

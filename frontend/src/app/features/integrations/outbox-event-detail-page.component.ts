@@ -49,126 +49,145 @@ interface ActionIntent {
         </a>
       </header>
 
-      <p class="ui-alert ui-alert--error" role="alert" *ngIf="permissionMessage">
-        {{ permissionMessage }}
-      </p>
-      <p class="ui-alert ui-alert--error" role="alert" *ngIf="errorMessage">
-        {{ errorMessage }}
-      </p>
-      <p class="ui-alert ui-alert--success" role="status" *ngIf="successMessage">
-        {{ successMessage }}
-      </p>
-
-      <p role="status" *ngIf="loading">{{ loadingMessage }}</p>
-
-      <p class="ui-alert" role="status" *ngIf="resultUncertain">
-        El resultado anterior no se pudo comprobar. El estado consultado no identifica
-        qué acción produjo el cambio. Revisa el evento antes de elegir un nuevo intento.
-      </p>
-      <button type="button" class="ui-button ui-button--secondary"
-        *ngIf="canView && !loading && !event && errorMessage && routeId"
-        (click)="refreshEvent()">
-        Consultar estado actual
-      </button>
-
-      <section *ngIf="event" class="ui-kpi-grid">
-        <article class="ui-kpi-card">
-          <p class="ui-kpi-label">ID</p>
-          <p class="ui-kpi-value">#{{ event.id }}</p>
-        </article>
-        <article class="ui-kpi-card">
-          <p class="ui-kpi-label">Status</p>
-          <p class="status-wrap">
-            <span class="ui-chip" [ngClass]="statusChipClass(event.status)">
-              {{ event.status }}
-            </span>
-          </p>
-        </article>
-        <article class="ui-kpi-card">
-          <p class="ui-kpi-label">Retries</p>
-          <p class="ui-kpi-value">{{ event.retryCount }}</p>
-        </article>
-      </section>
-
-      <section *ngIf="event" class="detail-grid">
-        <article class="ui-module-section">
-          <header class="ui-module-section__head">
-            <h2 class="ui-module-section__title">Metadatos del evento</h2>
-          </header>
-
-          <p class="meta-row">
-            <span class="meta-label">EventType</span>{{ event.eventType }}
-          </p>
-          <p class="meta-row">
-            <span class="meta-label">Aggregate</span
-            >{{ event.aggregateType }}:{{ event.aggregateId }}
-          </p>
-          <p class="meta-row">
-            <span class="meta-label">Creado</span
-            >{{ event.createdAt | date: "yyyy-MM-dd HH:mm" }}
-          </p>
-          <p class="meta-row">
-            <span class="meta-label">Publicado</span>
-            {{
-              event.publishedAt
-                ? (event.publishedAt | date: "yyyy-MM-dd HH:mm")
-                : "-"
-            }}
-          </p>
-          <p class="meta-row meta-row--error">
-            <span class="meta-label">Last error</span>
-            {{ event.lastError || "-" }}
-          </p>
-        </article>
-
-        <article class="ui-module-section payload-panel">
-          <header class="ui-module-section__head">
-            <h2 class="ui-module-section__title">Payload JSON</h2>
-          </header>
-          <pre class="payload-content">{{ event.payloadJson }}</pre>
-        </article>
-      </section>
-
-      <section *ngIf="event" class="ui-module-section">
-        <header class="ui-module-section__head">
-          <h2 class="ui-module-section__title">Acciones administrativas</h2>
-        </header>
-
-        <div class="detail-actions">
-          <a
-            class="ui-button ui-button--secondary"
-            routerLink="/integraciones/eventos"
-          >
-            Volver al listado
-          </a>
-          <button
-            type="button"
-            class="ui-button ui-button--secondary"
-            [disabled]="loading || !canActOn(event)"
-            (click)="markPublished(event)"
-          >
-            {{ resultUncertain ? "Mark published (nuevo intento)" : "Mark published" }}
-          </button>
-          <button
-            type="button"
-            class="ui-button ui-button--primary"
-            [disabled]="loading || !canActOn(event)"
-            (click)="retry(event)"
-          >
-            {{ resultUncertain ? "Retry (nuevo intento)" : "Retry" }}
-          </button>
-        </div>
-      </section>
-
-      <section *ngIf="event" class="ui-module-section">
-        <header class="ui-module-section__head">
-          <h2 class="ui-module-section__title">Operacion segura</h2>
-        </header>
-        <p class="operation-note">
-          Mark published y Retry mantienen el contrato actual con backend.
-          Ejecuta acciones solo cuando el contexto operativo lo permita.
+      @if (permissionMessage) {
+        <p class="ui-alert ui-alert--error" role="alert">
+          {{ permissionMessage }}
         </p>
-      </section>
+      }
+      @if (errorMessage) {
+        <p class="ui-alert ui-alert--error" role="alert">
+          {{ errorMessage }}
+        </p>
+      }
+      @if (successMessage) {
+        <p class="ui-alert ui-alert--success" role="status">
+          {{ successMessage }}
+        </p>
+      }
+
+      @if (loading) {
+        <p role="status">{{ loadingMessage }}</p>
+      }
+
+      @if (resultUncertain) {
+        <p class="ui-alert" role="status">
+          El resultado anterior no se pudo comprobar. El estado consultado no identifica
+          qué acción produjo el cambio. Revisa el evento antes de elegir un nuevo intento.
+        </p>
+      }
+      @if (canView && !loading && !event && errorMessage && routeId) {
+        <button type="button" class="ui-button ui-button--secondary"
+          (click)="refreshEvent()">
+          Consultar estado actual
+        </button>
+      }
+
+      @if (event) {
+        <section class="ui-kpi-grid">
+          <article class="ui-kpi-card">
+            <p class="ui-kpi-label">ID</p>
+            <p class="ui-kpi-value">#{{ event.id }}</p>
+          </article>
+          <article class="ui-kpi-card">
+            <p class="ui-kpi-label">Status</p>
+            <p class="status-wrap">
+              <span class="ui-chip" [ngClass]="statusChipClass(event.status)">
+                {{ event.status }}
+              </span>
+            </p>
+          </article>
+          <article class="ui-kpi-card">
+            <p class="ui-kpi-label">Retries</p>
+            <p class="ui-kpi-value">{{ event.retryCount }}</p>
+          </article>
+        </section>
+      }
+
+      @if (event) {
+        <section class="detail-grid">
+          <article class="ui-module-section">
+            <header class="ui-module-section__head">
+              <h2 class="ui-module-section__title">Metadatos del evento</h2>
+            </header>
+
+            <p class="meta-row">
+              <span class="meta-label">EventType</span>{{ event.eventType }}
+            </p>
+            <p class="meta-row">
+              <span class="meta-label">Aggregate</span
+              >{{ event.aggregateType }}:{{ event.aggregateId }}
+            </p>
+            <p class="meta-row">
+              <span class="meta-label">Creado</span
+              >{{ event.createdAt | date: "yyyy-MM-dd HH:mm" }}
+            </p>
+            <p class="meta-row">
+              <span class="meta-label">Publicado</span>
+              {{
+                event.publishedAt
+                  ? (event.publishedAt | date: "yyyy-MM-dd HH:mm")
+                  : "-"
+              }}
+            </p>
+            <p class="meta-row meta-row--error">
+              <span class="meta-label">Last error</span>
+              {{ event.lastError || "-" }}
+            </p>
+          </article>
+
+          <article class="ui-module-section payload-panel">
+            <header class="ui-module-section__head">
+              <h2 class="ui-module-section__title">Payload JSON</h2>
+            </header>
+            <pre class="payload-content">{{ event.payloadJson }}</pre>
+          </article>
+        </section>
+      }
+
+      @if (event) {
+        <section class="ui-module-section">
+          <header class="ui-module-section__head">
+            <h2 class="ui-module-section__title">Acciones administrativas</h2>
+          </header>
+
+          <div class="detail-actions">
+            <a
+              class="ui-button ui-button--secondary"
+              routerLink="/integraciones/eventos"
+            >
+              Volver al listado
+            </a>
+            <button
+              type="button"
+              class="ui-button ui-button--secondary"
+              [disabled]="loading || !canActOn(event)"
+              (click)="markPublished(event)"
+            >
+              {{ resultUncertain ? "Mark published (nuevo intento)" : "Mark published" }}
+            </button>
+            <button
+              type="button"
+              class="ui-button ui-button--primary"
+              [disabled]="loading || !canActOn(event)"
+              (click)="retry(event)"
+            >
+              {{ resultUncertain ? "Retry (nuevo intento)" : "Retry" }}
+            </button>
+          </div>
+        </section>
+      }
+
+      @if (event) {
+        <section class="ui-module-section">
+          <header class="ui-module-section__head">
+            <h2 class="ui-module-section__title">Operacion segura</h2>
+          </header>
+          <p class="operation-note">
+            Mark published y Retry mantienen el contrato actual con backend.
+            Ejecuta acciones solo cuando el contexto operativo lo permita.
+          </p>
+        </section>
+      }
     </section>
   `,
     styles: [
