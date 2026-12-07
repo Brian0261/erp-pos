@@ -126,7 +126,7 @@ describe("P1-B immutable checkout and recovery", () => {
     operations = createOperationDouble();
     await TestBed.configureTestingModule({ imports: [PosPageComponent], providers: [
       provideZonelessChangeDetection(), provideRouter([]), provideHttpClient(), provideHttpClientTesting(),
-      { provide: AuthService, useValue: { credentialChanges$: EMPTY, getToken: () => "synthetic-session", me: () => of({ id: "qa-checkout", roles: ["CAJERO"] }) } },
+      { provide: AuthService, useValue: { credentialChanges$: EMPTY, getSessionId: () => "synthetic-session", me: () => of({ id: "qa-checkout", roles: ["CAJERO"] }) } },
       { provide: WarehouseService, useValue: { list: () => of([{ id: 1, code: "QA", name: "Synthetic", active: true }]) } },
       { provide: CashRegisterService, useValue: { current: () => of({ id: 7, status: "OPEN" }) } },
       { provide: PosService, useValue: pos }, { provide: SalesService, useValue: sales },
@@ -376,7 +376,7 @@ describe("P1-B immutable checkout and recovery", () => {
     page.cart[0].quantityPolicy = undefined; page.cart[0].requiresRevalidation = true;
     page.revalidateCart(); await settle();
     expect(pos.snapshot).toHaveBeenCalledExactlyOnceWith([101], 1, expect.any(HttpContext));
-    expect(pos.snapshot.mock.lastCall![2]!.get(BOUND_AUTH_CREDENTIALS)?.token).toBe("synthetic-session");
+    expect(pos.snapshot.mock.lastCall![2]!.get(BOUND_AUTH_CREDENTIALS)?.sessionId).toBe("synthetic-session");
     expect(page.cart[0].quantity).toBe(2); expect(page.cart[0].discountAmount).toBe(1);
     expect(page.cart[0].salePrice).toBe(10); expect(String(page.cart[0].quantityPolicy)).toBe("WHOLE");
     expect(page.total).toBe(19); expect(page.needsRevalidation).toBe(false);
@@ -742,7 +742,7 @@ describe("P1-B POS authentication binding with the real HTTP interceptor", () =>
     }
     const read = http.expectOne(r => r.method === "GET" && r.url.endsWith("/sales/77"));
     expect(read.request.headers.get("Authorization")).toBe(`Bearer ${expectedToken}`);
-    expect(read.request.context.get(BOUND_AUTH_CREDENTIALS)?.token).toBe(expectedToken);
+    expect(read.request.context.get(BOUND_AUTH_CREDENTIALS)?.sessionId).toBe(expectedToken);
     if (denied) read.flush({}, { status: 403, statusText: "Synthetic note access denied" });
     else read.flush(sale());
     await settle();
@@ -770,7 +770,10 @@ describe("P1-B POS authentication binding with the real HTTP interceptor", () =>
       { provide: BillingSeriesService, useValue: { list: () => of([]) } },
       { provide: ConfirmDialogService, useValue: { confirm: () => Promise.resolve(true) } },
     ] }).compileComponents();
-    auth = TestBed.inject(AuthService); vi.spyOn(auth, "getToken").mockImplementation(() => token);
+    auth = TestBed.inject(AuthService);
+    // The isolated POS fixture supplies the verified shell identity at the interceptor boundary.
+    vi.spyOn(auth, "getSessionId").mockImplementation(() => token);
+    vi.spyOn(auth, "requestCredential").mockImplementation(() => token ? { owner: token, token } : null);
     http = TestBed.inject(HttpTestingController); fixture = TestBed.createComponent(PosPageComponent); page = fixture.componentInstance;
     fixture.changeDetectorRef.markForCheck(); fixture.detectChanges(); me().flush(owner); await settle();
     page.cart = [{ productId: 101, sku: "QA", barcode: null, name: "Synthetic", salePrice: 10, stockAvailable: 10,
@@ -841,7 +844,9 @@ describe("P1-B POS authentication binding with the real HTTP interceptor", () =>
       invoice(); const first = await startSale(); const original = first.request.body;
       first.error(new ProgressEvent("error")); await settle(); const pending = rawDraft();
       page.finalizeSale(); await settle(); me().flush(owner); const denied = operationGet();
-      denied.flush({}, { status, statusText: "Synthetic unauthorized replay" }); await settle();
+      denied.flush({}, { status, statusText: "Synthetic unauthorized replay" });
+      if (status === 403) me().flush(owner);
+      await settle();
       expect(rawDraft()).toBe(pending); expect(page.pendingSaleRequest!.operationId).toBe(original.operationId);
       expect(page.receiptRecovery!.receiptType).toBe("INVOICE"); expect(page.errorMessage).toContain("usuario original"); noPost();
       token = renewedToken; page.finalizeSale(); await settle(); const verification = me(); verification.flush(owner);
@@ -865,7 +870,14 @@ describe("P1-B POS authentication binding with the real HTTP interceptor", () =>
     const wrongOwner = me(); token = otherToken; wrongOwner.flush(other); await settleConfirmedNote(otherToken, true); noPost();
     expect(page.receiptRecovery!.creationState).toBe("NOT_STARTED"); expect(page.lastSaleId).toBe(77);
     expect(page.checkoutButtonLabel).toBe("CREAR COMPROBANTE");
-    token = renewedToken; page.finalizeSale(); await settle(); me().flush(owner);
+    token = renewedToken;
+    fixture.destroy();
+    fixture = TestBed.createComponent(PosPageComponent);
+    page = fixture.componentInstance;
+    fixture.detectChanges();
+    me().flush(owner);
+    await settle();
+    page.finalizeSale(); await settle(); me().flush(owner);
     const lookup = operationGet();
     expect(lookup.request.method).toBe("GET");
     lookup.flush(serverResult()); await settle(); noPost();

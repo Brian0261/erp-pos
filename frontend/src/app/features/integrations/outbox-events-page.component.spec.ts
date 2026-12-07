@@ -27,7 +27,7 @@ function event(id = 71, status: OutboxEventResponse["status"] = "FAILED", retryC
 }
 
 function assertOwner(request: TestRequest): void {
-  expect(request.request.context.get(BOUND_AUTH_CREDENTIALS)?.token === owner).toBe(true);
+  expect(request.request.context.get(BOUND_AUTH_CREDENTIALS)?.sessionId === TestBed.inject(AuthService).getSessionId()).toBe(true);
   expect(request.request.headers.get("Authorization") === "Bearer " + owner).toBe(true);
 }
 
@@ -55,7 +55,8 @@ describe("S9 Outbox list ownership", () => {
     page = fixture.componentInstance;
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    await navigator.locks.request(key, () => {});
     try {
       http.verify();
     } finally {
@@ -82,6 +83,16 @@ describe("S9 Outbox list ownership", () => {
     request.flush(rows);
     fixture.detectChanges();
   };
+  const reopen = (rows = [event(), event(72, "PENDING")]) => {
+    const auth = TestBed.inject(AuthService);
+    expect(auth.session().phase).toBe("reconnecting");
+    fixture.destroy();
+    auth.requireVerification();
+    fixture = TestBed.createComponent(OutboxEventsPageComponent);
+    page = fixture.componentInstance;
+    start(rows);
+  };
+
   const post = (action = "retry", id = 71) => {
     const request = http.expectOne({ method: "POST", url: endpoint + "/" + id + "/" + action });
     assertOwner(request);
@@ -115,7 +126,7 @@ describe("S9 Outbox list ownership", () => {
   });
 
   it("rejects missing credentials and unreadable storage", () => {
-    vi.spyOn(TestBed.inject(AuthService), "getToken").mockImplementation(() => { throw new Error("unreadable"); });
+    vi.spyOn(TestBed.inject(AuthService), "getSessionId").mockImplementation(() => { throw new Error("unreadable"); });
     fixture.detectChanges();
     expect(page.permissionMessage).toContain("No se pudo validar la sesión");
     http.expectNone(authPath);
@@ -186,8 +197,10 @@ describe("S9 Outbox list ownership", () => {
     start();
     page.retry(page.events[0]);
     checkCurrent();
+    const originalProfile = http.expectOne({ method: "GET", url: authPath });
+    assertOwner(originalProfile);
     localStorage.setItem(key, otherOwner);
-    profile();
+    originalProfile.flush(admin);
     expect(page.events).toEqual([]);
     noWrites();
   });
@@ -216,6 +229,7 @@ describe("S9 Outbox list ownership", () => {
     start();
     const button = Array.from((fixture.nativeElement as HTMLElement).querySelectorAll("button"))
       .find(element => element.textContent?.trim() === "Retry")!;
+    await userEvent.click((fixture.nativeElement as HTMLElement).querySelector("h1")!);
     button.focus();
     await userEvent.keyboard("{Enter}");
     page.retry(page.events[0]);
@@ -279,10 +293,10 @@ describe("S9 Outbox list ownership", () => {
     checkCurrent();
     profile();
     post().error(new ProgressEvent("error"));
-    expect(page.uncertaintyMessage).toContain("#71");
-    expect(page.events.some(row => row.id === 71)).toBe(false);
     noWrites();
-    checkCurrent(event(71, "FAILED", 2));
+    http.expectNone(endpoint + "/71");
+    reopen([event(71, "FAILED", 2), event(72, "PENDING")]);
+    expect(page.uncertaintyMessage).toContain("#71");
     expect(page.uncertaintyMessage).toContain("no identifica");
     const row = page.events.find(value => value.id === 71)!;
     page.markPublished(row);
@@ -299,9 +313,11 @@ describe("S9 Outbox list ownership", () => {
     page.retry(stale);
     checkCurrent();
     profile();
-    post().flush(null, { status: 503, statusText: "Unavailable" });
+    post().flush(null, { status: 408, statusText: "Synthetic timeout" });
     byId().flush(null, { status: 503, statusText: "Unavailable" });
-    expect(page.errorMessage).toContain("Vuelve a aplicar los filtros");
+    expect(TestBed.inject(AuthService).session().phase).toBe("reconnecting");
+    noWrites();
+    reopen([event(72, "PENDING")]);
     page.markPublished(stale);
     http.expectNone(endpoint + "/71");
     noWrites();

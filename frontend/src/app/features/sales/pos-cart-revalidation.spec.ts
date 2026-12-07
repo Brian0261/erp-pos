@@ -90,7 +90,7 @@ describe("RV cart verification", () => {
     operations = createOperationDouble();
     await TestBed.configureTestingModule({ imports: [PosPageComponent], providers: [
       provideZonelessChangeDetection(), provideRouter([]), provideHttpClient(), provideHttpClientTesting(),
-      { provide: AuthService, useValue: { credentialChanges$: EMPTY, getToken: () => "synthetic-session", me: () => of({ id: "qa-checkout", roles: ["CAJERO"] }) } },
+      { provide: AuthService, useValue: { credentialChanges$: EMPTY, getSessionId: () => "synthetic-session", me: () => of({ id: "qa-checkout", roles: ["CAJERO"] }) } },
       { provide: WarehouseService, useValue: { list: () => of([{ id: 1, code: "QA", name: "Synthetic", active: true }]) } },
       { provide: CashRegisterService, useValue: { current: () => of({ id: 7, status: "OPEN" }) } },
       { provide: PosService, useValue: pos }, { provide: SalesService, useValue: sales },
@@ -163,7 +163,7 @@ describe("RV cart verification", () => {
     pos.snapshot.mockReturnValue(of([live(12)])); await remount();
     expect(confirm.confirm).toHaveBeenCalledTimes(1); expect(page.payments[0].amountInput).toBe("");
     expect(state.load()!.payments).toStrictEqual(savedPayments);
-    vi.spyOn(TestBed.inject(AuthService), "getToken").mockReturnValue("synthetic-another-session");
+    vi.spyOn(TestBed.inject(AuthService), "getSessionId").mockReturnValue("synthetic-another-session");
     const before = structuredClone({ cart: page.cart, payments: page.payments });
     resolve(true); await settle();
     expect(page.cart).toStrictEqual(before.cart); expect(page.payments).toStrictEqual(before.payments);
@@ -180,7 +180,7 @@ describe("RV cart verification", () => {
   it("RV-18 cannot accept a proposal from an earlier credential", async()=>{
     let resolve!:(value:boolean)=>void; confirm.confirm.mockReturnValue(new Promise<boolean>(r=>resolve=r));
     page.cart[0].requiresRevalidation=true;pos.snapshot.mockReturnValue(of([live(12)]));page.revalidateCart();
-    vi.spyOn(TestBed.inject(AuthService),'getToken').mockReturnValue('synthetic-changed');resolve(true);await settle();
+    vi.spyOn(TestBed.inject(AuthService),'getSessionId').mockReturnValue('synthetic-changed');resolve(true);await settle();
     expect(page.cart[0].salePrice).toBe(10);expect(page.needsRevalidation).toBe(true);expect(sales.create).not.toHaveBeenCalled();
   });
   it("RV-10 reports a failed verification once and preserves products and payments", async()=>{
@@ -207,7 +207,7 @@ describe("RV cart verification", () => {
       if(change==='warehouse')page.saleForm.patchValue({warehouseId:2});
       if(change==='cash')page.currentCashSession={...page.currentCashSession!,id:8};
       if(change==='owner')page.currentUserId='different-owner';
-      if(change==='credential')vi.spyOn(TestBed.inject(AuthService),'getToken').mockReturnValue('different-token');
+      if(change==='credential')vi.spyOn(TestBed.inject(AuthService),'getSessionId').mockReturnValue('different-token');
       const before=structuredClone({cart:page.cart,payments:page.payments});response.next([live(12)]);response.complete();await settle();
       expect(page.cart).toStrictEqual(before.cart);expect(page.payments).toStrictEqual(before.payments);expect(confirm.confirm).not.toHaveBeenCalled();expect(sales.create).not.toHaveBeenCalled();
     });

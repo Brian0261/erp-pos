@@ -1,3 +1,4 @@
+import { AuthService } from "../../core/auth/auth.service";
 import { HttpInterceptorFn, provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, TestRequest, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Type, provideZonelessChangeDetection } from '@angular/core';
@@ -24,7 +25,7 @@ const online = (id: number, name: string, state = 'DRAFT') => ({
   publicationStatus: state, readinessStatus: 'READY', readinessCompleted: 1, readinessTotal: 1, missingRequirements: [], updatedAt: ts,
 });
 function bound(r: TestRequest, token = a) {
-  expect(r.request.context.get(BOUND_AUTH_CREDENTIALS)?.token).toBe(token);
+  expect(r.request.context.get(BOUND_AUTH_CREDENTIALS)?.sessionId).toBe(TestBed.inject(AuthService).getSessionId());
   expect(r.request.headers.get('Authorization')).toBe('Bearer ' + token);
   return r;
 }
@@ -132,8 +133,10 @@ describe('OnlineProfilesPageComponent read ownership', () => {
     expect(await entry.navigation).toBe(true);
     harness.detectChanges();
     const reads = h.matchProfiles();
-    expect(reads).toHaveLength(2);
-    reads.forEach(r => bound(r).flush(actor(a)));
+    expect(reads).toHaveLength(1);
+    bound(reads[0]).flush(actor(a));
+    harness.detectChanges();
+    bound(h.get(me)).flush(actor(a));
     bound(h.get(brands)).flush([]);
     bound(h.get(onlineCategories)).flush([]);
     const old = bound(h.get(profiles));
@@ -145,7 +148,7 @@ describe('OnlineProfilesPageComponent read ownership', () => {
     expect(harness.routeNativeElement?.querySelector('.topbar-user-name')?.textContent?.trim()).toBe(b);
     expect(harness.routeNativeElement?.querySelector('.filters-panel')).toBeNull();
     expect(harness.routeNativeElement?.querySelector('a[href*="/importar"]')).toBeNull();
-    expect(harness.routeNativeElement?.textContent).toContain('Vuelve a abrir Perfiles online');
+    expect(harness.routeNativeElement?.querySelector('app-online-profiles-page')).toBeNull();
     expect(h.writeAttempts).toEqual([]);
   });
 
@@ -257,7 +260,7 @@ describe('OnlineProfilesPageComponent read ownership', () => {
     expect(localStorage.getItem(key)).toBe(b);
     past.fixture.destroy();
     const fresh = startOnline(['ADMIN'], b);
-    bound(h.get(profiles), b).flush({}, { status: 503, statusText: 'Unavailable' });
+    bound(h.get(profiles), b).flush({ message: 'No se pudo cargar' }, { status: 422, statusText: 'Synthetic rejection' });
     expect(fresh.view.errorMessage).toContain('No se pudo cargar');
     expect(fresh.view.canManage).toBe(true);
     fresh.view.reloadProfiles();
@@ -300,7 +303,7 @@ describe('OnlineProfilesPageComponent read ownership', () => {
   it('announces partial filter failure and still displays the successful result', () => {
     const page = startOnline(['ADMIN'], a, false);
     const categories = bound(h.get(onlineCategories));
-    bound(h.get(brands)).flush({}, { status: 503, statusText: 'Unavailable' });
+    bound(h.get(brands)).flush({}, { status: 422, statusText: 'Synthetic rejection' });
     expect(categories.cancelled).toBe(true);
     bound(h.get(profiles)).flush(result([online(2, 'Perfil visible')]));
     page.fixture.detectChanges();
@@ -362,6 +365,8 @@ describe('OnlineProfilesPageComponent read ownership', () => {
   });
 
   it('retains the preexisting unbound ecommerce read signatures and sort', () => {
+    TestBed.inject(AuthService).verifySession().subscribe();
+    bound(h.get(me)).flush(actor(a));
     const service = TestBed.inject(EcommerceAdminService);
     service.listOnlineProfiles(1, 10, { q: '  perfil  ' }, 'productName,asc').subscribe();
     service.listOnlineProfileStatuses([4, 9]).subscribe();

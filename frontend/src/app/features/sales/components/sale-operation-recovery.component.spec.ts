@@ -13,7 +13,7 @@ import { SaleOperationRecoveryComponent } from "./sale-operation-recovery.compon
 describe("A owner operation discovery", () => {
   let fixture: ReturnType<typeof TestBed.createComponent<SaleOperationRecoveryComponent>>, panel: SaleOperationRecoveryComponent;
   let operations: ReturnType<typeof createOperationDouble>;
-  let auth: Mocked<Pick<AuthService, "getToken" | "me">>;
+  let auth: Mocked<Pick<AuthService, "getSessionId" | "me">>;
   let http: HttpTestingController;
   let token: string;
   const row = (id = "00000000-0000-4000-8000-000000000001"): SaleOperation => preparedOperation({ protocolVersion: 1, origin: "POS", operationId: id,
@@ -24,7 +24,7 @@ describe("A owner operation discovery", () => {
     token = "synthetic-token";
     operations = createOperationDouble();
     auth = {
-      getToken: vi.fn<AuthService["getToken"]>(() => token),
+      getSessionId: vi.fn<AuthService["getSessionId"]>(() => token),
       me: vi.fn<AuthService["me"]>().mockReturnValue(of({ id: "owner", username: "qa", email: "qa@example.test", roles: ["CAJERO"] })),
     };
     await TestBed.configureTestingModule({ imports: [SaleOperationRecoveryComponent], providers: [provideZonelessChangeDetection(), provideRouter([]), provideHttpClient(), provideHttpClientTesting(),

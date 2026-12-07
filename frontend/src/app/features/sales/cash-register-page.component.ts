@@ -933,6 +933,12 @@ export class CashRegisterPageComponent implements OnInit, DoCheck {
           ));
           this.changeDetector.markForCheck();
         },
+        complete: () => {
+          if (this.destroyRef.destroyed || !this.closing) return;
+          this.closing = false;
+          if (!this.hasCurrentViewContext()) this.showStaleConfirmation();
+          this.changeDetector.markForCheck();
+        },
       });
     } finally {
       if (this.closeIntent === intent) {
@@ -944,17 +950,17 @@ export class CashRegisterPageComponent implements OnInit, DoCheck {
 
   private captureViewContext() {
     try {
-      return createBoundAuthContext(this.auth.getToken());
+      return createBoundAuthContext(this.auth.getSessionId());
     } catch {
       return null;
     }
   }
 
   private hasCurrentViewContext(): boolean {
-    const credential = this.viewContext?.get(BOUND_AUTH_CREDENTIALS)?.token;
+    const credential = this.viewContext?.get(BOUND_AUTH_CREDENTIALS)?.sessionId;
     if (!credential) return false;
     try {
-      return this.auth.getToken() === credential;
+      return this.auth.getSessionId() === credential;
     } catch {
       return false;
     }

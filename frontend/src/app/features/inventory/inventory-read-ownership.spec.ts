@@ -1,3 +1,4 @@
+import { AuthService } from "../../core/auth/auth.service";
 import { HttpInterceptorFn, provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, TestRequest, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Type, provideZonelessChangeDetection } from '@angular/core';
@@ -29,7 +30,7 @@ const ts = '2026-01-01T00:00:00Z';
 const result = (items: unknown[] = [], page = 0, total = items.length) =>
   ({ items, content: items, number: page, size: 20, totalPages: total > items.length ? 3 : 1, totalItems: total, totalElements: total, page });
 function bound(r: TestRequest, token = a) {
-  expect(r.request.context.get(BOUND_AUTH_CREDENTIALS)?.token).toBe(token);
+  expect(r.request.context.get(BOUND_AUTH_CREDENTIALS)?.sessionId).toBe(TestBed.inject(AuthService).getSessionId());
   expect(r.request.headers.get('Authorization')).toBe('Bearer ' + token);
   return r;
 }
@@ -156,8 +157,10 @@ describe('Inventory read ownership', () => {
     expect(await entry.navigation).toBe(true);
     router.detectChanges();
     const profiles = h.matchProfiles();
-    expect(profiles).toHaveLength(2);
-    profiles.forEach(r => bound(r).flush(actor(a)));
+    expect(profiles).toHaveLength(1);
+    bound(profiles[0]).flush(actor(a));
+    router.detectChanges();
+    bound(h.get(me)).flush(actor(a));
     const previous = bound(h.get(kardex));
     bound(h.get(warehouses)).flush([warehouse]);
     replace(b);
@@ -168,7 +171,7 @@ describe('Inventory read ownership', () => {
     expect(router.routeNativeElement?.querySelector('.topbar-user-name')?.textContent?.trim()).toBe(b);
     expect(previous.cancelled).toBe(true);
     expect(router.routeNativeElement?.querySelector('app-kardex-page form')).toBeNull();
-    expect(router.routeNativeElement?.textContent).toContain('Vuelve a abrir Kardex');
+    expect(router.routeNativeElement?.querySelector('app-kardex-page')).toBeNull();
     h.none(kardex);
   });
 
@@ -321,7 +324,7 @@ describe('Inventory read ownership', () => {
     expect(page.view.canView).toBe(false);
     page.fixture.destroy();
     const current = startKardex('SUPERVISOR', b);
-    bound(h.get(kardex), b).flush({}, { status: 503, statusText: 'Unavailable' });
+    bound(h.get(kardex), b).flush({ message: 'No se pudo consultar' }, { status: 422, statusText: 'Synthetic rejection' });
     current.fixture.detectChanges();
     expect(current.root.querySelector('[role="alert"]')?.textContent).toContain('No se pudo consultar');
     current.view.search();
@@ -333,7 +336,7 @@ describe('Inventory read ownership', () => {
   it('Stock reference failure is announced and Buscar can explicitly recover the main list', () => {
     const page = h.mount(StockPageComponent);
     bound(h.get(me)).flush(actor(a));
-    bound(h.get(warehouses)).flush({}, {status: 503, statusText: 'Unavailable'});
+    bound(h.get(warehouses)).flush({ message: 'No se pudieron cargar almacenes' }, {status: 422, statusText: 'Synthetic rejection'});
     h.none(stocks);
     page.fixture.detectChanges();
     expect(page.root.textContent).toContain('No se pudieron cargar almacenes');
@@ -513,6 +516,8 @@ describe('Inventory read ownership', () => {
   });
 
   it('keeps unbound service signatures and existing autocomplete consumers compatible', () => {
+    TestBed.inject(AuthService).verifySession().subscribe();
+    bound(h.get(me)).flush(actor(a));
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] });
     TestBed.inject(WarehouseService).list(false).subscribe();
     TestBed.inject(InventoryService).kardex({ page: 2, from: '2026-05-01' }).subscribe();

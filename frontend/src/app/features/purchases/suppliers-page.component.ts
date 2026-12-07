@@ -1,3 +1,4 @@
+import { injectSessionIntent } from "../../core/auth/session-intent";
 import { CommonModule } from "@angular/common";
 import { ChangeDetectorRef, Component, OnInit, inject } from "@angular/core";
 import {
@@ -489,6 +490,7 @@ type SupplierFormMode = "create" | "edit";
     ]
 })
 export class SuppliersPageComponent implements OnInit {
+  private readonly captureSessionIntent = injectSessionIntent();
   readonly form = this.formBuilder.group({
     documentNumber: ["", [Validators.maxLength(40)]],
     name: ["", [Validators.required, Validators.maxLength(180)]],
@@ -693,6 +695,7 @@ export class SuppliersPageComponent implements OnInit {
       return;
     }
 
+    const ownsIntent = this.captureSessionIntent();
     const confirmed = await this.confirmDialog.confirm({
       title: active ? "Reactivar proveedor" : "Desactivar proveedor",
       description: active
@@ -703,7 +706,7 @@ export class SuppliersPageComponent implements OnInit {
       cancelText: "Cancelar",
       variant: active ? "info" : "warning",
     });
-    if (!confirmed) {
+    if (!confirmed || !ownsIntent()) {
       return;
     }
 

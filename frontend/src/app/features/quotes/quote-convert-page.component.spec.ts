@@ -61,7 +61,7 @@ describe("P1-B quote confirmation and recovery", () => {
       { provide: CashRegisterService, useValue: { current: () => of({ id: 7, status: "OPEN" }) } },
       { provide: ConfirmDialogService, useValue: confirm },
       { provide: SaleOperationsService, useValue: operations },
-      { provide: AuthService, useValue: { credentialChanges$: EMPTY, getToken: () => "synthetic-quote-token", me: () => of({ id: "quote-owner", roles: ["CAJERO"] }) } },
+      { provide: AuthService, useValue: { credentialChanges$: EMPTY, getSessionId: () => "synthetic-quote-token", me: () => of({ id: "quote-owner", roles: ["CAJERO"] }) } },
     ] }).compileComponents();
     http = TestBed.inject(HttpTestingController); fixture = TestBed.createComponent(QuoteConvertPageComponent); page = fixture.componentInstance;
     await settle(); page.form.controls.warehouseId.setValue(1); page.setPaymentAmount(0, "10");

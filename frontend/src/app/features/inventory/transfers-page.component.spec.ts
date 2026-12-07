@@ -3,7 +3,7 @@ import { HttpTestingController, provideHttpClientTesting } from "@angular/common
 import { provideZonelessChangeDetection } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { provideRouter } from "@angular/router";
-import { of, Subject } from "rxjs";
+import { firstValueFrom, of, Subject } from "rxjs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { AuthService } from "../../core/auth/auth.service";
@@ -65,7 +65,11 @@ describe("TransfersPageComponent confirmation ownership", () => {
     }
   });
 
-  function mount() {
+  function mount(owner = profile) {
+    if (auth.getSessionId() && auth.session().phase !== "active") {
+      auth.verifySession().subscribe();
+      identity().flush(owner);
+    }
     const fixture = TestBed.createComponent(TransfersPageComponent);
     fixture.detectChanges();
     const view = fixture.componentInstance;
@@ -192,9 +196,10 @@ describe("TransfersPageComponent confirmation ownership", () => {
   it("rejects A's pending intent after a real AuthService login and independently accepts B's", async () => {
     const { view } = mount();
     view.submit();
-    auth.login({ usernameOrEmail: "qa", password: "synthetic-only" }).subscribe();
+    const signedIn = firstValueFrom(auth.login({ usernameOrEmail: "qa", password: "synthetic-only" }));
     http.expectOne(r => r.method === "POST" && r.url.endsWith("/auth/login"))
       .flush({ accessToken: actorB, user: profile });
+    await signedIn;
     await accept();
     http.expectNone(r => r.url.endsWith("/auth/me"));
     noDispatch();
@@ -325,17 +330,25 @@ describe("TransfersPageComponent confirmation ownership", () => {
   });
 
   it.each(["network", 408, 503] as const)("requires explicit review of an uncertain result (%s)", async outcome => {
-    const { view } = mount();
-    view.submit();
+    const { view: original, fixture } = mount();
+    original.submit();
     await authorize();
     const write = post();
     if (outcome === "network") write.error(new ProgressEvent("error"));
     else write.flush(null, { status: outcome, statusText: "Synthetic failure" });
     noDispatch();
-    expect(view.successMessage).toBe("");
-    expect(view.errorMessage).toContain("No se pudo confirmar el resultado");
-    expect(view.items.length).toBe(1);
-    expect(view.saving).toBe(false);
+    expect(original.successMessage).toBe("");
+    expect(original.errorMessage).toContain("No se pudo confirmar el resultado");
+    expect(original.items.length).toBe(1);
+    expect(original.saving).toBe(false);
+    let view = original;
+    if (outcome !== 408) {
+      expect(auth.session().phase).toBe("reconnecting");
+      await Promise.resolve();
+      fixture.destroy();
+      auth.requireVerification();
+      view = mount().view;
+    }
     view.submit();
     expect(dialog.currentState?.description).toContain("revisar el movimiento anterior");
     expect(dialog.currentState?.confirmText).toBe("Confirmar nuevo intento");
@@ -392,7 +405,7 @@ describe("TransfersPageComponent confirmation ownership", () => {
     view.submit();
     noDispatch();
     await authorize();
-    post().error(new ProgressEvent("error"));
+    post().flush({}, { status: 408, statusText: "Synthetic timeout" });
     await Promise.resolve();
     noDispatch();
     expect(view.errorMessage).toContain("No se pudo confirmar el resultado");
@@ -473,7 +486,7 @@ describe("TransfersPageComponent confirmation ownership", () => {
     view.submit();
     expect(dialog.currentState?.confirmText).toBe("Registrar transferencia");
     await authorize();
-    post().flush({}, { status: 503, statusText: "Unavailable" });
+    post().flush({}, { status: 408, statusText: "Synthetic timeout" });
     noDispatch();
 
     for (const [sourceWarehouseId, targetWarehouseId, productId] of [[1, 2, 17], [2, 3, 29]]) {

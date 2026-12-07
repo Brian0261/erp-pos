@@ -129,7 +129,7 @@ describe("Internal note isolated session", () => {
   function createSession(): void {
     token = "synthetic-session-one"; sales = { getById: vi.fn<SalesService["getById"]>() }; sales.getById.mockReturnValue(of(noteSale()));
     generate = vi.fn<typeof generateNote>().mockImplementation(() => Promise.resolve(new Blob(["%PDF-synthetic"],{type:"application/pdf"})));
-    TestBed.configureTestingModule({ providers: [NoteSession,{provide:SalesService,useValue:sales},{provide:AuthService,useValue:{getToken:()=>token}},{provide:NOTE_GENERATOR,useValue:generate}] });
+    TestBed.configureTestingModule({ providers: [NoteSession,{provide:SalesService,useValue:sales},{provide:AuthService,useValue:{getSessionId:()=>token}},{provide:NOTE_GENERATOR,useValue:generate}] });
     vi.spyOn(URL, "createObjectURL").mockReturnValue(undefined!).mockReturnValueOnce("blob:one").mockReturnValueOnce("blob:two").mockReturnValueOnce("blob:three");
     vi.spyOn(URL, "revokeObjectURL").mockReturnValue(undefined);
     session = TestBed.inject(NoteSession);
@@ -146,7 +146,7 @@ describe("Internal note isolated session", () => {
   }
   sessionTest("binds the GET credential, generates on demand and releases replaced URLs", async () => {
     void session.load(81); await drainMicrotasks(); expect(session.phase()).toBe("ready");
-    expect(sales.getById.mock.lastCall![1]!.get(BOUND_AUTH_CREDENTIALS)?.token).toBe(token);
+    expect(sales.getById.mock.lastCall![1]!.get(BOUND_AUTH_CREDENTIALS)?.sessionId).toBe(token);
     void session.changeFormat("ticket58"); await drainMicrotasks(); expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:one"); expect(generate.mock.lastCall![1]).toBe("ticket58");
   });
   sessionTest("ignores late HTTP responses from an earlier session", async () => {
@@ -243,7 +243,7 @@ describe("Internal note route invalidation", () => {
         { path: "ventas/:id/nota", component: InternalNotePageComponent },
         { path: "missing", component: InternalNotePageComponent },
       ]),
-      { provide: SalesService, useValue: sales }, { provide: AuthService, useValue: { credentialChanges$: EMPTY, getToken: () => token } },
+      { provide: SalesService, useValue: sales }, { provide: AuthService, useValue: { credentialChanges$: EMPTY, getSessionId: () => token } },
       { provide: NOTE_GENERATOR, useValue: generate },
     ] }).compileComponents();
     harness = await RouterTestingHarness.create();
@@ -252,7 +252,7 @@ describe("Internal note route invalidation", () => {
 
   routeTest("polls outside Angular and reenters only to visibly invalidate a changed credential", async () => {
     const page = await navigate("81"), url = page.session.url()!;
-    const credential = vi.spyOn(TestBed.inject(AuthService), "getToken");
+    const credential = vi.spyOn(TestBed.inject(AuthService), "getSessionId");
     const reentry = vi.spyOn(TestBed.inject(NgZone), "run");
     await vi.advanceTimersByTimeAsync(600); expect(credential).toHaveBeenCalledTimes(3); expect(reentry).not.toHaveBeenCalled();
     expect(page.ready).toBe(true);
@@ -268,7 +268,7 @@ describe("Internal note route invalidation", () => {
     const monitor = interval.mock.results[monitorIndex].value;
     vi.spyOn(window, "fetch").mockReturnValue(Promise.resolve(viewerResponse()));
     void page.session.output("open"); await drainMicrotasks(); expect(activeUrls.size).toBe(2);
-    const credential = vi.spyOn(TestBed.inject(AuthService), "getToken");
+    const credential = vi.spyOn(TestBed.inject(AuthService), "getSessionId");
     const cleared = vi.spyOn(window, "clearInterval");
     const removed = vi.spyOn(window, "removeEventListener");
     harness.fixture.destroy();
@@ -396,7 +396,7 @@ describe("Internal note HTTP cancellation", () => {
       generate = vi.fn<typeof generateNote>().mockResolvedValue(new Blob(["%PDF-synthetic"]));
       TestBed.configureTestingModule({ providers: [
         provideZonelessChangeDetection(), provideHttpClient(), provideHttpClientTesting(),
-        { provide: AuthService, useValue: { credentialChanges$: EMPTY, getToken: () => token } },
+        { provide: AuthService, useValue: { credentialChanges$: EMPTY, getSessionId: () => token } },
         { provide: NOTE_GENERATOR, useValue: generate },
       ] });
       http = TestBed.inject(HttpTestingController);
@@ -412,7 +412,7 @@ describe("Internal note HTTP cancellation", () => {
   function read(id = 81, credential = token): TestRequest {
     const req = http.expectOne(request => request.url.endsWith("/sales/" + id));
     expect(req.request.method).toBe("GET");
-    expect(req.request.context.get(BOUND_AUTH_CREDENTIALS)?.token).toBe(credential);
+    expect(req.request.context.get(BOUND_AUTH_CREDENTIALS)?.sessionId).toBe(credential);
     return req;
   }
 

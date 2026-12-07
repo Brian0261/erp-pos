@@ -526,6 +526,12 @@ const QUANTITY_PATTERN = /^(?:0\.[1-9]|[1-9]\d*(?:\.[0-9])?)$/;
           this.errorMessage = this.toSubmitErrorMessage(error);
           this.changeDetector.markForCheck();
         },
+        complete: () => {
+          if (this.destroyed || !this.saving) return;
+          this.saving = false;
+          if (!this.hasCurrentViewContext()) this.showStaleConfirmation();
+          this.changeDetector.markForCheck();
+        },
       });
     } finally {
       if (this.adjustmentIntent === intent) {
@@ -537,17 +543,17 @@ const QUANTITY_PATTERN = /^(?:0\.[1-9]|[1-9]\d*(?:\.[0-9])?)$/;
 
   private captureViewContext() {
     try {
-      return createBoundAuthContext(this.auth.getToken());
+      return createBoundAuthContext(this.auth.getSessionId());
     } catch {
       return null;
     }
   }
 
   private hasCurrentViewContext(): boolean {
-    const credential = this.viewContext?.get(BOUND_AUTH_CREDENTIALS)?.token;
+    const credential = this.viewContext?.get(BOUND_AUTH_CREDENTIALS)?.sessionId;
     if (!credential) return false;
     try {
-      return this.auth.getToken() === credential;
+      return this.auth.getSessionId() === credential;
     } catch {
       return false;
     }

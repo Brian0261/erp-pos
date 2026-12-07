@@ -1,3 +1,4 @@
+import { injectSessionIntent } from "../../core/auth/session-intent";
 import { CommonModule } from "@angular/common";
 import { ChangeDetectorRef, inject, Component, OnInit } from "@angular/core";
 import { FormBuilder, ReactiveFormsModule, Validators } from "@angular/forms";
@@ -291,6 +292,7 @@ import { WarehouseService } from "./data/warehouse.service";
     ]
 })
 export class WarehousesPageComponent implements OnInit {
+  private readonly captureSessionIntent = injectSessionIntent();
   readonly form = this.formBuilder.group({
     code: ["", [Validators.required, Validators.maxLength(30)]],
     name: ["", [Validators.required, Validators.maxLength(140)]],
@@ -409,6 +411,7 @@ export class WarehousesPageComponent implements OnInit {
       return;
     }
 
+    const ownsIntent = this.captureSessionIntent();
     const accepted = await this.confirmDialog.confirm({
       title: active ? "Reactivar almacén" : "Desactivar almacén",
       description: active
@@ -420,7 +423,7 @@ export class WarehousesPageComponent implements OnInit {
       variant: active ? "warning" : "danger",
     });
 
-    if (!accepted) {
+    if (!accepted || !ownsIntent()) {
       return;
     }
 

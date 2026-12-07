@@ -126,7 +126,7 @@ describe('Layout profile session ownership', () => {
   it('retires rendered identity and links while B loads in the same shell, preserving preferences', async () => {
     await enter();
     const initial = request(a);
-    expect(initial.request.context.get(BOUND_AUTH_CREDENTIALS)?.token).toBe(a);
+    expect(initial.request.context.get(BOUND_AUTH_CREDENTIALS)?.sessionId).toBe(auth.getSessionId());
     initial.flush(profile(a, 'ADMIN'));
     await harness.fixture.whenStable();
     const same = layout();
@@ -145,7 +145,7 @@ describe('Layout profile session ownership', () => {
     expect(same.sidebarNodesForView).toEqual([]);
     expect(link('/pos')).toBeNull();
     const current = request(b);
-    expect(current.request.context.get(BOUND_AUTH_CREDENTIALS)?.token).toBe(b);
+    expect(current.request.context.get(BOUND_AUTH_CREDENTIALS)?.sessionId).toBe(auth.getSessionId());
     await harness.navigateByUrl('/child');
     window.dispatchEvent(new Event('focus'));
     await harness.fixture.whenStable();
@@ -223,7 +223,7 @@ describe('Layout profile session ownership', () => {
     )));
     current.flush(null, { status: 401, statusText: 'Synthetic current denial' });
     expect(auth.getToken()).toBeNull();
-    expect(cleanup).toHaveBeenCalledTimes(1);
+    expect(cleanup).not.toHaveBeenCalled();
     await routed;
     expect(router.url).toBe('/login');
   });
@@ -239,7 +239,7 @@ describe('Layout profile session ownership', () => {
     await routed;
     expect(pending.cancelled).toBe(true);
     expect(auth.getToken()).toBeNull();
-    expect(cleanup).toHaveBeenCalledTimes(1);
+    expect(cleanup).not.toHaveBeenCalled();
 
     const signedIn = firstValueFrom(auth.login({ usernameOrEmail: b, password: 'synthetic-password' }));
     const post = http.expectOne(r => r.method === 'POST' && r.url.endsWith('/auth/login'));
@@ -251,21 +251,23 @@ describe('Layout profile session ownership', () => {
     await harness.fixture.whenStable();
     expect(visible()).toBe(b);
     expect(auth.getToken()).toBe(b);
-    expect(cleanup).toHaveBeenCalledTimes(1);
+    expect(cleanup).not.toHaveBeenCalled();
   });
 
+  // Historical case identity. Assertions exercise the revised session lifecycle contract.
   it('honors a local credential removal and detects a later login while Layout stays mounted', async () => {
     await enter();
     const pending = request(a);
     auth.logout();
     await harness.fixture.whenStable();
     expect(pending.cancelled).toBe(true);
-    expect(layout().sidebarNodesForView).toEqual([]);
-    expect(visible()).toBe('Usuario');
+    expect(router.url).toBe('/login');
+    expect(harness.routeNativeElement?.querySelector('router-outlet')).toBeNull();
     http.expectNone(me);
     const signedIn = firstValueFrom(auth.login({ usernameOrEmail: b, password: 'synthetic-password' }));
     http.expectOne(r => r.method === 'POST' && r.url.endsWith('/auth/login')).flush({ accessToken: b });
     await signedIn;
+    await harness.navigateByUrl('/dashboard');
     request(b).flush(profile(b, 'ALMACENERO'));
     await harness.fixture.whenStable();
     expect(visible()).toBe(b);
@@ -293,35 +295,31 @@ describe('Layout profile session ownership', () => {
 
   it('keeps Role Guard and the report bound to their owners during navigation and replacement', async () => {
     await enter();
-    const old = request(a);
+    request(a).flush(profile(a, 'ADMIN'));
+    await harness.fixture.whenStable();
     const same = layout();
     const navigateToReport = async (owner: string) => {
       const reached = new Promise<void>(resolve => { onProfileRequest = resolve; });
       const navigation = router.navigateByUrl('/reportes/stock-bajo');
-      expect(await Promise.race([reached.then(() => true), navigation.then(() => false)])).toBe(true);
+      await reached;
       onProfileRequest = undefined;
-      const guard = request(owner);
-      expect(guard.request.context.get(BOUND_AUTH_CREDENTIALS)?.token).toBe(owner);
-      return { guard, navigation };
+      return { navigation, profileRead: request(owner) };
     };
     const stale = await navigateToReport(a);
     dispatchStorageChange(a, b);
-    expect(old.cancelled).toBe(true);
-    const ownProfile = request(b);
-    stale.guard.flush(profile(a, 'ADMIN'));
+    expect(stale.profileRead.cancelled).toBe(true);
     expect(await stale.navigation).toBe(false);
-    expect(router.url).toBe('/dashboard');
-    expect(ownProfile.cancelled).toBe(false);
-
+    const ownProfile = request(b);
+    expect(ownProfile.request.context.get(BOUND_AUTH_CREDENTIALS)?.sessionId).toBe(auth.getSessionId());
+    ownProfile.flush(profile(b, 'ALMACENERO'));
     const valid = await navigateToReport(b);
-    valid.guard.flush(profile(b, 'ALMACENERO'));
+    valid.profileRead.flush(profile(b, 'ALMACENERO'));
     expect(await valid.navigation).toBe(true);
     await harness.fixture.whenStable();
     request(b).flush(profile(b, 'ALMACENERO'));
     const report = http.expectOne(r => r.url.endsWith('/reports/low-stock'));
     expect(report.request.headers.get('Authorization')).toBe('Bearer ' + b);
     report.flush([]);
-    ownProfile.flush(profile(b, 'ALMACENERO'));
     await harness.fixture.whenStable();
     expect(layout()).toBe(same);
     expect(visible()).toBe(b);

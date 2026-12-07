@@ -297,7 +297,7 @@ export class SaleVoidPageComponent implements OnInit, DoCheck, OnDestroy {
   formatCurrency(value: number): string { return Number.isFinite(value) ? this.currency.format(value) : "No disponible"; }
 
   ngOnInit(): void {
-    this.credential = this.authService.getToken();
+    this.credential = this.authService.getSessionId();
     this.subscriptions.add(this.authService.credentialChanges$.subscribe(() => this.checkSession()));
     this.subscriptions.add(this.route.paramMap.subscribe(params => {
       this.clearProtected();
@@ -312,7 +312,7 @@ export class SaleVoidPageComponent implements OnInit, DoCheck, OnDestroy {
   @HostListener("window:storage")
   @HostListener("window:focus")
   checkSession(): void {
-    const token = this.authService.getToken();
+    const token = this.authService.getSessionId();
     if (!this.credential || this.credential === token) return;
     this.credential = null;
     this.attempts.sessionFor(token);
@@ -339,7 +339,7 @@ export class SaleVoidPageComponent implements OnInit, DoCheck, OnDestroy {
   }
 
   private current(scope: VoidScope): boolean {
-    return !this.expired && this.scope === scope && this.authService.getToken() === scope.token;
+    return !this.expired && this.scope === scope && this.authService.getSessionId() === scope.token;
   }
 
   private read<T>(request: Observable<T>, scope: VoidScope): Promise<T> {
@@ -420,7 +420,7 @@ export class SaleVoidPageComponent implements OnInit, DoCheck, OnDestroy {
     const previousAttempt = this.canReload && this.key ? this.attempts.state(this.key) : undefined;
     this.clearProtected();
     this.errorMessage = "";
-    if (!this.saleId || !this.credential || this.expired || this.credential !== this.authService.getToken()) {
+    if (!this.saleId || !this.credential || this.expired || this.credential !== this.authService.getSessionId()) {
       this.errorMessage = this.saleId ? "Inicia sesión para consultar esta venta." : "Identificador de venta no válido.";
       return;
     }

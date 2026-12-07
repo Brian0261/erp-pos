@@ -66,7 +66,7 @@ export class SalesPageComponent implements OnInit, OnDestroy, DoCheck {
     private readonly host: ElementRef<HTMLElement>, private readonly returnFocus: SalesReturnFocus) {}
 
   ngOnInit(): void {
-    this.credential = this.auth.getToken();
+    this.credential = this.auth.getSessionId();
     this.subscriptions.add(this.auth.credentialChanges$.subscribe(() => this.checkSession()));
     this.restoreId = this.returnFocus.take(this.credential);
     this.subscriptions.add(this.route.queryParamMap.subscribe(params => {
@@ -108,7 +108,7 @@ export class SalesPageComponent implements OnInit, OnDestroy, DoCheck {
   @HostListener("window:storage")
   @HostListener("window:focus")
   checkSession(): void {
-    if (this.destroyed || !this.credential || this.credential === this.auth.getToken()) return;
+    if (this.destroyed || !this.credential || this.credential === this.auth.getSessionId()) return;
     this.credential = null;
     this.generation++;
     this.request.unsubscribe();
@@ -125,7 +125,7 @@ export class SalesPageComponent implements OnInit, OnDestroy, DoCheck {
   }
 
   private current(): boolean {
-    return !this.destroyed && !this.expired && !!this.credential && this.credential === this.auth.getToken();
+    return !this.destroyed && !this.expired && !!this.credential && this.credential === this.auth.getSessionId();
   }
 
   private loadFromUrl(params: ParamMap): void {

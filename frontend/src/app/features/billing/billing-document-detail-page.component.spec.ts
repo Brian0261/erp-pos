@@ -1,8 +1,9 @@
+import { AuthService } from "../../core/auth/auth.service";
 import { provideHttpClient } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
 import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { ActivatedRoute, convertToParamMap, provideRouter } from "@angular/router";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { ConfirmDialogService } from "../../shared/dialogs/confirm-dialog.service";
 import { BillingDocumentDetailPageComponent } from "./billing-document-detail-page.component";
@@ -51,6 +52,7 @@ describe("BillingDocumentDetailPageComponent en Zoneless", () => {
       ],
     });
 
+    vi.spyOn(TestBed.inject(AuthService), "getSessionId").mockReturnValue("verified-billing-fixture");
     fixture = TestBed.createComponent(BillingDocumentDetailPageComponent);
     http = TestBed.inject(HttpTestingController);
     await fixture.whenStable();

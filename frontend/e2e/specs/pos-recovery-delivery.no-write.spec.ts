@@ -371,9 +371,13 @@ for(const size of [{width:1440,height:900,theme:'light'},{width:768,height:1024,
 
 test('H-05 cash closed and failed lookup never invent a session or enable checkout',async({page})=>{
   const s=await setup(page);s.state.cash='error';await page.goto('/pos');const header=page.locator('.pos-utility-header');
-  await expect(header).toContainText('No se pudo verificar la caja');await expect(header).not.toContainText('Sesión #');await expect(page.getByRole('button',{name:'COBRAR',exact:true})).toBeDisabled();
-  await page.locator('.pos-cash-details > summary').click();await headerShot(page,'cash-unverified');s.state.cash='closed';
-  await page.getByRole('button',{name:'Reintentar caja',exact:true}).click();await expect(header.locator('[data-state]')).toHaveText('Caja cerrada');await expect(header).not.toContainText('Sesión #');
+  await expect(page.getByRole('status')).toContainText('No se pudo verificar la conexión');
+  await expect(header).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'COBRAR',exact:true})).toHaveCount(0);
+  await headerShot(page,'cash-unverified');s.state.cash='closed';
+  await page.getByRole('button',{name:'Verificar sesión',exact:true}).click();await expect(header.locator('[data-state]')).toHaveText('Caja cerrada');await expect(header).not.toContainText('Sesión #');
+  await expect(page.getByRole('button',{name:'COBRAR',exact:true})).toBeDisabled();
+  await page.locator('.pos-cash-details > summary').click();
   await expect(header.getByRole('link',{name:'Abrir Caja',exact:true})).toHaveAttribute('href','/caja');expect(s.writes).toEqual([]);clean(s);
 });
 
@@ -578,7 +582,10 @@ for(const type of ['RECEIPT','INVOICE'])test('C-04 electronic intent '+type+' re
 });
 
 test('C-05 uncertain result keeps its UUID through refresh and only recovers by GET',async({page})=>{
- await page.setViewportSize({width:1440,height:900});const s=await setup(page);s.state.allowCheckout=true;s.state.checkoutLost=true;await page.goto('/pos');await purchaseB(page);await completeCheckout(page);const c=page.getByRole('dialog',{name:'Cobrar venta',exact:true});await expect(c.getByRole('alert')).toBeVisible();await checkoutShot(page,'uncertain','C-05 resultado incierto, sin segunda venta');const before=await draft(page);expect(before.pending).not.toBeNull();await page.reload();await expect(cart(page).locator('app-pos-cart-item')).toHaveCount(2);expect(await draft(page)).toEqual(before);await page.getByRole('button',{name:'COMPROBAR RESULTADO',exact:true}).click();await expect(page.getByRole('button',{name:'FINALIZAR RECUPERACIÓN',exact:true})).toBeVisible();await checkoutShot(page,'recovery','C-05 mismo resultado recuperado sin repetir checkout');expect(s.writes).toEqual(['POST /api/v1/sales/operations','POST /api/v1/sales']);clean(s);
+ await page.setViewportSize({width:1440,height:900});const s=await setup(page);s.state.allowCheckout=true;s.state.checkoutLost=true;await page.goto('/pos');await purchaseB(page);await completeCheckout(page);
+ await expect(page.getByRole('status')).toContainText('No se pudo confirmar el resultado');
+ await expect(page.getByRole('dialog',{name:'Cobrar venta',exact:true})).toHaveCount(0);
+ await checkoutShot(page,'uncertain','C-05 resultado incierto, sin segunda venta');const before=await draft(page);expect(before.pending).not.toBeNull();await page.reload();await expect(cart(page).locator('app-pos-cart-item')).toHaveCount(2);expect(await draft(page)).toEqual(before);await page.getByRole('button',{name:'COMPROBAR RESULTADO',exact:true}).click();await expect(page.getByRole('button',{name:'FINALIZAR RECUPERACIÓN',exact:true})).toBeVisible();await checkoutShot(page,'recovery','C-05 mismo resultado recuperado sin repetir checkout');expect(s.writes).toEqual(['POST /api/v1/sales/operations','POST /api/v1/sales']);clean(s);
 });
 
 test('C-06 closing delivery while PDF is late never reopens it or clears the next purchase',async({page})=>{

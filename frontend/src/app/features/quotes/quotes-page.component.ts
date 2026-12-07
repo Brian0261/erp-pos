@@ -1,3 +1,4 @@
+import { injectSessionIntent } from "../../core/auth/session-intent";
 import { CommonModule } from "@angular/common";
 import { ChangeDetectorRef, Component, OnInit, inject } from "@angular/core";
 import { FormBuilder, ReactiveFormsModule } from "@angular/forms";
@@ -425,6 +426,7 @@ import { QuoteResponse, QuoteStatus } from "./data/quotes.models";
     ]
 })
 export class QuotesPageComponent implements OnInit {
+  private readonly captureSessionIntent = injectSessionIntent();
   readonly filtersForm = this.formBuilder.group({
     status: [""],
     customerQuery: [""],
@@ -465,6 +467,7 @@ export class QuotesPageComponent implements OnInit {
   }
 
   async sendQuote(quote: QuoteResponse): Promise<void> {
+    const ownsIntent = this.captureSessionIntent();
     const confirmed = await this.confirmDialog.confirm({
       title: "Enviar cotizacion",
       description: `Vas a enviar la cotizacion ${quote.quoteNumber}. La cotizacion cambiara de estado.`,
@@ -474,7 +477,7 @@ export class QuotesPageComponent implements OnInit {
       variant: "info",
     });
 
-    if (!confirmed) {
+    if (!confirmed || !ownsIntent()) {
       return;
     }
 
@@ -502,6 +505,7 @@ export class QuotesPageComponent implements OnInit {
   }
 
   async cancelQuote(quote: QuoteResponse): Promise<void> {
+    const ownsIntent = this.captureSessionIntent();
     const confirmed = await this.confirmDialog.confirm({
       title: "Cancelar cotizacion",
       description: `Vas a cancelar la cotizacion ${quote.quoteNumber}. La cotizacion quedara cancelada.`,
@@ -511,7 +515,7 @@ export class QuotesPageComponent implements OnInit {
       variant: "warning",
     });
 
-    if (!confirmed) {
+    if (!confirmed || !ownsIntent()) {
       return;
     }
 

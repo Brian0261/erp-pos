@@ -1,3 +1,4 @@
+import { injectSessionIntent } from "../../core/auth/session-intent";
 import { CommonModule } from "@angular/common";
 import { HttpContext, HttpErrorResponse } from "@angular/common/http";
 import { PosService } from "../sales/data/pos.service";
@@ -696,6 +697,7 @@ interface PaymentLine {
     ]
 })
 export class QuoteConvertPageComponent implements OnInit, OnDestroy {
+  private readonly captureSessionIntent = injectSessionIntent();
   readonly form = this.formBuilder.group({
     warehouseId: [null as number | null, Validators.required],
     comment: ["", Validators.maxLength(400)],
@@ -988,6 +990,7 @@ export class QuoteConvertPageComponent implements OnInit, OnDestroy {
     const payload = immutableRequest(this.buildConversionRequest());
     const fingerprint = this.conversionFingerprint();
     this.confirming = true;
+    const ownsIntent = this.captureSessionIntent();
     const confirmed = await this.confirmDialogService.confirm({
       title: "Convertir cotizacion",
       description: this.buildConvertConfirmationMessage(this.quote),
@@ -997,7 +1000,7 @@ export class QuoteConvertPageComponent implements OnInit, OnDestroy {
     }).catch(() => false);
     if (this.destroyed) return;
     this.confirming = false;
-    if (!confirmed) {
+    if (!confirmed || !ownsIntent()) {
       this.changeDetector.markForCheck();
       return;
     }
@@ -1033,7 +1036,7 @@ export class QuoteConvertPageComponent implements OnInit, OnDestroy {
             return EMPTY;
           }
           this.preparedOnServer = true; preparationConfirmed = true;
-          if (this.auth.getToken() !== context.get(BOUND_AUTH_CREDENTIALS)?.token) throw new BoundAuthSessionError();
+          if (this.auth.getSessionId() !== context.get(BOUND_AUTH_CREDENTIALS)?.sessionId) throw new BoundAuthSessionError();
           return this.quoteService.convertToSale(this.quoteId, payload, context);
         }));
     }).subscribe({
@@ -1074,12 +1077,12 @@ export class QuoteConvertPageComponent implements OnInit, OnDestroy {
 
   private verified<T>(request: (context: HttpContext) => Observable<T>): Observable<T> {
     return defer(() => {
-      const token = this.auth.getToken(); const context = createBoundAuthContext(token);
+      const token = this.auth.getSessionId(); const context = createBoundAuthContext(token);
       return this.auth.me(context).pipe(switchMap(actor => {
         if (this.destroyed || (this.pendingOwner && this.pendingOwner !== actor.id)) throw new BoundAuthSessionError();
         this.pendingOwner = actor.id;
         return request(context).pipe(map(result => {
-          if (this.destroyed || this.auth.getToken() !== token) throw new BoundAuthSessionError();
+          if (this.destroyed || this.auth.getSessionId() !== token) throw new BoundAuthSessionError();
           return result;
         }));
       }));
@@ -1124,10 +1127,11 @@ export class QuoteConvertPageComponent implements OnInit, OnDestroy {
   resumePreparedConversion(): void {
     const pending = this.pendingRequest;
     if (!pending || !this.preparedOnServer || this.confirming || this.submitting) return;
+    const ownsIntent = this.captureSessionIntent();
     this.confirming = true;
     void this.confirmDialogService.confirm({ title: "Reanudar conversión preparada", description: `Se conservarán la cotización, caja e importes originales. Total ${pending.confirmedTotal}.`,
       confirmText: "Reanudar conversión", cancelText: "Conservar", variant: "warning" }).then(ok => {
-        if (ok && this.pendingRequest === pending) this.submitConversion(pending, true);
+        if (ok && ownsIntent() && this.pendingRequest === pending) this.submitConversion(pending, true);
       }).finally(() => {
         this.confirming = false;
         if (!this.destroyed) this.changeDetector.markForCheck();
@@ -1163,15 +1167,20 @@ export class QuoteConvertPageComponent implements OnInit, OnDestroy {
   retryPreparation(): void {
     const pending = this.pendingRequest;
     if (!pending || !this.preparationMissing || this.submitting) return;
+    const ownsIntent = this.captureSessionIntent();
     void this.confirmDialogService.confirm({ title: "Preparar la misma conversión", description: "Se conservarán la identidad e importes originales.",
-      confirmText: "Preparar y convertir", cancelText: "Conservar", variant: "warning" }).then(ok => { if (ok) this.submitConversion(pending); });
+      confirmText: "Preparar y convertir", cancelText: "Conservar", variant: "warning" }).then(ok => {
+        if (ok && ownsIntent() && this.pendingRequest === pending) this.submitConversion(pending);
+      });
   }
 
   cancelPreparation(): void {
     const pending = this.pendingRequest;
     if (!pending || !this.preparedOnServer || this.submitting) return;
+    const ownsIntent = this.captureSessionIntent();
     void this.confirmDialogService.confirm({ title: "Cancelar preparación", description: "La identidad quedará cancelada antes de revisar la propuesta.", confirmText: "Cancelar preparación", cancelText: "Conservar", variant: "warning" }).then(ok => {
-      if (!ok) return; this.submitting = true;
+      if (!ok || !ownsIntent() || this.pendingRequest !== pending) return;
+      this.submitting = true;
       this.subscriptions.add(this.verified(context => this.operations.cancel(pending.operationId, context)).subscribe({
         next: operation => {
           this.submitting = false;

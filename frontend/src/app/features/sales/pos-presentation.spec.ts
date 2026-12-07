@@ -45,7 +45,7 @@ describe("UX POS workspace presentation", () => {
     };
     confirm = { confirm: vi.fn<ConfirmDialogService["confirm"]>().mockResolvedValue(false) };
     await TestBed.configureTestingModule({imports:[PosPageComponent],providers:[provideZonelessChangeDetection(),provideRouter([]),provideHttpClient(),provideHttpClientTesting(),
-      {provide:AuthService,useValue:{credentialChanges$: EMPTY, getToken:()=>token,me:()=>of({id:"synthetic-owner",roles:["CAJERO"]})}},
+      {provide:AuthService,useValue:{credentialChanges$: EMPTY, getSessionId:()=>token,me:()=>of({id:"synthetic-owner",roles:["CAJERO"]})}},
       {provide:WarehouseService,useValue:{list:()=>of([{id:1,code:"SYN",name:"Synthetic store",active:true}])}},
       {provide:CashRegisterService,useValue:cash},{provide:PosService,useValue:pos},{provide:ConfirmDialogService,useValue:confirm},
       {provide:SalesService,useValue:{ create: vi.fn<SalesService["create"]>() }},
@@ -253,7 +253,7 @@ describe("UX POS event-bound delivery",()=>{
     };
     documents = { listBySaleId: vi.fn<ElectronicDocumentService["listBySaleId"]>().mockReturnValue(of([])) };
     await TestBed.configureTestingModule({imports:[PosSaleNoteComponent],providers:[provideZonelessChangeDetection(),provideRouter([]),
-      {provide:AuthService,useValue:{credentialChanges$: EMPTY, getToken:()=>token}},{provide:ElectronicDocumentService,useValue:documents}]})
+      {provide:AuthService,useValue:{credentialChanges$: EMPTY, getSessionId:()=>token}},{provide:ElectronicDocumentService,useValue:documents}]})
       .overrideComponent(PosSaleNoteComponent,{set:{providers:[{provide:NoteSession,useValue:session}]}}).compileComponents();
     fixture=TestBed.createComponent(PosSaleNoteComponent);component=fixture.componentInstance;await settle();
   });

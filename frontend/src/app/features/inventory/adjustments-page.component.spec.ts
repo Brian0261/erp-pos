@@ -49,7 +49,8 @@ describe("AdjustmentsPageComponent commercial confirmation", () => {
     dialog = TestBed.inject(ConfirmDialogService);
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    await navigator.locks.request(storageKey, () => {});
     try {
       http.verify();
     } finally {
@@ -61,9 +62,14 @@ describe("AdjustmentsPageComponent commercial confirmation", () => {
   });
 
   function mount() {
+    const auth = TestBed.inject(AuthService);
+    if (auth.getSessionId() && auth.session().phase === 'verifying') {
+      auth.verifySession().subscribe();
+      http.expectOne('/api/v1/auth/me').flush({id: 'synthetic-inventory', roles: ['ALMACENERO']});
+    }
     const f = TestBed.createComponent(AdjustmentsPageComponent);
     f.detectChanges();
-    http.expectOne(r => r.method === "GET" && r.url.endsWith("/warehouses")).flush([
+    if (auth.getSessionId()) http.expectOne(r => r.method === "GET" && r.url.endsWith("/warehouses")).flush([
       { ...warehouse }, { ...otherWarehouse },
     ]);
     f.componentInstance.selectProduct({ ...product });
@@ -86,7 +92,7 @@ describe("AdjustmentsPageComponent commercial confirmation", () => {
   function expectAdjustment(token = ownerToken) {
     const request = http.expectOne(isAdjustment);
     expect(request.request.body).toStrictEqual(expectedPayload);
-    expect(request.request.context.get(BOUND_AUTH_CREDENTIALS)).toEqual({ token });
+    expect(request.request.context.get(BOUND_AUTH_CREDENTIALS)).toEqual({ sessionId: TestBed.inject(AuthService).getSessionId() });
     expect(request.request.headers.get("Authorization")).toBe("Bearer " + token);
     expect(initiated).toHaveLength(1);
     http.expectNone(isAdjustment);
@@ -249,6 +255,7 @@ describe("AdjustmentsPageComponent commercial confirmation", () => {
 
   it("lets the interceptor block replacement between checking and subscribing", async () => {
     const page = mount().componentInstance;
+    const capturedOwner = TestBed.inject(AuthService).getSessionId();
     const service = TestBed.inject(InventoryService);
     const register = service.registerAdjustment.bind(service);
     vi.spyOn(service, "registerAdjustment").mockImplementationOnce((...args) => {
@@ -258,7 +265,7 @@ describe("AdjustmentsPageComponent commercial confirmation", () => {
     });
     await confirm(page.submit());
     expect(initiated).toHaveLength(1);
-    expect(initiated[0].context.get(BOUND_AUTH_CREDENTIALS)).toEqual({ token: ownerToken });
+    expect(initiated[0].context.get(BOUND_AUTH_CREDENTIALS)).toEqual({ sessionId: capturedOwner });
     http.expectNone(isAdjustment);
     expect(page.saving).toBe(false);
     expect(page.errorMessage).toMatch(stale);

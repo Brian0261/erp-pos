@@ -1,3 +1,4 @@
+import { injectSessionIntent } from "../../core/auth/session-intent";
 import { CommonModule } from "@angular/common";
 import { ChangeDetectorRef, inject, Component, ElementRef, ViewChild } from "@angular/core";
 import { RouterLink } from "@angular/router";
@@ -690,6 +691,7 @@ type PreviewFilter = "all" | "valid" | "error" | "warning";
     ]
 })
 export class PrimaryImageBinaryImportPageComponent {
+  private readonly captureSessionIntent = injectSessionIntent();
   @ViewChild("workbookInput") workbookInput?: ElementRef<HTMLInputElement>;
   @ViewChild("archiveInput") archiveInput?: ElementRef<HTMLInputElement>;
 
@@ -988,6 +990,7 @@ export class PrimaryImageBinaryImportPageComponent {
     }
 
     this.confirmDialogOpen = true;
+    const ownsIntent = this.captureSessionIntent();
     let confirmed = false;
     try {
       confirmed = await this.confirmDialogService.confirm({
@@ -1006,7 +1009,7 @@ export class PrimaryImageBinaryImportPageComponent {
       this.changeDetector.markForCheck();
     }
 
-    if (!confirmed) {
+    if (!confirmed || !ownsIntent()) {
       return;
     }
 

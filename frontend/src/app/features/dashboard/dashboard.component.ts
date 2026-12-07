@@ -896,7 +896,7 @@ export class DashboardComponent implements OnInit, OnDestroy, DoCheck {
 
   private readCredential(): string | null {
     try {
-      return this.authService.getToken();
+      return this.authService.getSessionId();
     } catch {
       return null;
     }
@@ -915,7 +915,7 @@ export class DashboardComponent implements OnInit, OnDestroy, DoCheck {
     if (this.destroyed || this.viewExpired || !this.viewCredential) return;
     const current = this.readCredential();
     if (current !== this.viewCredential || (event?.storageArea === localStorage
-      && (event.key === null || (event.key === "erp_pos_token" && event.newValue !== this.viewCredential)))) {
+      && (event.key === null || event.key === "erp_pos_token"))) {
       this.retireView("La sesión cambió. Vuelve a abrir Inicio.");
     }
   }

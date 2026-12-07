@@ -1,3 +1,4 @@
+import { injectSessionIntent } from "../../core/auth/session-intent";
 import { CommonModule } from "@angular/common";
 import { ChangeDetectorRef, inject, Component, OnInit } from "@angular/core";
 import { FormBuilder, ReactiveFormsModule, Validators } from "@angular/forms";
@@ -1654,6 +1655,7 @@ interface DetailTab {
     ]
 })
 export class OnlineProfileDetailPageComponent implements OnInit {
+  private readonly captureSessionIntent = injectSessionIntent();
   readonly robotsPolicies: RobotsPolicy[] = [
     "INDEX_FOLLOW",
     "NOINDEX_FOLLOW",
@@ -2103,6 +2105,7 @@ export class OnlineProfileDetailPageComponent implements OnInit {
       return;
     }
 
+    const ownsIntent = this.captureSessionIntent();
     const confirmed = await this.confirmDialogService.confirm({
       title: "Publicar perfil online",
       description:
@@ -2112,7 +2115,7 @@ export class OnlineProfileDetailPageComponent implements OnInit {
       variant: "warning",
     });
 
-    if (!confirmed) {
+    if (!confirmed || !ownsIntent()) {
       return;
     }
 
@@ -2142,6 +2145,7 @@ export class OnlineProfileDetailPageComponent implements OnInit {
       return;
     }
 
+    const ownsIntent = this.captureSessionIntent();
     const confirmed = await this.confirmDialogService.confirm({
       title: "Despublicar perfil online",
       description:
@@ -2151,7 +2155,7 @@ export class OnlineProfileDetailPageComponent implements OnInit {
       variant: "danger",
     });
 
-    if (!confirmed) {
+    if (!confirmed || !ownsIntent()) {
       return;
     }
 

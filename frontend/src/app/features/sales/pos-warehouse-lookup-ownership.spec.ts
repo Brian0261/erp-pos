@@ -1,3 +1,4 @@
+import { AuthService } from "../../core/auth/auth.service";
 import { HttpInterceptorFn, provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, TestRequest, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Component, provideZonelessChangeDetection } from '@angular/core';
@@ -68,6 +69,8 @@ describe('POS warehouse lookup ownership', () => {
     });
     http = TestBed.inject(HttpTestingController);
     state = TestBed.inject(PosStateService);
+    TestBed.inject(AuthService).verifySession().subscribe();
+    http.expectOne('/api/v1/auth/me').flush({id: 'actor-a', username: 'qa', roles: ['CAJERO']});
   });
 
   afterEach(() => {
@@ -239,7 +242,7 @@ describe('POS warehouse lookup ownership', () => {
     mount();
     const request = start('0123441');
     expect(request.request.params.get('code')).toBe('0123441');
-    expect(request.request.context.get(BOUND_AUTH_CREDENTIALS)?.token).toBe(a);
+    expect(request.request.context.get(BOUND_AUTH_CREDENTIALS)?.sessionId).toBe(TestBed.inject(AuthService).getSessionId());
     expect(request.request.headers.get('Authorization')).toBe('Bearer ' + a);
     request.flush(product);
     expect(view.cart[0].quantity).toBe(1);
@@ -297,7 +300,7 @@ describe('POS warehouse lookup ownership', () => {
 
   it('shows a current recoverable error and accepts a valid repeated scan', () => {
     mount();
-    start('SKU no disponible').flush({message: 'Consulta QA no disponible'}, {status: 503, statusText: 'Unavailable'});
+    start('SKU no disponible').flush({message: 'Consulta QA no disponible'}, {status: 400, statusText: 'Bad Request'});
     expect(view.searchErrorMessage).toContain('Consulta QA no disponible');
     const first = start(product.sku);
     first.flush(product);

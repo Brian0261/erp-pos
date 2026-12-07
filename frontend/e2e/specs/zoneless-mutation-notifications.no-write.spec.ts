@@ -84,6 +84,28 @@ for (const action of [
   }
 }
 
+test("compras retira la confirmación pendiente cuando cambia la instancia de sesión", async ({ page, baseURL }) => {
+  let writes = 0;
+  await intercept(page, {
+    [purchase]: order, "/suppliers": [], "/warehouses": [], "/products": pageOf,
+    [purchase + "/approve"]: async (route: Route) => { writes++; await route.abort(); },
+  }, new URL(baseURL!).origin);
+  await page.goto("/compras/ordenes/71");
+  const view = page.locator("app-purchase-order-detail-page");
+  const approve = view.getByRole("button", { name: "Aprobar orden", exact: true });
+  await approve.click();
+  const dialog = page.locator(".confirm-dialog");
+  await expect(dialog).toBeVisible();
+  await page.evaluate(() => {
+    // Deliver a storage hint while maintaining an identical synthetic bearer.
+    window.dispatchEvent(new StorageEvent("storage", { key: "erp_pos_token" }));
+  });
+  await expect(dialog).toHaveCount(0);
+  await expect(view).toHaveCount(0);
+  await expect(page).toHaveURL(/\/dashboard$/);
+  expect(writes).toBe(0);
+});
+
 for (const outcome of ["success", "error", "cancel"] as const) {
   test(`ZIP: ${outcome} con confirmación real y transporte aislado`, async ({ page, baseURL }) => {
     const path = binary + "/confirm-file";
@@ -186,7 +208,9 @@ for (const source of [...otherImports,
     await response.arrived();
     await expect(button).toBeDisabled();
     response.release({ status: 500, json: { message: "Fallo sintetico" } });
-    await expect(view.locator(".ui-alert--error")).toBeVisible();
+    await expect(page.getByRole('status')).toContainText('No se pudo verificar la conexión');
+    await expect(view).toHaveCount(0);
+    await page.getByRole('button', { name: 'Verificar sesión' }).click();
     await expect(button).toBeEnabled();
     expect(response.requests).toHaveLength(1);
   });

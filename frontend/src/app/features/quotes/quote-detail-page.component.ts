@@ -1,3 +1,4 @@
+import { injectSessionIntent } from "../../core/auth/session-intent";
 import { CommonModule } from "@angular/common";
 import { ChangeDetectorRef, Component, OnInit, inject } from "@angular/core";
 import { ActivatedRoute, RouterLink } from "@angular/router";
@@ -504,6 +505,7 @@ import {
     ]
 })
 export class QuoteDetailPageComponent implements OnInit {
+  private readonly captureSessionIntent = injectSessionIntent();
   quoteId = 0;
   quote: QuoteResponse | null = null;
   history: QuoteHistoryResponse[] = [];
@@ -539,6 +541,7 @@ export class QuoteDetailPageComponent implements OnInit {
       return;
     }
 
+    const ownsIntent = this.captureSessionIntent();
     const confirmed = await this.confirmDialogService.confirm({
       title: "Enviar cotizacion",
       description: this.buildSendConfirmationMessage(this.quote),
@@ -547,7 +550,7 @@ export class QuoteDetailPageComponent implements OnInit {
       variant: "info",
     });
 
-    if (!confirmed) {
+    if (!confirmed || !ownsIntent()) {
       return;
     }
 
@@ -579,6 +582,7 @@ export class QuoteDetailPageComponent implements OnInit {
       return;
     }
 
+    const ownsIntent = this.captureSessionIntent();
     const confirmed = await this.confirmDialogService.confirm({
       title: "Cancelar cotizacion",
       description: this.buildCancelConfirmationMessage(this.quote),
@@ -587,7 +591,7 @@ export class QuoteDetailPageComponent implements OnInit {
       variant: "warning",
     });
 
-    if (!confirmed) {
+    if (!confirmed || !ownsIntent()) {
       return;
     }
 

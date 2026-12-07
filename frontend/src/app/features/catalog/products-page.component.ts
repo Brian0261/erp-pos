@@ -15,6 +15,7 @@ import {
 import { EcommerceAdminService } from "../ecommerce-admin/data/ecommerce-admin.service";
 import { Category, Product, Unit } from "./data/catalog.models";
 import { CategoryService } from "./data/category.service";
+import { CatalogActionReviewService } from "./data/catalog-action-review.service";
 import { CatalogReadOwner } from "./data/catalog-read-owner";
 import { ProductListFilters, ProductService } from "./data/product.service";
 import { toHttpErrorMessage } from "./data/http-error-message";
@@ -770,6 +771,17 @@ export class ProductsPageComponent implements OnInit, DoCheck, OnDestroy {
       }
       this.isAdmin = roles.includes("ADMIN");
       this.canViewOnline = this.isAdmin || roles.includes("SUPERVISOR");
+      if (this.isAdmin) {
+        this.verifiedActor = user.id;
+        const stored = this.review.find(user.id);
+        const context = this.owner.contextForCurrent();
+        if (stored && context) {
+          const intent = Object.freeze({
+            ...stored, id: stored.row.id, list: this.listRead, context, onlineStatus: undefined,
+          });
+          this.markActionUncertain({ intent, phase: 'uncertain' });
+        }
+      }
       this.loadReferenceData();
     }, () => {
       this.statusMessage = "";
@@ -813,7 +825,11 @@ export class ProductsPageComponent implements OnInit, DoCheck, OnDestroy {
   private retireRows(): void {
     const heading = this.viewHeading?.nativeElement;
     const restoreFocus = !this.destroyed && heading?.closest("section")?.contains(heading.ownerDocument.activeElement);
-    if (this.action) this.releaseAction(this.action, !this.destroyed);
+    if (this.action) {
+      if (this.action.phase === "sent" || this.actionUncertain) this.retainReview(this.action);
+      this.releaseAction(this.action, !this.destroyed);
+    }
+    this.verifiedActor = null;
     this.actionNotice = "";
     this.actionError = "";
     this.invalidateList();
@@ -1110,6 +1126,7 @@ export class ProductsPageComponent implements OnInit, DoCheck, OnDestroy {
       const heading = this.viewHeading?.nativeElement;
       if (heading?.ownerDocument.activeElement?.matches("[data-verify-catalog-action]")) heading.focus();
       this.releaseAction(action);
+      if (this.verifiedActor) this.review.resolve(this.verifiedActor);
       this.actionError = "";
       this.actionNotice = kind === "deactivate"
         ? "El producto figura inactivo." : "El perfil online existe.";
@@ -1134,11 +1151,19 @@ export class ProductsPageComponent implements OnInit, DoCheck, OnDestroy {
   }
 
   private markActionUncertain(action: CatalogAction): void {
+    this.retainReview(action);
     action.phase = "uncertain";
     this.action = action;
     this.actionNotice = "";
     this.actionError = UNCERTAIN_ACTION;
     this.changeDetector.markForCheck();
+  }
+
+  private readonly review = inject(CatalogActionReviewService);
+  private verifiedActor: string | null = null;
+
+  private retainReview(action: CatalogAction): void {
+    if (this.verifiedActor) this.review.retain(this.verifiedActor, action.intent);
   }
 
   private releaseAction(action: CatalogAction, moveFocus = false): void {

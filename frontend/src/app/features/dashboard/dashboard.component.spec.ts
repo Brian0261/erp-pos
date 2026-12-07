@@ -64,7 +64,7 @@ describe('Dashboard server-authoritative day', () => {
     };
     type Args = ConstructorParameters<typeof DashboardComponent>;
     page = new DashboardComponent(
-      { credentialChanges$: EMPTY, getToken: () => token } as unknown as AuthService,
+      { credentialChanges$: EMPTY, getSessionId: () => token, requestCredential: () => ({ owner: token, token: token }) } as unknown as AuthService,
       sales as unknown as SalesService,
       {} as Args[2], {} as Args[3], {} as Args[4], {} as Args[5], {} as Args[6], {} as Args[7],
       {
@@ -291,7 +291,7 @@ describe('Dashboard view ownership and read contracts', () => {
   const get = (suffix: string) => http.expectOne(r => r.method === 'GET' && r.url.endsWith(suffix));
   const fail = (request: TestRequest, status: number) => request.flush(null, { status, statusText: 'Respuesta sintética' });
   const owns = (request: TestRequest, actor: string) =>
-    request.request.context.get(BOUND_AUTH_CREDENTIALS)?.token === actor &&
+    request.request.context.get(BOUND_AUTH_CREDENTIALS)?.sessionId === TestBed.inject(AuthService).getSessionId() &&
     request.request.headers.get('Authorization') === 'Bearer ' + actor;
 
   function shift(next: string | null) {
@@ -312,9 +312,13 @@ describe('Dashboard view ownership and read contracts', () => {
     await harness.navigateByUrl('/dashboard');
     harness.detectChanges();
     const profiles = http.match(r => r.url.endsWith(me));
-    expect(profiles).toHaveLength(2);
-    expect(profiles.every(r => owns(r, a))).toBe(true);
-    profiles.forEach(r => r.flush(profile(a, 'ADMIN')));
+    expect(profiles).toHaveLength(1);
+    expect(owns(profiles[0], a)).toBe(true);
+    profiles[0].flush(profile(a, 'ADMIN'));
+    harness.detectChanges();
+    const feature = get(me);
+    expect(owns(feature, a)).toBe(true);
+    feature.flush(profile(a, 'ADMIN'));
     harness.detectChanges();
     const view = harness.routeDebugElement!.query(By.directive(DashboardComponent)).componentInstance as DashboardComponent;
     return { harness, view, root: harness.routeNativeElement! };
@@ -363,8 +367,13 @@ describe('Dashboard view ownership and read contracts', () => {
     replacement.flush(profile(b, 'ALMACENERO'));
     harness.detectChanges();
     expect(root.querySelector('.topbar-user-name')?.textContent?.trim()).toBe(b);
-    expect(root.querySelector('.dashboard-shell')?.textContent).toContain('Vuelve a abrir Inicio');
-    expect(root.querySelector('.dashboard-shell a')).toBeNull();
+    get(me).flush(profile(b, 'ALMACENERO'));
+    const fresh = captureAuxiliary(['stock', 'inventory', 'catalog']);
+    fresh.stock.flush([]); fresh.inventory.flush(page(0)); fresh.catalog.flush(page(0));
+    harness.detectChanges();
+    for (const obsolete of ['Caja #971','QA Cliente A','QA-DOC-A','QA Ranking A']) {
+      expect(root.textContent).not.toContain(obsolete);
+    }
     expect(view.user).toBeNull();
     expect(view.recentActivity).toEqual([]);
     expect(view.topProducts).toEqual([]);
@@ -374,8 +383,12 @@ describe('Dashboard view ownership and read contracts', () => {
     shift(a);
     get(me).flush(profile(a, 'ADMIN'));
     harness.detectChanges();
-    expect(root.querySelector('.dashboard-shell a')).toBeNull();
+    const resumed = get(me);
+    expect(owns(resumed, a)).toBe(true);
+    expect(root.textContent).not.toContain('QA-DOC-A');
     http.expectNone(r => Object.values(auxiliary).some(url => r.url.endsWith(url)));
+    harness.fixture.destroy();
+    expect(resumed.cancelled).toBe(true);
   });
 
   it('retires pending cash, quote and fiscal GETs on logout and keeps old responses out of the state', async () => {
@@ -388,7 +401,7 @@ describe('Dashboard view ownership and read contracts', () => {
     expect(ranking.cancelled && sales.cancelled && today.cancelled).toBe(true);
     expect(() => old.cash.flush(cash)).toThrow(/cancelled/i);
     expect(() => fail(old.quotes, 503)).toThrow(/cancelled/i);
-    expect(root.querySelector('.dashboard-shell')?.textContent).toContain('Vuelve a abrir Inicio');
+    expect(root.querySelector('.dashboard-shell')).toBeNull();
     http.expectNone(r => r.url.endsWith(me));
   });
 
@@ -402,10 +415,14 @@ describe('Dashboard view ownership and read contracts', () => {
     const current = get(me);
     current.flush(profile(b, 'ALMACENERO'));
     harness.detectChanges();
-    expect(TestBed.inject(AuthService).getToken() === b).toBe(true);
+    expect(TestBed.inject(AuthService).getToken()).toBe(b);
     expect(root.textContent).not.toContain('Sin apertura');
     expect(view.visibleKpis).toEqual([]);
     expect(old.quotes.cancelled && old.billing.cancelled && ranking.cancelled && sales.cancelled && today.cancelled).toBe(true);
+    const next = get(me);
+    expect(owns(next, b)).toBe(true);
+    harness.fixture.destroy();
+    expect(next.cancelled).toBe(true);
   });
 
   it('cancels auxiliary reads, profile and rank on unmount', () => {
@@ -429,7 +446,7 @@ describe('Dashboard view ownership and read contracts', () => {
     get(me).flush(profile(a, 'ADMIN'));
     fixture.detectChanges();
     const cancelled = http.match(r => r.url.endsWith('/sales') || r.url.endsWith('/sales/today'));
-    expect(cancelled.every(r => r.cancelled && owns(r, a))).toBe(true);
+    expect(cancelled.every(r => r.cancelled && r.request.headers.get('Authorization') === 'Bearer ' + a)).toBe(true);
     http.expectNone(r => Object.values(auxiliary).some(url => r.url.endsWith(url)));
     expect(view.visibleKpis).toEqual([]);
   });
@@ -483,7 +500,11 @@ describe('Dashboard view ownership and read contracts', () => {
   });
 
   it.each([false, true])('preserves the four shared GET contracts with explicit context = %s', bound => {
-    const context = bound ? createBoundAuthContext(a) : undefined;
+    const auth = TestBed.inject(AuthService);
+    auth.verifySession().subscribe();
+    const owner = auth.getSessionId();
+    get(me).flush(profile(a, 'ADMIN'));
+    const context = bound ? createBoundAuthContext(owner) : undefined;
     const cases = [
       {
         run: () => TestBed.inject(CashRegisterService).current(context),
@@ -517,7 +538,7 @@ describe('Dashboard view ownership and read contracts', () => {
       const params = req.request.params;
       expect(Object.fromEntries(params.keys().map(k => [k, params.get(k)]))).toEqual(sample.expected);
       expect(req.request.headers.get('Authorization') === 'Bearer ' + a).toBe(true);
-      expect(req.request.context.get(BOUND_AUTH_CREDENTIALS)?.token ?? null).toBe(bound ? a : null);
+      expect(req.request.context.get(BOUND_AUTH_CREDENTIALS)?.sessionId ?? null).toBe(bound ? owner : null);
       expect(req.request.body).toBeNull();
       req.flush(sample.response);
       expect(value).toEqual(sample.response);

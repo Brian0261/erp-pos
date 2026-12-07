@@ -24,7 +24,7 @@ describe('ElectronicDocumentService optional bound HTTP context', () => {
       providers: [
         provideHttpClient(withInterceptors([jwtInterceptor])),
         provideHttpClientTesting(),
-        { provide: AuthService, useValue: { getToken: () => token } },
+        { provide: AuthService, useValue: { getSessionId: () => token, requestCredential: () => ({ owner: token, token: token }) } },
       ],
     });
     service = TestBed.inject(ElectronicDocumentService);

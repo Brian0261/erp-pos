@@ -37,7 +37,7 @@ describe("Sale void verification and recovery", () => {
       provideRouter([{ path: "ventas/:id/anular", component: SaleVoidPageComponent }, { path: "ventas/:id", children: [] }]),
       { provide: SalesService, useValue: sales }, { provide: CashRegisterService, useValue: cash },
       { provide: ElectronicDocumentService, useValue: documents }, { provide: ConfirmDialogService, useValue: dialog },
-      { provide: AuthService, useValue: { credentialChanges$: EMPTY, getToken: () => token, me: () => of({ id: actorId, username: sale.createdBy, roles }) } },
+      { provide: AuthService, useValue: { credentialChanges$: EMPTY, getSessionId: () => token, me: () => of({ id: actorId, username: sale.createdBy, roles }) } },
     ] }).compileComponents();
     harness = await RouterTestingHarness.create();
   });
@@ -91,7 +91,7 @@ describe("Sale void verification and recovery", () => {
     expect(sales.voidSale).toHaveBeenCalledTimes(1);
     const [id, payload, context] = sales.voidSale.mock.lastCall!;
     expect(id).toBe(81); expect(payload).toStrictEqual({ reason: "Motivo sintético" });
-    expect(context?.get(BOUND_AUTH_CREDENTIALS)?.token).toBe(token);
+    expect(context?.get(BOUND_AUTH_CREDENTIALS)?.sessionId).toBe(token);
     expect(TestBed.inject(Router).url).toContain("salesPage=1");
     expect(TestBed.inject(Router).url).toContain("status=voided");
   });
@@ -224,7 +224,7 @@ describe("Sale void verification and recovery", () => {
     await completion;
     await harness.fixture.whenStable();
     expect(sales.getById).toHaveBeenCalledTimes(reads + 1);
-    expect(sales.getById.mock.lastCall![1]?.get(BOUND_AUTH_CREDENTIALS)?.token).toBe(token);
+    expect(sales.getById.mock.lastCall![1]?.get(BOUND_AUTH_CREDENTIALS)?.sessionId).toBe(token);
     expect(TestBed.inject(Router).url).toContain("salesPage=1");
     expect(TestBed.inject(Router).url).toContain("status=voided");
     expect(sales.voidSale).toHaveBeenCalledTimes(1);

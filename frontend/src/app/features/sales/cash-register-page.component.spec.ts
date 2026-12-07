@@ -50,9 +50,12 @@ describe("CashRegisterPageComponent commercial confirmation", () => {
     });
     http = TestBed.inject(HttpTestingController);
     dialog = TestBed.inject(ConfirmDialogService);
+    TestBed.inject(AuthService).verifySession().subscribe();
+    http.expectOne('/api/v1/auth/me').flush({id: 'synthetic', username: 'qa', roles: ['CAJERO']});
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    await navigator.locks.request(storageKey, () => {});
     try {
       http.verify();
     } finally {
@@ -64,8 +67,14 @@ describe("CashRegisterPageComponent commercial confirmation", () => {
   });
 
   function mount(session: CashRegisterResponse | null = openCash) {
+    const auth = TestBed.inject(AuthService);
+    if (auth.getSessionId() && auth.session().phase === 'verifying') {
+      auth.verifySession().subscribe();
+      http.expectOne('/api/v1/auth/me').flush({id: 'synthetic', username: 'qa', roles: ['CAJERO']});
+    }
     const fixture = TestBed.createComponent(CashRegisterPageComponent);
     fixture.detectChanges();
+    if (!auth.getSessionId()) return fixture;
     const current = http.expectOne(r => r.method === "GET" && r.url.endsWith("/cash-registers/current"));
     if (session) current.flush(session);
     else current.flush(null, { status: 404, statusText: "Not Found" });
@@ -89,7 +98,7 @@ describe("CashRegisterPageComponent commercial confirmation", () => {
     const request = http.expectOne(isClose);
     expect(request.request.url).toMatch(/\/cash-registers\/101\/close$/);
     expect(request.request.body).toStrictEqual(expectedPayload);
-    expect(request.request.context.get(BOUND_AUTH_CREDENTIALS)).toEqual({ token });
+    expect(request.request.context.get(BOUND_AUTH_CREDENTIALS)).toEqual({ sessionId: TestBed.inject(AuthService).getSessionId() });
     expect(request.request.headers.get("Authorization")).toBe("Bearer " + token);
     expect(initiated).toHaveLength(1);
     http.expectNone(isClose);
@@ -280,7 +289,7 @@ describe("CashRegisterPageComponent commercial confirmation", () => {
     });
     await confirm(page.closeCashRegister());
     expect(initiated).toHaveLength(1);
-    expect(initiated[0].context.get(BOUND_AUTH_CREDENTIALS)).toEqual({ token: ownerToken });
+    expect(initiated[0].context.get(BOUND_AUTH_CREDENTIALS)).toEqual({ sessionId: expect.any(String) });
     http.expectNone(isClose);
     expect(page.closing).toBe(false);
     expect(page.errorMessage).toMatch(stale);
@@ -341,9 +350,12 @@ describe("CashRegisterPageComponent lookup ownership", () => {
     });
     http = TestBed.inject(HttpTestingController);
     dialog = TestBed.inject(ConfirmDialogService);
+    TestBed.inject(AuthService).verifySession().subscribe();
+    http.expectOne('/api/v1/auth/me').flush({id: 'synthetic', username: 'qa', roles: ['CAJERO']});
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    await navigator.locks.request(storageKey, () => {});
     try {
       http.verify();
     } finally {
@@ -385,7 +397,7 @@ describe("CashRegisterPageComponent lookup ownership", () => {
     expect(request.request.method).toBe("GET");
     expect(request.request.params.keys()).toEqual([]);
     expect(request.request.body).toBeNull();
-    expect(request.request.context.get(BOUND_AUTH_CREDENTIALS)).toEqual({ token });
+    expect(request.request.context.get(BOUND_AUTH_CREDENTIALS)).toEqual({ sessionId: TestBed.inject(AuthService).getSessionId() });
     expect(request.request.headers.get("Authorization")).toBe("Bearer " + token);
     return request;
   }
@@ -410,12 +422,13 @@ describe("CashRegisterPageComponent lookup ownership", () => {
     expect(field.getAttribute("aria-label")).toBe("ID de caja");
     const submits: boolean[] = [];
     field.form!.addEventListener("submit", event => submits.push(event.isTrusted));
-    field.focus();
+    await userEvent.click(field);
     edit("201");
     await userEvent.keyboard("{Enter}");
     const a = expectGet(201);
     render();
     expect(panel.querySelector('[role="status"]')?.textContent).toContain("#201");
+    await userEvent.click(field);
     edit("202");
     expect(page.activeLookupId).toBe(201);
     noLookup();
@@ -636,7 +649,7 @@ describe("CashRegisterPageComponent lookup ownership", () => {
     view.send("201");
     const sent = http.match(r => r.url.endsWith("/cash-registers/201"));
     expect(sent.map(read => read.request.headers.get("Authorization"))).toEqual([]);
-    expect(owner).toEqual({ token: ownerToken });
+    expect(owner).toEqual({ sessionId: expect.any(String) });
     expect(view.page.lookupInvalidated).toBe(true);
     expect(view.page.activeLookupId).toBeNull();
     expect(view.page.errorMessage).toBe("");
@@ -730,7 +743,7 @@ describe("CashRegisterPageComponent lookup ownership", () => {
 
   it("releases the lookup focus and storage observers on destruction", () => {
     const view = mount();
-    const readToken = vi.spyOn(TestBed.inject(AuthService), "getToken");
+    const readToken = vi.spyOn(TestBed.inject(AuthService), "getSessionId");
     window.dispatchEvent(new Event("focus"));
     expect(readToken).toHaveBeenCalled();
     view.fixture.destroy();

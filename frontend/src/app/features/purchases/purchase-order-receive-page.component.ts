@@ -1,3 +1,4 @@
+import { injectSessionIntent } from "../../core/auth/session-intent";
 import { CommonModule } from "@angular/common";
 import { ChangeDetectorRef, Component, OnInit, inject } from "@angular/core";
 import {
@@ -548,6 +549,7 @@ type ProductDisplayInfo = {
     ]
 })
 export class PurchaseOrderReceivePageComponent implements OnInit {
+  private readonly captureSessionIntent = injectSessionIntent();
   readonly form = this.formBuilder.group({
     receiptDate: [this.todayIsoDate()],
     notes: [""],
@@ -654,6 +656,7 @@ export class PurchaseOrderReceivePageComponent implements OnInit {
       return;
     }
 
+    const ownsIntent = this.captureSessionIntent();
     const confirmed = await this.confirmDialog.confirm({
       title: "Confirmar recepcion",
       description: `Vas a registrar la recepcion de ${payloadItems.length} item${payloadItems.length > 1 ? "s" : ""}. Esta accion generara entrada de stock.`,
@@ -663,7 +666,7 @@ export class PurchaseOrderReceivePageComponent implements OnInit {
       variant: "warning",
     });
 
-    if (!confirmed) {
+    if (!confirmed || !ownsIntent()) {
       return;
     }
 

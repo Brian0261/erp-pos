@@ -6,7 +6,7 @@ import { HttpInterceptorFn, provideHttpClient, withInterceptors } from '@angular
 import { HttpTestingController, provideHttpClientTesting, TestRequest } from '@angular/common/http/testing';
 import { provideZonelessChangeDetection } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { EMPTY, Subject, finalize, share } from 'rxjs';
+import { EMPTY, Subject, finalize, firstValueFrom, share } from 'rxjs';
 import { UserProfile } from '../../core/auth/auth.models';
 import { AuthService } from '../../core/auth/auth.service';
 import { LowStockItemResponse } from './data/reports.models';
@@ -42,7 +42,7 @@ describe('LowStockReportPageComponent', () => {
         provideZonelessChangeDetection(),
         provideHttpClient(),
         provideHttpClientTesting(),
-        { provide: AuthService, useValue: { credentialChanges$: EMPTY, getToken: () => 'synthetic-existing-reports-owner', me: () => profile.asObservable() } },
+        { provide: AuthService, useValue: { credentialChanges$: EMPTY, getSessionId: () => 'synthetic-existing-reports-owner', me: () => profile.asObservable() } },
       ],
     });
     http = TestBed.inject(HttpTestingController);
@@ -271,7 +271,8 @@ describe('S2 Stock bajo ownership in Chromium', () => {
     auth = TestBed.inject(AuthService);
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    await navigator.locks.request(key, () => {});
     try { http.verify(); }
     finally {
       TestBed.resetTestingModule();
@@ -288,10 +289,11 @@ describe('S2 Stock bajo ownership in Chromium', () => {
   }
 
   function replaceCredential(staySameActor = false) {
-    auth.login({ usernameOrEmail: 'synthetic', password: 'synthetic-only' }).subscribe();
+    const committed = firstValueFrom(auth.login({ usernameOrEmail: 'synthetic', password: 'synthetic-only' }));
     const request = http.expectOne('/api/v1/auth/login');
     request.flush({ accessToken: replacement, tokenType: 'Bearer',
       expiresAt: '2032-12-31T00:00:00Z', user: { ...profile, username: staySameActor ? profile.username : 'replacement' } });
+    return committed;
   }
 
   function expectInactive(fixture: ComponentFixture<LowStockReportPageComponent>) {
@@ -334,12 +336,12 @@ describe('S2 Stock bajo ownership in Chromium', () => {
     expect(fixture.componentInstance.items).toEqual([]);
   });
 
-  it.each([false, true])('S2 C1 drops profile A after real login B, error=%s', failed => {
+  it.each([false, true])('S2 C1 drops profile A after real login B, error=%s', async failed => {
     keepResponseFor = profileUrl;
     const fixture = start();
     const req = http.expectOne(profileUrl);
     expect(req.request.headers.get('Authorization')).toBe('Bearer ' + owner);
-    replaceCredential();
+    await replaceCredential();
     expect(auth.getToken()).toBe(replacement);
     expect(responseReleased).toHaveBeenCalledTimes(1);
     expect(req.cancelled, 'synthetic transport stays pending after the view unsubscribes').toBe(false);
@@ -354,13 +356,13 @@ describe('S2 Stock bajo ownership in Chromium', () => {
     expect(auth.getToken()).toBe(replacement);
   });
 
-  it.each([false, true])('S2 C2 drops the dispatched GET A after real login B, error=%s', failed => {
+  it.each([false, true])('S2 C2 drops the dispatched GET A after real login B, error=%s', async failed => {
     keepResponseFor = stockUrl;
     const fixture = start();
     http.expectOne(profileUrl).flush(profile);
     const req = http.expectOne(stockUrl + '?threshold=5');
     expect(req.request.headers.get('Authorization')).toBe('Bearer ' + owner);
-    replaceCredential();
+    await replaceCredential();
     expect(responseReleased).toHaveBeenCalledTimes(1);
     expect(req.cancelled).toBe(false);
     if (failed) req.flush({}, { status: 500, statusText: 'Synthetic' });
@@ -377,8 +379,8 @@ describe('S2 Stock bajo ownership in Chromium', () => {
     const report = http.expectOne(stockUrl + '?threshold=5');
     const stockContext = report.request.context.get(BOUND_AUTH_CREDENTIALS);
     report.flush([]);
-    expect.soft(profileContext?.token).toBe(owner);
-    expect.soft(stockContext?.token).toBe(owner);
+    expect.soft(profileContext?.sessionId).toBe(auth.getSessionId());
+    expect.soft(stockContext?.sessionId).toBe(auth.getSessionId());
     expect(Object.isFrozen(profileContext)).toBe(true);
     expect(Object.isFrozen(stockContext)).toBe(true);
     expect(report.request.headers.get('Authorization')).toBe('Bearer ' + owner);
@@ -417,8 +419,7 @@ describe('S2 Stock bajo ownership in Chromium', () => {
       else if (change === 'unreadable') vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
         throw new DOMException('Synthetic storage denied', 'SecurityError');
       });
-      else replaceCredential(change === 'renew');
-      expect(page.textContent).toContain(row.productName);
+      else await replaceCredential(change === 'renew');
       if (change === 'unreadable') {
         // Storage access changes outside AuthService are checked on a regular view event.
         page.querySelector('input[formControlName="threshold"]')!.dispatchEvent(new Event('input'));
@@ -498,7 +499,7 @@ describe('S2 Stock bajo ownership in Chromium', () => {
     const fixture = start();
     http.expectOne(profileUrl).flush(profile);
     http.expectOne(stockUrl + '?threshold=5').flush([row]);
-    const read = vi.spyOn(auth, 'getToken');
+    const read = vi.spyOn(auth, 'getSessionId');
     const instance = fixture.componentInstance as LowStockReportPageComponent & { checkSession(): void };
     expect(typeof instance.checkSession).toBe('function');
     const check = vi.spyOn(instance, 'checkSession');
@@ -513,13 +514,13 @@ describe('S2 Stock bajo ownership in Chromium', () => {
     expect(read).not.toHaveBeenCalled();
   });
 
-  it('S2 invalidates on focus or action without adopting B and a new instance starts clean', () => {
+  it('S2 invalidates on focus or action without adopting B and a new instance starts clean', async () => {
     const fixture = start();
     http.expectOne(profileUrl).flush(profile);
     http.expectOne(stockUrl + '?threshold=5').flush([row]);
     fixture.detectChanges();
     const form = fixture.nativeElement.querySelector('form') as HTMLFormElement;
-    replaceCredential();
+    await replaceCredential();
     form.requestSubmit();
     http.expectNone(stockUrl);
     fixture.detectChanges();
@@ -604,7 +605,7 @@ describe('S2 Stock bajo ownership in Chromium', () => {
     const pending = http.expectOne(stockUrl + '?threshold=8');
     edit('9');
     expect(applied()).toBe('5.00');
-    pending.flush({}, { status: 500, statusText: 'Synthetic' });
+    pending.flush({}, { status: 422, statusText: 'Synthetic rejection' });
     fixture.detectChanges();
     expect(applied()).toBe('5.00');
     expect(page.textContent).toContain(row.productName);
