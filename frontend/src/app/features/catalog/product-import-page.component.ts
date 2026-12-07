@@ -917,6 +917,7 @@ export class ProductImportPageComponent {
         anchor.download = "products-import-template.xlsx";
         anchor.click();
         window.URL.revokeObjectURL(url);
+        this.changeDetector.markForCheck();
       },
       error: (error: unknown) => {
         this.downloadingTemplate = false;
@@ -924,6 +925,7 @@ export class ProductImportPageComponent {
           error,
           "No se pudo descargar la plantilla.",
         );
+        this.changeDetector.markForCheck();
       },
     });
   }
@@ -1031,6 +1033,7 @@ export class ProductImportPageComponent {
         this.confirmLoading = false;
         this.confirmResult = response;
         this.successMessage = `Importación finalizada. ${response.createdRows} producto(s) creado(s).`;
+        this.changeDetector.markForCheck();
       },
       error: (error: unknown) => {
         this.confirmLoading = false;
@@ -1038,6 +1041,7 @@ export class ProductImportPageComponent {
           error,
           "No se pudo confirmar la importación.",
         );
+        this.changeDetector.markForCheck();
       },
     });
   }

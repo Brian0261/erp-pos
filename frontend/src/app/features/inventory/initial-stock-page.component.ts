@@ -448,10 +448,12 @@ import { WarehouseService } from "./data/warehouse.service";
           this.saving = false;
           this.successMessage = "Stock inicial registrado correctamente.";
           this.resetFormState();
+          this.changeDetector.markForCheck();
         },
         error: (error: unknown) => {
           this.saving = false;
           this.errorMessage = this.toSubmitErrorMessage(error);
+          this.changeDetector.markForCheck();
         },
       });
   }

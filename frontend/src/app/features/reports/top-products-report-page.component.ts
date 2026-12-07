@@ -185,6 +185,7 @@ export class TopProductsReportPageComponent implements OnInit {
 
         if (!this.canView) {
           this.permissionMessage = "No tienes permisos para ver este reporte.";
+          this.changeDetector.markForCheck();
           return;
         }
 
@@ -192,6 +193,7 @@ export class TopProductsReportPageComponent implements OnInit {
       },
       error: () => {
         this.permissionMessage = "No se pudo validar permisos del usuario.";
+        this.changeDetector.markForCheck();
       },
     });
   }
@@ -236,6 +238,7 @@ export class TopProductsReportPageComponent implements OnInit {
     const limit = this.parseLimit(raw.limit);
 
     this.loading = true;
+    this.changeDetector.markForCheck();
     this.errorMessage = "";
 
     this.reportsService

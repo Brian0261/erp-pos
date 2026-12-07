@@ -1077,6 +1077,7 @@ export class ProductsPageComponent implements OnInit, DoCheck, OnDestroy {
     if (error.status === 409 && action.intent.kind === "create-profile") {
       action.phase = "conflict";
       this.actionError = "Se recibió un conflicto al crear el perfil. Verifica si ya existe.";
+      this.changeDetector.markForCheck();
       return;
     }
     if (error.status === 401 || error.status === 403 || (action.intent.kind === "deactivate" && error.status === 404)) {
@@ -1103,6 +1104,7 @@ export class ProductsPageComponent implements OnInit, DoCheck, OnDestroy {
       action.check = undefined;
       if (!found) {
         this.actionError = UNCERTAIN_ACTION;
+        this.changeDetector.markForCheck();
         return;
       }
       const heading = this.viewHeading?.nativeElement;
@@ -1136,6 +1138,7 @@ export class ProductsPageComponent implements OnInit, DoCheck, OnDestroy {
     this.action = action;
     this.actionNotice = "";
     this.actionError = UNCERTAIN_ACTION;
+    this.changeDetector.markForCheck();
   }
 
   private releaseAction(action: CatalogAction, moveFocus = false): void {
@@ -1143,6 +1146,7 @@ export class ProductsPageComponent implements OnInit, DoCheck, OnDestroy {
     this.action = null;
     action.check?.unsubscribe();
     this.closeOwnedDialog(action, moveFocus);
+    this.changeDetector.markForCheck();
   }
 
   private closeOwnedDialog(action: CatalogAction, moveFocus: boolean): void {

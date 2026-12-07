@@ -481,11 +481,13 @@ export class QuotesPageComponent implements OnInit {
     this.processingQuoteId = quote.id;
     this.errorMessage = "";
     this.successMessage = "";
+    this.changeDetector.markForCheck();
 
     this.quoteService.send(quote.id, { comment: null }).subscribe({
       next: () => {
         this.processingQuoteId = null;
         this.successMessage = `Cotizacion ${quote.quoteNumber} enviada.`;
+        this.changeDetector.markForCheck();
         this.loadQuotes();
       },
       error: (error: unknown) => {
@@ -494,6 +496,7 @@ export class QuotesPageComponent implements OnInit {
           error,
           "No se pudo enviar la cotizacion.",
         );
+        this.changeDetector.markForCheck();
       },
     });
   }
@@ -515,11 +518,13 @@ export class QuotesPageComponent implements OnInit {
     this.processingQuoteId = quote.id;
     this.errorMessage = "";
     this.successMessage = "";
+    this.changeDetector.markForCheck();
 
     this.quoteService.cancel(quote.id, { comment: null }).subscribe({
       next: () => {
         this.processingQuoteId = null;
         this.successMessage = `Cotizacion ${quote.quoteNumber} cancelada.`;
+        this.changeDetector.markForCheck();
         this.loadQuotes();
       },
       error: (error: unknown) => {
@@ -528,6 +533,7 @@ export class QuotesPageComponent implements OnInit {
           error,
           "No se pudo cancelar la cotizacion.",
         );
+        this.changeDetector.markForCheck();
       },
     });
   }

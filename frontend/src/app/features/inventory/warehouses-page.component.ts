@@ -378,6 +378,7 @@ export class WarehousesPageComponent implements OnInit {
           error,
           isEditing ? "No se pudo actualizar el almacen." : "No se pudo crear el almacen.",
         );
+        this.changeDetector.markForCheck();
       },
     });
   }
@@ -426,6 +427,7 @@ export class WarehousesPageComponent implements OnInit {
     this.saving = true;
     this.errorMessage = "";
     this.successMessage = "";
+    this.changeDetector.markForCheck();
 
     this.warehouseService.changeStatus(warehouse.id, { active }).subscribe({
       next: () => {
@@ -434,6 +436,7 @@ export class WarehousesPageComponent implements OnInit {
           ? "Almacen reactivado correctamente."
           : "Almacen desactivado correctamente.";
         this.loadWarehouses();
+        this.changeDetector.markForCheck();
       },
       error: (error: unknown) => {
         this.saving = false;
@@ -443,6 +446,7 @@ export class WarehousesPageComponent implements OnInit {
             ? "No se pudo reactivar el almacen."
             : "No se pudo desactivar el almacen.",
         );
+        this.changeDetector.markForCheck();
       },
     });
   }

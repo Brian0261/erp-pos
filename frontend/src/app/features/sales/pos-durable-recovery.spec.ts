@@ -470,4 +470,77 @@ describe("A durable POS recovery", () => {
       expect(page.warningMessage).toContain("No se repetirá su creación");
     });
   }
+
+  it("C2 retira del DOM la preparación rechazada tras confirmar el descarte", async () => {
+    rejectDefinitively();
+    page.finalizeSale();
+    await Promise.resolve();
+    await fixture.whenStable();
+    const view: HTMLElement = fixture.nativeElement;
+    expect(view.textContent).toContain("Descartar preparación rechazada y editar");
+
+    let choose!: (accepted: boolean) => void;
+    confirm.confirm.mockReturnValue(new Promise(resolve => { choose = resolve; }));
+    page.discardRejectedPreparation();
+    await fixture.whenStable();
+    choose(true);
+    await Promise.resolve();
+    await Promise.resolve();
+    await fixture.whenStable();
+
+    expect(view.textContent).toContain("Preparación rechazada descartada.");
+    expect(view.textContent).not.toContain("Descartar preparación rechazada y editar");
+    expect(page.cart).toHaveLength(1);
+    expect(page.pendingSaleRequest).toBeNull();
+    expect(operations.prepare).toHaveBeenCalledTimes(1);
+    expect(sales.create).not.toHaveBeenCalled();
+  });
+
+  it.each(["error", "mismatch"] as const)("C2 muestra el rechazo en la lectura diferida de un ticket %s", async outcome => {
+    sales.create.mockReturnValue(rejected(0));
+    page.finalizeSale();
+    await Promise.resolve();
+    await fixture.whenStable();
+    const operationId = page.pendingSaleRequest!.operationId;
+    operations.get.mockReturnValue(of({ ...existing("COMPLETED"), operationId, command: null }));
+    page.finalizeSale();
+    await fixture.whenStable();
+    expect(page.receiptRecovery?.saleId).toBe(77);
+
+    const response = new Subject<SaleOperation>();
+    operations.get.mockReturnValue(response);
+    page.finalizeSale();
+    await fixture.whenStable();
+    if (outcome === "error") {
+      response.error(new HttpErrorResponse({ status: 409, error: { message: "Ticket sintético pendiente" } }));
+    } else {
+      response.next({ ...existing("COMPLETED"), operationId, receiptState: "PENDING" });
+      response.complete();
+    }
+    await fixture.whenStable();
+    const view: HTMLElement = fixture.nativeElement;
+    expect(view.textContent).toContain(outcome === "error"
+      ? "Ticket sintético pendiente" : "No se pudo verificar la finalización de esta operación.");
+    expect(page.receiptRecovery?.operationId).toBe(operationId);
+    expect(sales.create).toHaveBeenCalledTimes(1);
+    expect(documents.createFromSale).not.toHaveBeenCalled();
+  });
+
+
+  it("C2 vacía el carrito visible después de confirmar el descarte", async () => {
+    const view: HTMLElement = fixture.nativeElement;
+    await settle();
+    const report = view.querySelector("app-pos-cart-item");
+    expect(report).not.toBeNull();
+    let choose!: (accepted: boolean) => void;
+    confirm.confirm.mockReturnValue(new Promise(resolve => { choose = resolve; }));
+    const pending = page.confirmDiscardCart();
+    await fixture.whenStable();
+    choose(true);
+    await pending;
+    await fixture.whenStable();
+    expect(view.querySelector("app-pos-cart-item")).toBeNull();
+    expect(page.cart).toHaveLength(0);
+    expect(sales.create).not.toHaveBeenCalled();
+  });
 });

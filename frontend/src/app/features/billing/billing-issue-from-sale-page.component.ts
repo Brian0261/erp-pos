@@ -627,6 +627,7 @@ export class BillingIssueFromSalePageComponent implements OnInit {
           this.hasExistingDocument = true;
           this.existingDocumentId = rows[0]?.id ?? null;
           this.errorMessage = "Esta venta ya tiene comprobante asociado.";
+          this.changeDetector.markForCheck();
           return;
         }
         this.submitWithValidatedSale();
@@ -635,6 +636,7 @@ export class BillingIssueFromSalePageComponent implements OnInit {
         this.submitting = false;
         this.errorMessage =
           "No pudimos validar si la venta ya tiene comprobante. Intentalo nuevamente.";
+        this.changeDetector.markForCheck();
       },
     });
   }
@@ -642,12 +644,14 @@ export class BillingIssueFromSalePageComponent implements OnInit {
   private async submitWithValidatedSale(): Promise<void> {
     if (!this.sale) {
       this.submitting = false;
+      this.changeDetector.markForCheck();
       return;
     }
 
     if (this.form.invalid) {
       this.submitting = false;
       this.form.markAllAsTouched();
+      this.changeDetector.markForCheck();
       return;
     }
 
@@ -659,6 +663,7 @@ export class BillingIssueFromSalePageComponent implements OnInit {
     if (documentType === "INVOICE" && (!customerName || !customerDocument)) {
       this.submitting = false;
       this.errorMessage = "Para Factura debes completar nombre y documento del cliente.";
+      this.changeDetector.markForCheck();
       return;
     }
 
@@ -672,6 +677,7 @@ export class BillingIssueFromSalePageComponent implements OnInit {
 
     if (!confirmed) {
       this.submitting = false;
+      this.changeDetector.markForCheck();
       return;
     }
 
@@ -696,6 +702,7 @@ export class BillingIssueFromSalePageComponent implements OnInit {
             error,
             "No se pudo emitir comprobante desde venta.",
           );
+          this.changeDetector.markForCheck();
         },
       });
   }
@@ -713,6 +720,7 @@ export class BillingIssueFromSalePageComponent implements OnInit {
         if (this.hasExistingDocument) {
           this.form.disable();
           this.errorMessage = "Esta venta ya tiene comprobante asociado.";
+          this.changeDetector.markForCheck();
           return;
         }
         this.seriesRows = seriesRows.filter((series) => series.active);

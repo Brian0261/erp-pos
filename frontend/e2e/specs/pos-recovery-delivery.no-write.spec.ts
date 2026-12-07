@@ -592,3 +592,44 @@ for(const viewport of checkoutViewports.filter(v=>v.width!==1440))test('C-07 res
  const close=delivery.getByRole('button',{name:'Cerrar entrega de nota',exact:true}),next=delivery.getByRole('button',{name:'Nueva venta',exact:true});await close.focus();await page.keyboard.press('Shift+Tab');await expect(next).toBeFocused();await page.keyboard.press('Tab');await expect(close).toBeFocused();await checkoutShot(page,'post-sale-note-'+viewport.width,'C-07 posventa accesible sin recortes');
  await page.keyboard.press('Escape');await expect(delivery).toHaveCount(0);await purchaseB(page);const before=await draft(page);await expect(page.locator('app-pos-sale-note [role="dialog"]')).toHaveCount(0);expect(await draft(page)).toEqual(before);expect(s.writes).toEqual(['POST /api/v1/sales/operations','POST /api/v1/sales']);clean(s);
 });
+
+test("Zoneless: rechazo diferido al cancelar una preparación verificada", async ({ page }) => {
+  const s = await setup(page);
+  s.state.historical = "PREPARED";
+  let posts = 0;
+  let release!: () => void;
+  const response = new Promise<void>(resolve => { release = resolve; });
+  await page.route("**/sales/operations/" + operationId + "/cancel", async route => {
+    expect(route.request().method()).toBe("POST");
+    expect(route.request().headers()["authorization"]).toBe("Bearer synthetic-p1-owner");
+    posts += 1;
+    await response;
+    await route.fulfill({ status: 409, json: { message: "Rechazo sintético de cancelación" } });
+  });
+
+  await page.goto("/pos");
+  await purchaseB(page);
+  const panel = await openPending(page);
+  await panel.getByRole("button", { name: "Actualizar", exact: true }).click();
+  await panel.getByRole("button", { name: "Revisar preparación", exact: true }).click();
+  await panel.getByRole("button", { name: "Revisar preparación", exact: true }).click();
+  await page.getByRole("alertdialog", { name: "Tienes otra compra en curso", exact: true })
+    .getByRole("button", { name: "Descartar mi borrador y recuperar esta preparación", exact: true }).click();
+  await page.getByRole("alertdialog", { name: "Reanudar preparación", exact: true })
+    .getByRole("button", { name: "Conservar", exact: true }).click();
+  await panel.getByRole("button", { name: "Cerrar operaciones", exact: true }).click();
+  const before = await draft(page);
+  const cancel = page.getByRole("button", { name: "Cancelar preparación para revisar el carrito", exact: true });
+  await cancel.click();
+  await page.getByRole("alertdialog", { name: "Cancelar preparación", exact: true })
+    .getByRole("button", { name: "Cancelar preparación", exact: true }).click();
+  await expect.poll(() => posts).toBe(1);
+  await expect.soft(cancel).toBeDisabled({ timeout: 1200 });
+  release();
+  await expect(page.getByText(/Rechazo sintético de cancelación/)).toBeVisible();
+  await expect(cancel).toBeEnabled();
+  expect(await draft(page)).toEqual(before);
+  expect(posts).toBe(1);
+  expect(s.writes).toEqual([]);
+  clean(s);
+});

@@ -669,10 +669,12 @@ export class OnlineProfileImportPageComponent {
         anchor.download = "ecommerce-online-profiles-import-template.xlsx";
         anchor.click();
         window.URL.revokeObjectURL(url);
+        this.changeDetector.markForCheck();
       },
       error: (error: unknown) => {
         this.downloadingTemplate = false;
         this.errorMessage = toHttpErrorMessage(error, "No se pudo descargar la plantilla.");
+        this.changeDetector.markForCheck();
       },
     });
   }
@@ -738,16 +740,19 @@ export class OnlineProfileImportPageComponent {
     this.errorMessage = "";
     this.successMessage = "";
     this.confirmResult = null;
+    this.changeDetector.markForCheck();
 
     this.ecommerceAdminService.confirmOnlineProfilesImportFile(this.selectedFile).subscribe({
       next: (response) => {
         this.confirmLoading = false;
         this.confirmResult = response;
         this.successMessage = `Importacion finalizada. ${response.createdRows} creado(s), ${response.updatedRows} actualizado(s).`;
+        this.changeDetector.markForCheck();
       },
       error: (error: unknown) => {
         this.confirmLoading = false;
         this.errorMessage = toHttpErrorMessage(error, "No se pudo confirmar la importacion.");
+        this.changeDetector.markForCheck();
       },
     });
   }

@@ -735,6 +735,7 @@ export class QuoteEditPageComponent implements OnInit {
       this.productService.getById(product.id).subscribe({
         next: (p) => {
           this.productById.set(p.id, p);
+          this.changeDetector.markForCheck();
         },
         error: () => {
           // Silently ignore
@@ -937,6 +938,7 @@ export class QuoteEditPageComponent implements OnInit {
           error,
           "No se pudo actualizar la cotizacion.",
         );
+        this.changeDetector.markForCheck();
       },
     });
   }
@@ -976,6 +978,7 @@ export class QuoteEditPageComponent implements OnInit {
         this.editable = this.canEditStatus(quote.status);
         if (!this.editable) {
           this.loaded = true;
+          this.changeDetector.markForCheck();
           return;
         }
 
@@ -1057,6 +1060,7 @@ export class QuoteEditPageComponent implements OnInit {
             active: product.active,
           };
         }
+        this.changeDetector.markForCheck();
       },
       error: () => {
         // Silently ignore; user can still see product was selected

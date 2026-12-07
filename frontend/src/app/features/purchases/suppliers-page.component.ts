@@ -616,6 +616,7 @@ export class SuppliersPageComponent implements OnInit {
           error,
           "No se pudo crear el proveedor.",
         );
+        this.changeDetector.markForCheck();
       },
     });
   }
@@ -682,6 +683,7 @@ export class SuppliersPageComponent implements OnInit {
           error,
           "No se pudo actualizar el proveedor.",
         );
+        this.changeDetector.markForCheck();
       },
     });
   }
@@ -708,6 +710,7 @@ export class SuppliersPageComponent implements OnInit {
     this.statusChangingId = supplier.id;
     this.errorMessage = "";
     this.successMessage = "";
+    this.changeDetector.markForCheck();
 
     if (active) {
       this.supplierService
@@ -724,6 +727,7 @@ export class SuppliersPageComponent implements OnInit {
           next: () => {
             this.statusChangingId = null;
             this.successMessage = "Proveedor reactivado correctamente.";
+            this.changeDetector.markForCheck();
             this.loadSuppliers();
           },
           error: (error: unknown) => {
@@ -732,6 +736,7 @@ export class SuppliersPageComponent implements OnInit {
               error,
               "No se pudo reactivar el proveedor.",
             );
+            this.changeDetector.markForCheck();
           },
         });
       return;
@@ -741,6 +746,7 @@ export class SuppliersPageComponent implements OnInit {
       next: () => {
         this.statusChangingId = null;
         this.successMessage = "Proveedor desactivado correctamente.";
+        this.changeDetector.markForCheck();
         this.loadSuppliers();
       },
       error: (error: unknown) => {
@@ -749,6 +755,7 @@ export class SuppliersPageComponent implements OnInit {
           error,
           "No se pudo desactivar el proveedor.",
         );
+        this.changeDetector.markForCheck();
       },
     });
   }

@@ -665,11 +665,13 @@ export class TransfersPageComponent implements OnInit, OnDestroy {
         }
         intent.draftAtDispatch = this.captureDraft();
         intent.dispatched = true;
+        this.changeDetector.markForCheck();
         return this.inventoryService.transfer(intent.payload, context);
       }),
       takeUntil(this.destroy$),
       finalize(() => {
         if (this.transferIntent === intent) this.transferIntent = null;
+        if (!this.destroyed) this.changeDetector.markForCheck();
       }),
     ).subscribe({
       next: response => {

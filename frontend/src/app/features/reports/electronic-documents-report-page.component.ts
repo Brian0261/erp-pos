@@ -226,6 +226,7 @@ export class ElectronicDocumentsReportPageComponent implements OnInit {
 
         if (!this.canView) {
           this.permissionMessage = "No tienes permisos para ver este reporte.";
+          this.changeDetector.markForCheck();
           return;
         }
 
@@ -233,6 +234,7 @@ export class ElectronicDocumentsReportPageComponent implements OnInit {
       },
       error: () => {
         this.permissionMessage = "No se pudo validar permisos del usuario.";
+        this.changeDetector.markForCheck();
       },
     });
   }

@@ -347,6 +347,7 @@ export class CategoriesPageComponent implements OnInit {
             ? "No se pudo crear la categoria."
             : "No se pudo actualizar la categoria.",
         );
+        this.changeDetector.markForCheck();
       },
     });
   }
@@ -417,6 +418,7 @@ export class CategoriesPageComponent implements OnInit {
     this.saving = true;
     this.errorMessage = "";
     this.successMessage = "";
+    this.changeDetector.markForCheck();
 
     this.categoryService.changeStatus(category.id, { active }).subscribe({
       next: () => {
@@ -425,6 +427,7 @@ export class CategoriesPageComponent implements OnInit {
           ? "Categoria reactivada correctamente."
           : "Categoria desactivada correctamente.";
         this.loadCategories();
+        this.changeDetector.markForCheck();
       },
       error: (error: unknown) => {
         this.saving = false;
@@ -434,6 +437,7 @@ export class CategoriesPageComponent implements OnInit {
             ? "No se pudo reactivar la categoria."
             : "No se pudo desactivar la categoria.",
         );
+        this.changeDetector.markForCheck();
       },
     });
   }

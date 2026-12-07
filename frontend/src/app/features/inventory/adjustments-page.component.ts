@@ -515,6 +515,7 @@ const QUANTITY_PATTERN = /^(?:0\.[1-9]|[1-9]\d*(?:\.[0-9])?)$/;
           }
           this.successMessage = "Ajuste registrado correctamente.";
           this.resetAfterSuccess();
+          this.changeDetector.markForCheck();
         },
         error: (error: unknown) => {
           this.saving = false;
@@ -523,6 +524,7 @@ const QUANTITY_PATTERN = /^(?:0\.[1-9]|[1-9]\d*(?:\.[0-9])?)$/;
             return;
           }
           this.errorMessage = this.toSubmitErrorMessage(error);
+          this.changeDetector.markForCheck();
         },
       });
     } finally {

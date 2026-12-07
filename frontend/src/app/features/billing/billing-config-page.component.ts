@@ -902,6 +902,7 @@ export class BillingConfigPageComponent implements OnInit, OnDestroy {
           certificateAlias: profile.certificateAlias || "",
           secretProvider: profile.secretProvider || "",
         });
+        this.changeDetector.markForCheck();
       },
       error: (error: unknown) => {
         this.loading = false;
@@ -909,6 +910,7 @@ export class BillingConfigPageComponent implements OnInit, OnDestroy {
           error,
           "No se pudo guardar el perfil tributario.",
         );
+        this.changeDetector.markForCheck();
       },
     });
   }

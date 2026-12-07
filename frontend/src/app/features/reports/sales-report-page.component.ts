@@ -256,6 +256,7 @@ export class SalesReportPageComponent implements OnInit, OnDestroy, DoCheck {
 
         if (!this.canView) {
           this.permissionMessage = "No tienes permisos para ver este reporte.";
+          this.changeDetector.markForCheck();
           return;
         }
 
@@ -264,6 +265,7 @@ export class SalesReportPageComponent implements OnInit, OnDestroy, DoCheck {
       error: () => {
         if (!this.current()) return;
         this.permissionMessage = "No se pudo validar permisos del usuario.";
+        this.changeDetector.markForCheck();
       },
     }));
   }

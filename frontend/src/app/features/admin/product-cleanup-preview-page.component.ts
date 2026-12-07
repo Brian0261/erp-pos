@@ -1206,6 +1206,7 @@ export class ProductCleanupPreviewPageComponent {
           this.executionResult = response;
           this.successMessage =
             "Purga ejecutada correctamente. Los datos de prueba fueron eliminados de forma permanente.";
+          this.changeDetector.markForCheck();
         },
         error: (error) => {
           this.executing = false;
@@ -1217,6 +1218,7 @@ export class ProductCleanupPreviewPageComponent {
           this.lastPreviewPayload = null;
           this.lastPreviewCriteriaRaw = "";
           this.errorMessage = this.toExecuteErrorMessage(error);
+          this.changeDetector.markForCheck();
         },
       });
   }
