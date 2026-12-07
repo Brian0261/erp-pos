@@ -337,6 +337,7 @@ export class UnitsPageComponent implements OnInit {
               ? "No se pudo crear la unidad."
               : "No se pudo actualizar la unidad.",
           );
+          this.changeDetector.markForCheck();
         },
       });
   }
@@ -377,6 +378,7 @@ export class UnitsPageComponent implements OnInit {
     this.saving = true;
     this.errorMessage = "";
     this.successMessage = "";
+    this.changeDetector.markForCheck();
 
     this.unitService.changeStatus(unit.id, { active }).subscribe({
       next: () => {
@@ -385,6 +387,7 @@ export class UnitsPageComponent implements OnInit {
           ? "Unidad reactivada correctamente."
           : "Unidad desactivada correctamente.";
         this.loadUnits();
+        this.changeDetector.markForCheck();
       },
       error: (error: unknown) => {
         this.saving = false;
@@ -394,6 +397,7 @@ export class UnitsPageComponent implements OnInit {
             ? "No se pudo reactivar la unidad."
             : "No se pudo desactivar la unidad.",
         );
+        this.changeDetector.markForCheck();
       },
     });
   }

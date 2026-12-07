@@ -594,7 +594,6 @@ export class BillingDocumentDetailPageComponent implements OnInit {
         }
 
         this.loadData();
-        this.changeDetector.markForCheck();
       },
       error: () => {
         this.permissionMessage = "No se pudo validar permisos del usuario.";
@@ -867,6 +866,7 @@ export class BillingDocumentDetailPageComponent implements OnInit {
     this.processing = true;
     this.errorMessage = "";
     this.successMessage = "";
+    this.changeDetector.markForCheck();
 
     this.electronicDocumentService.generateXml(this.documentId).subscribe({
       next: () => {
@@ -880,6 +880,7 @@ export class BillingDocumentDetailPageComponent implements OnInit {
           error,
           "No se pudo generar XML.",
         );
+        this.changeDetector.markForCheck();
       },
     });
   }
@@ -903,6 +904,7 @@ export class BillingDocumentDetailPageComponent implements OnInit {
     this.processing = true;
     this.errorMessage = "";
     this.successMessage = "";
+    this.changeDetector.markForCheck();
 
     this.electronicDocumentService.sign(this.documentId).subscribe({
       next: () => {
@@ -913,6 +915,7 @@ export class BillingDocumentDetailPageComponent implements OnInit {
       error: (error: unknown) => {
         this.processing = false;
         this.errorMessage = toHttpErrorMessage(error, "No se pudo firmar XML.");
+        this.changeDetector.markForCheck();
       },
     });
   }
@@ -936,6 +939,7 @@ export class BillingDocumentDetailPageComponent implements OnInit {
     this.processing = true;
     this.errorMessage = "";
     this.successMessage = "";
+    this.changeDetector.markForCheck();
 
     this.electronicDocumentService.send(this.documentId).subscribe({
       next: () => {
@@ -949,6 +953,7 @@ export class BillingDocumentDetailPageComponent implements OnInit {
           error,
           "No se pudo enviar el comprobante.",
         );
+        this.changeDetector.markForCheck();
       },
     });
   }
@@ -962,6 +967,7 @@ export class BillingDocumentDetailPageComponent implements OnInit {
     this.xmlFile = null;
     this.xmlMessage = "";
     this.xmlTechnicalOpen = false;
+    this.changeDetector.markForCheck();
 
     forkJoin({
       document: this.electronicDocumentService.getById(this.documentId),
@@ -978,6 +984,7 @@ export class BillingDocumentDetailPageComponent implements OnInit {
         if (!document.xmlGeneratedAt) {
           this.xmlMessage =
             "Aun no se ha generado el XML. Genera el XML para continuar con la firma y envio.";
+          this.changeDetector.markForCheck();
           return;
         }
 
@@ -990,6 +997,7 @@ export class BillingDocumentDetailPageComponent implements OnInit {
               xmlFile
                 ? ""
                 : "Aun no se ha generado el XML. Genera el XML para continuar con la firma y envio.";
+            this.changeDetector.markForCheck();
           });
         this.changeDetector.markForCheck();
       },

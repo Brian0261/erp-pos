@@ -1825,6 +1825,7 @@ export class OnlineProfileDetailPageComponent implements OnInit {
           this.permissionMessage =
             "No tienes permisos para revisar perfiles online en esta pantalla.";
           this.disableMutationForms();
+          this.changeDetector.markForCheck();
           return;
         }
 
@@ -1837,6 +1838,7 @@ export class OnlineProfileDetailPageComponent implements OnInit {
       error: () => {
         this.permissionMessage = "No se pudo validar permisos del usuario.";
         this.disableMutationForms();
+        this.changeDetector.markForCheck();
       },
     });
   }
@@ -1886,6 +1888,7 @@ export class OnlineProfileDetailPageComponent implements OnInit {
             error,
             "No se pudo actualizar el perfil online.",
           );
+          this.changeDetector.markForCheck();
         },
       });
   }
@@ -1924,11 +1927,13 @@ export class OnlineProfileDetailPageComponent implements OnInit {
             this.profile = { ...this.profile, seo };
           }
           this.successMessage = "SEO actualizado correctamente.";
+          this.changeDetector.markForCheck();
           this.refreshValidation();
         },
         error: (error: unknown) => {
           this.seoSaving = false;
           this.seoErrorMessage = toHttpErrorMessage(error, "No se pudo actualizar SEO.");
+          this.changeDetector.markForCheck();
         },
       });
   }
@@ -1965,6 +1970,7 @@ export class OnlineProfileDetailPageComponent implements OnInit {
             this.profile = { ...this.profile, primaryAsset };
           }
           this.successMessage = "Imagen principal actualizada correctamente.";
+          this.changeDetector.markForCheck();
           this.refreshValidation();
         },
         error: (error: unknown) => {
@@ -1973,6 +1979,7 @@ export class OnlineProfileDetailPageComponent implements OnInit {
             error,
             "No se pudo actualizar la imagen principal.",
           );
+          this.changeDetector.markForCheck();
         },
       });
   }
@@ -2043,6 +2050,7 @@ export class OnlineProfileDetailPageComponent implements OnInit {
             error,
             "No se pudo subir la imagen principal.",
           );
+          this.changeDetector.markForCheck();
         },
       });
   }
@@ -2076,6 +2084,7 @@ export class OnlineProfileDetailPageComponent implements OnInit {
         next: () => {
           this.priceSaving = false;
           this.successMessage = "Precio online actualizado correctamente.";
+          this.changeDetector.markForCheck();
           this.refreshProfileAndValidation();
         },
         error: (error: unknown) => {
@@ -2084,6 +2093,7 @@ export class OnlineProfileDetailPageComponent implements OnInit {
             error,
             "No se pudo actualizar el precio online.",
           );
+          this.changeDetector.markForCheck();
         },
       });
   }
@@ -2122,6 +2132,7 @@ export class OnlineProfileDetailPageComponent implements OnInit {
       error: (error: unknown) => {
         this.actionLoading = false;
         this.errorMessage = toHttpErrorMessage(error, "No se pudo publicar el perfil online.");
+        this.changeDetector.markForCheck();
       },
     });
   }
@@ -2163,6 +2174,7 @@ export class OnlineProfileDetailPageComponent implements OnInit {
           error,
           "No se pudo despublicar el perfil online.",
         );
+        this.changeDetector.markForCheck();
       },
     });
   }
@@ -2623,9 +2635,11 @@ export class OnlineProfileDetailPageComponent implements OnInit {
     this.ecommerceAdminService.validatePublication(this.productId).subscribe({
       next: (validation) => {
         this.publicationValidation = validation;
+        this.changeDetector.markForCheck();
       },
       error: () => {
         this.publicationValidation = null;
+        this.changeDetector.markForCheck();
       },
     });
   }
@@ -2643,10 +2657,12 @@ export class OnlineProfileDetailPageComponent implements OnInit {
         this.profile = profile;
         this.publicationValidation = validation;
         this.syncFormsFromProfile(profile);
+        this.changeDetector.markForCheck();
       },
       error: () => {
         this.errorMessage =
           "Se guardaron cambios, pero no se pudo refrescar el detalle. Usa Actualizar para sincronizar.";
+        this.changeDetector.markForCheck();
       },
     });
   }

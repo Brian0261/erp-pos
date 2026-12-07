@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mocked } from "vitest";
 import { HttpContext, HttpErrorResponse, provideHttpClient, withInterceptors } from "@angular/common/http";
 import { provideHttpClientTesting, HttpTestingController } from "@angular/common/http/testing";
-import { provideZoneChangeDetection } from "@angular/core";
+import { provideZonelessChangeDetection } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { provideRouter } from "@angular/router";
 import { EMPTY, of, Subject, throwError } from "rxjs";
@@ -89,7 +89,7 @@ describe("RV cart verification", () => {
     };
     operations = createOperationDouble();
     await TestBed.configureTestingModule({ imports: [PosPageComponent], providers: [
-      provideZoneChangeDetection(), provideRouter([]), provideHttpClient(), provideHttpClientTesting(),
+      provideZonelessChangeDetection(), provideRouter([]), provideHttpClient(), provideHttpClientTesting(),
       { provide: AuthService, useValue: { credentialChanges$: EMPTY, getToken: () => "synthetic-session", me: () => of({ id: "qa-checkout", roles: ["CAJERO"] }) } },
       { provide: WarehouseService, useValue: { list: () => of([{ id: 1, code: "QA", name: "Synthetic", active: true }]) } },
       { provide: CashRegisterService, useValue: { current: () => of({ id: 7, status: "OPEN" }) } },

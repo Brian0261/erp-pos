@@ -1085,10 +1085,12 @@ export class PrimaryImageUrlImportPageComponent {
         anchor.download = "ecommerce-primary-images-url-import-template.xlsx";
         anchor.click();
         window.URL.revokeObjectURL(url);
+        this.changeDetector.markForCheck();
       },
       error: (error: unknown) => {
         this.downloadingTemplate = false;
         this.errorMessage = toHttpErrorMessage(error, "No se pudo descargar la plantilla.");
+        this.changeDetector.markForCheck();
       },
     });
   }
@@ -1158,16 +1160,19 @@ export class PrimaryImageUrlImportPageComponent {
     this.errorMessage = "";
     this.successMessage = "";
     this.confirmResult = null;
+    this.changeDetector.markForCheck();
 
     this.ecommerceAdminService.confirmPrimaryImageUrlImportFile(this.selectedFile).subscribe({
       next: (response) => {
         this.confirmLoading = false;
         this.confirmResult = response;
         this.successMessage = "";
+        this.changeDetector.markForCheck();
       },
       error: (error: unknown) => {
         this.confirmLoading = false;
         this.errorMessage = toHttpErrorMessage(error, "No se pudo confirmar la importación.");
+        this.changeDetector.markForCheck();
       },
     });
   }

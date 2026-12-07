@@ -3,7 +3,7 @@ import { HttpTestingController, provideHttpClientTesting, TestRequest } from "@a
 import { TestBed } from "@angular/core/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Mock, MockInstance, Mocked } from "vitest";
-import { ChangeDetectorRef, createEnvironmentInjector, DestroyRef, EnvironmentInjector, NgZone, provideZoneChangeDetection } from "@angular/core";
+import { ChangeDetectorRef, createEnvironmentInjector, DestroyRef, EnvironmentInjector, NgZone, provideZonelessChangeDetection } from "@angular/core";
 import { provideRouter } from "@angular/router";
 import { RouterTestingHarness } from "@angular/router/testing";
 import { EMPTY, Subject, of, throwError } from "rxjs";
@@ -239,7 +239,7 @@ describe("Internal note route invalidation", () => {
     opened = vi.spyOn(window, "open").mockReturnValue(popup);
     downloaded = vi.spyOn(HTMLAnchorElement.prototype, "click").mockReturnValue(undefined);
     await TestBed.configureTestingModule({ imports: [InternalNotePageComponent], providers: [
-      provideZoneChangeDetection(), provideRouter([
+      provideZonelessChangeDetection(), provideRouter([
         { path: "ventas/:id/nota", component: InternalNotePageComponent },
         { path: "missing", component: InternalNotePageComponent },
       ]),
@@ -395,7 +395,7 @@ describe("Internal note HTTP cancellation", () => {
       token = "synthetic-note-a";
       generate = vi.fn<typeof generateNote>().mockResolvedValue(new Blob(["%PDF-synthetic"]));
       TestBed.configureTestingModule({ providers: [
-        provideZoneChangeDetection(), provideHttpClient(), provideHttpClientTesting(),
+        provideZonelessChangeDetection(), provideHttpClient(), provideHttpClientTesting(),
         { provide: AuthService, useValue: { credentialChanges$: EMPTY, getToken: () => token } },
         { provide: NOTE_GENERATOR, useValue: generate },
       ] });

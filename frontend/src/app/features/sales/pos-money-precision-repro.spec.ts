@@ -1,7 +1,7 @@
 import { describe, expect, it, beforeEach, afterEach, vi, type Mocked } from "vitest";
 import { provideHttpClient } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
-import { provideZoneChangeDetection } from "@angular/core";
+import { provideZonelessChangeDetection } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { provideRouter } from "@angular/router";
 import { EMPTY, of } from "rxjs";
@@ -45,7 +45,7 @@ describe("MONEY-QA-0 POS decimal precision reproduction", () => {
     await TestBed.configureTestingModule({
       imports: [PosPageComponent],
       providers: [
-        provideZoneChangeDetection(), provideRouter([]), provideHttpClient(), provideHttpClientTesting(),
+        provideZonelessChangeDetection(), provideRouter([]), provideHttpClient(), provideHttpClientTesting(),
         { provide: AuthService, useValue: { credentialChanges$: EMPTY, getToken: () => "synthetic-money-precision-credential",
           me: () => of({ id: "qa-money-precision", roles: ["CAJERO"] }) } },
         { provide: WarehouseService, useValue: { list: () => of([

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mocked } from "vitest";
-import { provideZoneChangeDetection } from "@angular/core";
+import { provideZonelessChangeDetection } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { provideRouter, Router } from "@angular/router";
 import { RouterTestingHarness } from "@angular/router/testing";
@@ -37,7 +37,7 @@ describe("Sales list query and trusted document presentation", () => {
     };
     sales.listPage.mockImplementation(query => of(result(query)));
     await TestBed.configureTestingModule({ providers: [
-      provideZoneChangeDetection(), provideRouter([{ path: "ventas", component: SalesPageComponent }]),
+      provideZonelessChangeDetection(), provideRouter([{ path: "ventas", component: SalesPageComponent }]),
       { provide: SalesService, useValue: sales },
       { provide: AuthService, useValue: { credentialChanges$: EMPTY, getToken: () => token, me: () => of({ id: "qa", username: "synthetic", roles }) } },
     ] }).compileComponents();

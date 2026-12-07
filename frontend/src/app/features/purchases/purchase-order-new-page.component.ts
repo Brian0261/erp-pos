@@ -690,6 +690,7 @@ export class PurchaseOrderNewPageComponent implements OnInit {
           error,
           "No se pudo crear la orden.",
         );
+        this.changeDetector.markForCheck();
       },
     });
   }

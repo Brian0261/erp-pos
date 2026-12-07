@@ -1,5 +1,5 @@
 import { describe, expect, it, beforeEach, afterEach, vi } from "vitest";
-import { ElementRef, provideZoneChangeDetection } from '@angular/core';
+import { ElementRef, provideZonelessChangeDetection } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { ConfirmDialogComponent } from '../../../shared/dialogs/confirm-dialog.component';
 import { ConfirmDialogService } from '../../../shared/dialogs/confirm-dialog.service';
@@ -21,7 +21,7 @@ describe('POS checkout modal presentation and focus isolation', () => {
   };
   beforeEach(async () => {
     await TestBed.configureTestingModule({imports: [PosCheckoutModalComponent, ConfirmDialogComponent],
-      providers: [provideZoneChangeDetection()]}).compileComponents();
+      providers: [provideZonelessChangeDetection()]}).compileComponents();
     fixture = TestBed.createComponent(PosCheckoutModalComponent);
     previousOverflow = document.body.style.overflow;
     shell = document.createElement('div'); shell.className = 'layout-shell';

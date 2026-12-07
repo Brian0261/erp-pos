@@ -1943,7 +1943,10 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
       this.errorMessage = "";
       this.warningMessage = "Preparación rechazada descartada. Corrige y revalida el carrito antes de confirmar una nueva operación.";
       this.persistDraftState();
-    }).finally(() => this.confirmingSale = false);
+    }).finally(() => {
+      this.confirmingSale = false;
+      if (!this.destroyed) this.changeDetector.markForCheck();
+    });
   }
 
   selectServerOperation(operation: SaleOperation, resume: boolean): void {
@@ -2176,12 +2179,25 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
     this.confirmingSale = true;
     void this.confirmDialog.confirm({ title: "Cancelar preparación", description: "La identidad quedará cancelada. Podrás revisar el carrito y confirmar una compra nueva de forma explícita.",
       confirmText: "Cancelar preparación", cancelText: "Conservar", variant: "warning" }).then(ok => {
-        if (!ok) return; this.submitting = true;
+        if (!ok) return;
+        this.submitting = true;
+        this.changeDetector.markForCheck();
         this.subscriptions.add(this.withVerifiedIdentity(recovery, context => this.saleOperations.cancel(recovery.operationId!, context)).subscribe({
-          next: operation => { this.submitting = false; this.onServerOperationCancelled(operation); },
-          error: error => { this.submitting = false; this.errorMessage = toHttpErrorMessage(error, "No se pudo cancelar. Consulta el resultado antes de continuar."); },
+          next: operation => {
+            this.submitting = false;
+            this.onServerOperationCancelled(operation);
+            this.changeDetector.markForCheck();
+          },
+          error: error => {
+            this.submitting = false;
+            this.errorMessage = toHttpErrorMessage(error, "No se pudo cancelar. Consulta el resultado antes de continuar.");
+            this.changeDetector.markForCheck();
+          },
         }));
-      }).finally(() => this.confirmingSale = false);
+      }).finally(() => {
+        this.confirmingSale = false;
+        this.changeDetector.markForCheck();
+      });
   }
 
   onServerOperationCancelled(operation: SaleOperation): void {
@@ -2475,14 +2491,23 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
       if (saleNumber) this.completeReceiptRecovery(`Venta ${saleNumber} registrada correctamente.`);
       else {
         this.submitting = true;
+        this.changeDetector.markForCheck();
         this.subscriptions.add(this.withVerifiedIdentity(context, authContext => this.saleOperations.get(context.operationId!, authContext)).subscribe({
           next: operation => {
             this.submitting = false;
             if (!this.operationMatchesBinding(operation) || operation.state !== "COMPLETED" || operation.receiptState !== "NOT_REQUIRED"
-                || operation.receiptIntent?.receiptType !== "TICKET") { this.errorMessage = "No se pudo verificar la finalización de esta operación. Consulta su estado."; return; }
+                || operation.receiptIntent?.receiptType !== "TICKET") {
+              this.errorMessage = "No se pudo verificar la finalización de esta operación. Consulta su estado.";
+              this.changeDetector.markForCheck();
+              return;
+            }
             this.completeReceiptRecovery(`Venta #${context.saleId} registrada correctamente.`);
           },
-          error: error => { this.submitting = false; this.errorMessage = toHttpErrorMessage(error, "No se pudo comprobar la operación. La compra se conserva."); },
+          error: error => {
+            this.submitting = false;
+            this.errorMessage = toHttpErrorMessage(error, "No se pudo comprobar la operación. La compra se conserva.");
+            this.changeDetector.markForCheck();
+          },
         }));
       }
     } else if (context.creationState === "CONFIRMED") {

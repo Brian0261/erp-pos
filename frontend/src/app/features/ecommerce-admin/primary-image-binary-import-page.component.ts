@@ -940,10 +940,12 @@ export class PrimaryImageBinaryImportPageComponent {
         anchor.download = "ecommerce-primary-images-binary-import-template.xlsx";
         anchor.click();
         window.URL.revokeObjectURL(url);
+        this.changeDetector.markForCheck();
       },
       error: (error: unknown) => {
         this.downloadingTemplate = false;
         this.errorMessage = toHttpErrorMessage(error, "No se pudo descargar la plantilla.");
+        this.changeDetector.markForCheck();
       },
     });
   }
@@ -1001,6 +1003,7 @@ export class PrimaryImageBinaryImportPageComponent {
       });
     } finally {
       this.confirmDialogOpen = false;
+      this.changeDetector.markForCheck();
     }
 
     if (!confirmed) {
@@ -1010,15 +1013,18 @@ export class PrimaryImageBinaryImportPageComponent {
     this.confirmLoading = true;
     this.errorMessage = "";
     this.confirmResult = null;
+    this.changeDetector.markForCheck();
 
     this.ecommerceAdminService.confirmPrimaryImageBinaryImportFile(this.selectedWorkbook, this.selectedArchive).subscribe({
       next: (response) => {
         this.confirmLoading = false;
         this.confirmResult = response;
+        this.changeDetector.markForCheck();
       },
       error: (error: unknown) => {
         this.confirmLoading = false;
         this.errorMessage = toHttpErrorMessage(error, "No se pudo confirmar la importación.");
+        this.changeDetector.markForCheck();
       },
     });
   }

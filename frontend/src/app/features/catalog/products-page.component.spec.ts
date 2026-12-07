@@ -1,6 +1,6 @@
 import { HttpInterceptorFn, provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, TestRequest, provideHttpClientTesting } from '@angular/common/http/testing';
-import { Component, Type, ViewChild, provideZoneChangeDetection } from '@angular/core';
+import { Component, Type, ViewChild, provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { NavigationEnd, provideRouter, Router } from '@angular/router';
 import { filter, firstValueFrom, throwError } from 'rxjs';
@@ -63,7 +63,7 @@ function setup() {
       return next(r);
     };
     TestBed.configureTestingModule({
-      providers: [provideZoneChangeDetection(), provideRouter(routes),
+      providers: [provideZonelessChangeDetection(), provideRouter(routes),
         provideHttpClient(withInterceptors([jwtInterceptor, noWrite])), provideHttpClientTesting()],
     });
     http = TestBed.inject(HttpTestingController);
@@ -299,7 +299,7 @@ describe('ProductsPageComponent action ownership', () => {
       return throwError(() => new Error('Synthetic transport rejected an unexpected method or URL'));
     };
     TestBed.configureTestingModule({providers: [
-      provideZoneChangeDetection(), provideRouter([{path: 'ecommerce-admin/perfiles/:id', component: SyntheticProfilePage}]),
+      provideZonelessChangeDetection(), provideRouter([{path: 'ecommerce-admin/perfiles/:id', component: SyntheticProfilePage}]),
       provideHttpClient(withInterceptors([boundary, jwtInterceptor, syntheticOnly])), provideHttpClientTesting(),
     ]});
     http = TestBed.inject(HttpTestingController);

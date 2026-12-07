@@ -716,6 +716,7 @@ export class PurchaseOrderEditPageComponent implements OnInit {
           error,
           "No se pudo actualizar la orden.",
         );
+        this.changeDetector.markForCheck();
       },
     });
   }

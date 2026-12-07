@@ -636,6 +636,7 @@ export class BillingDocumentsPageComponent implements OnInit {
           if (sale.status !== "COMPLETED") {
             this.errorMessage =
               "Solo se pueden emitir comprobantes para ventas completadas.";
+            this.changeDetector.markForCheck();
             return;
           }
 
@@ -646,6 +647,7 @@ export class BillingDocumentsPageComponent implements OnInit {
                 if (rows.length > 0) {
                   this.existingDocumentId = rows[0]?.id ?? null;
                   this.errorMessage = "Esta venta ya tiene comprobante asociado.";
+                  this.changeDetector.markForCheck();
                   return;
                 }
                 this.router.navigate(["/facturacion/emitir", saleId]);
@@ -653,18 +655,21 @@ export class BillingDocumentsPageComponent implements OnInit {
               error: () => {
                 this.errorMessage =
                   "No pudimos validar si la venta ya tiene comprobante. Intentalo nuevamente.";
+                this.changeDetector.markForCheck();
               },
             });
         },
         error: (error: unknown) => {
           if (error instanceof HttpErrorResponse && error.status === 404) {
             this.errorMessage = "No encontramos la venta indicada.";
+            this.changeDetector.markForCheck();
             return;
           }
           this.errorMessage = toHttpErrorMessage(
             error,
             "No se pudo validar la venta indicada. Intentalo nuevamente.",
           );
+          this.changeDetector.markForCheck();
         },
       });
   }

@@ -380,6 +380,7 @@ export class EcommerceOnlineCategoriesPageComponent implements OnInit {
         if (!this.canView) {
           this.permissionMessage =
             "No tienes permisos para revisar categorías online en esta pantalla.";
+          this.changeDetector.markForCheck();
           return;
         }
 
@@ -387,6 +388,7 @@ export class EcommerceOnlineCategoriesPageComponent implements OnInit {
       },
       error: () => {
         this.permissionMessage = "No se pudo validar permisos del usuario.";
+        this.changeDetector.markForCheck();
       },
     });
   }
@@ -478,6 +480,7 @@ export class EcommerceOnlineCategoriesPageComponent implements OnInit {
           error,
           "No se pudo guardar la categoría online.",
         );
+        this.changeDetector.markForCheck();
       },
     });
   }
@@ -505,6 +508,7 @@ export class EcommerceOnlineCategoriesPageComponent implements OnInit {
     this.errorMessage = "";
     this.successMessage = "";
     this.saving = true;
+    this.changeDetector.markForCheck();
 
     this.ecommerceAdminService
       .changeOnlineCategoryStatus(category.id, { active: nextStatus })
@@ -517,6 +521,7 @@ export class EcommerceOnlineCategoriesPageComponent implements OnInit {
           this.successMessage = nextStatus
             ? `Categoría ${updated.name} activada correctamente.`
             : `Categoría ${updated.name} desactivada correctamente.`;
+          this.changeDetector.markForCheck();
         },
         error: (error: unknown) => {
           this.saving = false;
@@ -524,6 +529,7 @@ export class EcommerceOnlineCategoriesPageComponent implements OnInit {
             error,
             "No se pudo cambiar el estado de la categoría online.",
           );
+          this.changeDetector.markForCheck();
         },
       });
   }
@@ -554,6 +560,7 @@ export class EcommerceOnlineCategoriesPageComponent implements OnInit {
     }
 
     this.loading = true;
+    this.changeDetector.markForCheck();
     this.errorMessage = "";
     if (!showSuccess) {
       this.successMessage = "";

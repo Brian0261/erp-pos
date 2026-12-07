@@ -199,6 +199,7 @@ export class PurchasesReportPageComponent implements OnInit {
 
         if (!this.canView) {
           this.permissionMessage = "No tienes permisos para ver este reporte.";
+          this.changeDetector.markForCheck();
           return;
         }
 
@@ -207,6 +208,7 @@ export class PurchasesReportPageComponent implements OnInit {
       },
       error: () => {
         this.permissionMessage = "No se pudo validar permisos del usuario.";
+        this.changeDetector.markForCheck();
       },
     });
   }
@@ -233,6 +235,7 @@ export class PurchasesReportPageComponent implements OnInit {
     this.supplierService.list().subscribe({
       next: (rows) => {
         this.suppliers = rows;
+        this.changeDetector.markForCheck();
       },
       error: () => {
         this.suppliers = [];

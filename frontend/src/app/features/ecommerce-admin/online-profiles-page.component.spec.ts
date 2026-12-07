@@ -1,6 +1,6 @@
 import { HttpInterceptorFn, provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, TestRequest, provideHttpClientTesting } from '@angular/common/http/testing';
-import { Type, provideZoneChangeDetection } from '@angular/core';
+import { Type, provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { Observable, throwError } from 'rxjs';
@@ -75,7 +75,7 @@ function setup() {
       });
     };
     TestBed.configureTestingModule({
-      providers: [provideZoneChangeDetection(), provideRouter(routes),
+      providers: [provideZonelessChangeDetection(), provideRouter(routes),
         provideHttpClient(withInterceptors([boundary, jwtInterceptor, noWrite])), provideHttpClientTesting()],
     });
     http = TestBed.inject(HttpTestingController);

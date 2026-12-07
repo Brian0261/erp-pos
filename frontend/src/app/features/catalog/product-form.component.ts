@@ -433,6 +433,7 @@ export class ProductFormComponent implements OnInit {
               error,
               "No se pudo actualizar el producto.",
             );
+            this.changeDetector.markForCheck();
           },
         });
       return;
@@ -450,6 +451,7 @@ export class ProductFormComponent implements OnInit {
           error,
           "No se pudo crear el producto.",
         );
+        this.changeDetector.markForCheck();
       },
     });
   }

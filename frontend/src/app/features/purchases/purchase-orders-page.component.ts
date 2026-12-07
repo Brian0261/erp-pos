@@ -404,11 +404,13 @@ export class PurchaseOrdersPageComponent implements OnInit {
     this.actionOrderId = order.id;
     this.errorMessage = "";
     this.successMessage = "";
+    this.changeDetector.markForCheck();
 
     this.purchaseOrderService.approve(order.id).subscribe({
       next: () => {
         this.actionOrderId = null;
         this.successMessage = `Orden #${order.id} aprobada.`;
+        this.changeDetector.markForCheck();
         this.loadOrders();
       },
       error: (error: unknown) => {
@@ -417,6 +419,7 @@ export class PurchaseOrdersPageComponent implements OnInit {
           error,
           "No se pudo aprobar la orden.",
         );
+        this.changeDetector.markForCheck();
       },
     });
   }
@@ -442,11 +445,13 @@ export class PurchaseOrdersPageComponent implements OnInit {
     this.actionOrderId = order.id;
     this.errorMessage = "";
     this.successMessage = "";
+    this.changeDetector.markForCheck();
 
     this.purchaseOrderService.cancel(order.id).subscribe({
       next: () => {
         this.actionOrderId = null;
         this.successMessage = `Orden #${order.id} cancelada.`;
+        this.changeDetector.markForCheck();
         this.loadOrders();
       },
       error: (error: unknown) => {
@@ -455,6 +460,7 @@ export class PurchaseOrdersPageComponent implements OnInit {
           error,
           "No se pudo cancelar la orden.",
         );
+        this.changeDetector.markForCheck();
       },
     });
   }

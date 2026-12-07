@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mocked } from "vitest";
-import { provideZoneChangeDetection } from "@angular/core";
+import { provideZonelessChangeDetection } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { provideRouter } from "@angular/router";
 import { RouterTestingHarness } from "@angular/router/testing";
@@ -35,7 +35,7 @@ describe("Sale detail consultation and conservative actions", () => {
       send: vi.fn<ElectronicDocumentService["send"]>(),
     };
     documents.listBySaleId.mockReturnValue(pending);
-    await TestBed.configureTestingModule({ providers: [provideZoneChangeDetection(), provideRouter([{path:"ventas/:id",component:SaleDetailPageComponent}]),
+    await TestBed.configureTestingModule({ providers: [provideZonelessChangeDetection(), provideRouter([{path:"ventas/:id",component:SaleDetailPageComponent}]),
       {provide:SalesService,useValue:sales},{provide:ElectronicDocumentService,useValue:documents},
       {provide:AuthService,useValue:{credentialChanges$:EMPTY,getToken:()=>token,me:()=>of({id:"qa",username:"synthetic",email:"qa@example.invalid",roles})}}] }).compileComponents();
     harness=await RouterTestingHarness.create(); page=await harness.navigateByUrl("/ventas/81?salesStatus=COMPLETED",SaleDetailPageComponent); harness.detectChanges();

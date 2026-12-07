@@ -360,6 +360,7 @@ export class EcommerceBrandsPageComponent implements OnInit {
         if (!this.canView) {
           this.permissionMessage =
             "No tienes permisos para revisar marcas ecommerce en esta pantalla.";
+          this.changeDetector.markForCheck();
           return;
         }
 
@@ -367,6 +368,7 @@ export class EcommerceBrandsPageComponent implements OnInit {
       },
       error: () => {
         this.permissionMessage = "No se pudo validar permisos del usuario.";
+        this.changeDetector.markForCheck();
       },
     });
   }
@@ -451,6 +453,7 @@ export class EcommerceBrandsPageComponent implements OnInit {
       error: (error: unknown) => {
         this.saving = false;
         this.errorMessage = toHttpErrorMessage(error, "No se pudo guardar la marca ecommerce.");
+        this.changeDetector.markForCheck();
       },
     });
   }
@@ -478,6 +481,7 @@ export class EcommerceBrandsPageComponent implements OnInit {
     this.errorMessage = "";
     this.successMessage = "";
     this.saving = true;
+    this.changeDetector.markForCheck();
 
     this.ecommerceAdminService.changeBrandStatus(brand.id, { active: nextStatus }).subscribe({
       next: (updated) => {
@@ -486,6 +490,7 @@ export class EcommerceBrandsPageComponent implements OnInit {
         this.successMessage = nextStatus
           ? `Marca ${updated.name} activada correctamente.`
           : `Marca ${updated.name} desactivada correctamente.`;
+        this.changeDetector.markForCheck();
       },
       error: (error: unknown) => {
         this.saving = false;
@@ -493,6 +498,7 @@ export class EcommerceBrandsPageComponent implements OnInit {
           error,
           "No se pudo cambiar el estado de la marca ecommerce.",
         );
+        this.changeDetector.markForCheck();
       },
     });
   }
@@ -514,6 +520,7 @@ export class EcommerceBrandsPageComponent implements OnInit {
     }
 
     this.loading = true;
+    this.changeDetector.markForCheck();
     this.errorMessage = "";
     if (!showSuccess) {
       this.successMessage = "";

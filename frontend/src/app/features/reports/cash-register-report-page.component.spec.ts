@@ -1,6 +1,6 @@
 import { HttpInterceptorFn, provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, TestRequest, provideHttpClientTesting } from '@angular/common/http/testing';
-import { provideZoneChangeDetection } from '@angular/core';
+import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
@@ -39,7 +39,7 @@ describe('Cash register report ownership', () => {
       return next(request);
     };
     TestBed.configureTestingModule({ providers: [
-      provideZoneChangeDetection(),
+      provideZonelessChangeDetection(),
       provideHttpClient(withInterceptors([readOnly, jwtInterceptor])),
       provideHttpClientTesting(),
     ] });

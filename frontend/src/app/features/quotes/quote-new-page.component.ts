@@ -635,6 +635,7 @@ export class QuoteNewPageComponent implements OnInit {
       this.productService.getById(product.id).subscribe({
         next: (p: Product) => {
           this.productById.set(p.id, { salePrice: p.salePrice });
+          this.changeDetector.markForCheck();
         },
         error: () => {
           // Silently ignore; price will show S/ 0.00 until resolved
@@ -816,6 +817,7 @@ export class QuoteNewPageComponent implements OnInit {
           error,
           "No se pudo crear la cotizacion.",
         );
+        this.changeDetector.markForCheck();
       },
     });
   }
@@ -841,6 +843,7 @@ export class QuoteNewPageComponent implements OnInit {
         for (const product of page.content) {
           this.productById.set(product.id, { salePrice: product.salePrice });
         }
+        this.changeDetector.markForCheck();
       },
       error: (error: unknown) => {
         this.errorMessage = toHttpErrorMessage(

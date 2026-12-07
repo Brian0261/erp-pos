@@ -1,6 +1,6 @@
 import { HttpInterceptorFn, provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, TestRequest, provideHttpClientTesting } from '@angular/common/http/testing';
-import { Component, provideZoneChangeDetection } from '@angular/core';
+import { Component, provideZonelessChangeDetection } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
@@ -62,7 +62,7 @@ describe('POS warehouse lookup ownership', () => {
       return next(req);
     };
     TestBed.configureTestingModule({
-      providers: [provideZoneChangeDetection(), provideRouter([
+      providers: [provideZonelessChangeDetection(), provideRouter([
         {path: 'pos', component: PosPageComponent}, {path: 'away', component: Away},
       ]), provideHttpClient(withInterceptors([readOnly, jwtInterceptor])), provideHttpClientTesting()],
     });

@@ -1,6 +1,6 @@
 import { HttpInterceptorFn, provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, TestRequest, provideHttpClientTesting } from '@angular/common/http/testing';
-import { Type, provideZoneChangeDetection } from '@angular/core';
+import { Type, provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
@@ -270,7 +270,7 @@ describe('Dashboard view ownership and read contracts', () => {
       return next(request);
     };
     TestBed.configureTestingModule({ providers: [
-      provideZoneChangeDetection(), provideRouter(routes),
+      provideZonelessChangeDetection(), provideRouter(routes),
       provideHttpClient(withInterceptors([guard, jwtInterceptor])), provideHttpClientTesting(),
     ] });
     http = TestBed.inject(HttpTestingController);
