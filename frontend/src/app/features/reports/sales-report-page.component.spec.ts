@@ -21,7 +21,7 @@ describe('Sales report commercial dates and session', () => {
     await TestBed.configureTestingModule({
       providers: [
         provideZonelessChangeDetection(),
-        { provide: AuthService, useValue: { credentialChanges$: EMPTY, getToken: () => token, me: () => of({ roles: ['ADMIN'] }) } },
+        { provide: AuthService, useValue: { credentialChanges$: EMPTY, getSessionId: () => token, me: () => of({ roles: ['ADMIN'] }) } },
         { provide: ReportsService, useValue: reports },
       ],
     }).compileComponents();

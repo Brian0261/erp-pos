@@ -1,5 +1,6 @@
 import { CommonModule } from "@angular/common";
-import { ChangeDetectorRef, Component, DestroyRef, inject } from "@angular/core";
+import { HttpErrorResponse } from "@angular/common/http";
+import { afterNextRender, ChangeDetectorRef, Component, DestroyRef, ElementRef, inject } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { finalize } from "rxjs";
 import { FormBuilder, ReactiveFormsModule, Validators } from "@angular/forms";
@@ -33,6 +34,10 @@ import { AuthService } from "../../core/auth/auth.service";
             <h2>Iniciar sesion</h2>
             <p class="muted">Ingresa con tu usuario o email registrado.</p>
           </header>
+
+          @if (sessionNotice) {
+            <p role="status">{{ sessionNotice }}</p>
+          }
 
           <label>
             Usuario o Email
@@ -255,6 +260,7 @@ import { AuthService } from "../../core/auth/auth.service";
 export class LoginComponent {
   private readonly destroyRef = inject(DestroyRef);
   private readonly changeDetector = inject(ChangeDetectorRef);
+  readonly sessionNotice = inject(Router).currentNavigation()?.extras.state?.['sessionNotice'] as string | undefined;
   loading = false;
   errorMessage = "";
 
@@ -267,7 +273,10 @@ export class LoginComponent {
     private readonly formBuilder: FormBuilder,
     private readonly authService: AuthService,
     private readonly router: Router,
-  ) {}
+  ) {
+    const element = inject(ElementRef<HTMLElement>);
+    if (this.sessionNotice) afterNextRender(() => element.nativeElement.querySelector('input')?.focus());
+  }
 
   submit(): void {
     if (this.loading) return;
@@ -288,7 +297,10 @@ export class LoginComponent {
       }),
     ).subscribe({
       next: () => { void this.router.navigate(["/dashboard"]); },
-      error: () => { this.errorMessage = "Credenciales invalidas"; },
+      error: error => {
+        this.errorMessage = error instanceof HttpErrorResponse && error.status === 401
+          ? "Credenciales invalidas" : "No se pudo iniciar la sesión. Comprueba la conexión y el almacenamiento del navegador.";
+      },
     });
   }
 }

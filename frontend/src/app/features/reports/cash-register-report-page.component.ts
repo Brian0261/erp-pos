@@ -230,7 +230,7 @@ export class CashRegisterReportPageComponent implements OnInit, OnDestroy, DoChe
   ngOnInit(): void {
     let context: HttpContext;
     try {
-      context = createBoundAuthContext(this.authService.getToken());
+      context = createBoundAuthContext(this.authService.getSessionId());
     } catch {
       this.retire("No se pudo validar la sesión. Vuelve a abrir el reporte.");
       return;
@@ -268,9 +268,8 @@ export class CashRegisterReportPageComponent implements OnInit, OnDestroy, DoChe
   @HostListener("window:focus")
   checkSession(event?: StorageEvent): void {
     if (!this.ownsView()) return;
-    const owner = this.context?.get(BOUND_AUTH_CREDENTIALS)?.token;
     if (event?.storageArea === localStorage
-      && (event.key === null || (event.key === "erp_pos_token" && event.newValue !== owner))) {
+      && (event.key === null || event.key === "erp_pos_token")) {
       this.retire("La sesión cambió. Vuelve a abrir el reporte.");
     }
   }
@@ -281,7 +280,7 @@ export class CashRegisterReportPageComponent implements OnInit, OnDestroy, DoChe
     const context = this.context;
     if (!context) return false;
     try {
-      if (this.authService.getToken() === context.get(BOUND_AUTH_CREDENTIALS)?.token) return true;
+      if (this.authService.getSessionId() === context.get(BOUND_AUTH_CREDENTIALS)?.sessionId) return true;
     } catch {
       // The current session cannot be proven.
     }

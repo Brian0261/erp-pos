@@ -20,6 +20,7 @@ import { ProductAutocompleteComponent } from "../../shared/components/product-au
 import { toHttpErrorMessage } from "./data/http-error-message";
 import { InventoryService } from "./data/inventory.service";
 import { TransferRequest, WarehouseResponse } from "./data/inventory.models";
+import { TransferReviewService } from "./data/transfer-review.service";
 import { WarehouseService } from "./data/warehouse.service";
 
 const QUANTITY_PATTERN = /^(?:0\.[1-9]|[1-9]\d*(?:\.[0-9])?)$/;
@@ -29,6 +30,8 @@ interface TransferIntent {
   readonly snapshot: string;
   invalidated: boolean;
   dispatched: boolean;
+  actorId: string | null;
+  outcomeKnown: boolean;
   draftAtDispatch: string | null;
   draftEditedAfterDispatch: boolean;
 }
@@ -551,7 +554,7 @@ export class TransfersPageComponent implements OnInit, OnDestroy {
   private destroyed = false;
   private viewContext: HttpContext | null = null;
   private transferIntent: TransferIntent | null = null;
-  private readonly uncertainMovements = new Set<string>();
+  private readonly transferReview = inject(TransferReviewService);
 
   get transferPending(): boolean {
     return this.transferIntent !== null;
@@ -573,7 +576,7 @@ export class TransfersPageComponent implements OnInit, OnDestroy {
 
   ngOnInit(): void {
     try {
-      this.viewContext = createBoundAuthContext(this.auth.getToken());
+      this.viewContext = createBoundAuthContext(this.auth.getSessionId());
     } catch {
       this.viewContext = null;
     }
@@ -630,6 +633,8 @@ export class TransfersPageComponent implements OnInit, OnDestroy {
       snapshot: JSON.stringify(payload),
       invalidated: false,
       dispatched: false,
+      actorId: null,
+      outcomeKnown: false,
       draftAtDispatch: null,
       draftEditedAfterDispatch: false,
     };
@@ -637,9 +642,8 @@ export class TransfersPageComponent implements OnInit, OnDestroy {
     this.successMessage = "";
 
     const description = this.buildConfirmationDescription(payload);
-    const requiresReview = payload.items.some(({ productId }) =>
-      this.uncertainMovements.has(this.stockMovementKey(payload, productId)),
-    );
+    const actor = this.auth.getVerifiedActorId();
+    const requiresReview = !!actor && this.transferReview.requiresReview(actor, payload);
     if (requiresReview) this.errorMessage = UNCERTAIN_TRANSFER;
     const confirmation = this.confirmDialog.confirm({
       title: "Confirmar transferencia",
@@ -664,12 +668,16 @@ export class TransfersPageComponent implements OnInit, OnDestroy {
           return EMPTY;
         }
         intent.draftAtDispatch = this.captureDraft();
+        intent.actorId = profile.id;
         intent.dispatched = true;
         this.changeDetector.markForCheck();
         return this.inventoryService.transfer(intent.payload, context);
       }),
       takeUntil(this.destroy$),
       finalize(() => {
+        if (intent.dispatched && intent.actorId && !intent.outcomeKnown) {
+          this.transferReview.record(intent.actorId, intent.payload);
+        }
         if (this.transferIntent === intent) this.transferIntent = null;
         if (!this.destroyed) this.changeDetector.markForCheck();
       }),
@@ -680,6 +688,7 @@ export class TransfersPageComponent implements OnInit, OnDestroy {
           this.markTransferUncertain(intent);
           return;
         }
+        intent.outcomeKnown = true;
         const preserveDraft = intent.draftEditedAfterDispatch || this.captureDraft() !== intent.draftAtDispatch;
         // Stop observing the submitted draft before the component's own success cleanup.
         intent.draftAtDispatch = null;
@@ -691,8 +700,10 @@ export class TransfersPageComponent implements OnInit, OnDestroy {
       error: (error: unknown) => {
         if (!this.ownsCurrentIntent(intent)) return;
         if (!intent.dispatched || error instanceof BoundAuthSessionError) {
+          intent.outcomeKnown = true;
           this.errorMessage = "No se pudo verificar la confirmación. Revisa los datos y confirma de nuevo.";
         } else if (error instanceof HttpErrorResponse && [400, 401, 403, 404, 409, 422].includes(error.status)) {
+          intent.outcomeKnown = true;
           this.errorMessage = this.toSubmitErrorMessage(error);
         } else {
           this.markTransferUncertain(intent);
@@ -702,10 +713,10 @@ export class TransfersPageComponent implements OnInit, OnDestroy {
   }
 
   private hasCurrentViewContext(): boolean {
-    const owner = this.viewContext?.get(BOUND_AUTH_CREDENTIALS)?.token;
+    const owner = this.viewContext?.get(BOUND_AUTH_CREDENTIALS)?.sessionId;
     if (!owner) return false;
     try {
-      if (this.auth.getToken() === owner) return true;
+      if (this.auth.getSessionId() === owner) return true;
     } catch {
       // An unreadable session also retires this view's credentials.
     }
@@ -751,14 +762,8 @@ export class TransfersPageComponent implements OnInit, OnDestroy {
       && this.warehouses.some(warehouse => warehouse.id === payload.targetWarehouseId);
   }
 
-  private stockMovementKey(payload: TransferRequest, productId: number): string {
-    return [payload.sourceWarehouseId, payload.targetWarehouseId, productId].join(":");
-  }
-
   private markTransferUncertain(intent: TransferIntent): void {
-    for (const { productId } of intent.payload.items) {
-      this.uncertainMovements.add(this.stockMovementKey(intent.payload, productId));
-    }
+    if (intent.actorId) this.transferReview.record(intent.actorId, intent.payload);
     this.errorMessage = UNCERTAIN_TRANSFER;
   }
 

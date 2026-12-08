@@ -56,7 +56,7 @@ export class SaleDetailPageComponent implements OnInit, OnDestroy, DoCheck {
     private readonly documents: ElectronicDocumentService, private readonly auth: AuthService,
     private readonly returnFocus: SalesReturnFocus, private readonly voidAttempts: SaleVoidAttempts) {}
   ngOnInit(): void {
-    this.credential = this.auth.getToken();
+    this.credential = this.auth.getSessionId();
     this.routeSubscription.add(this.auth.credentialChanges$.subscribe(() => this.checkSession()));
     this.routeSubscription.add(this.route.queryParamMap.subscribe(params => {
       this.listContext = salesContext(filtersFromContext(params));
@@ -64,13 +64,13 @@ export class SaleDetailPageComponent implements OnInit, OnDestroy, DoCheck {
     this.routeSubscription.add(this.route.paramMap.subscribe(params => this.loadSale(params.get("id"))));
   }
   private current(generation = this.generation): boolean {
-    return !this.destroyed && !this.expired && generation === this.generation && !!this.credential && this.credential === this.auth.getToken();
+    return !this.destroyed && !this.expired && generation === this.generation && !!this.credential && this.credential === this.auth.getSessionId();
   }
   ngDoCheck(): void { this.checkSession(); }
   @HostListener("window:storage")
   @HostListener("window:focus")
   checkSession(): void {
-    if (!this.credential || this.credential === this.auth.getToken()) return;
+    if (!this.credential || this.credential === this.auth.getSessionId()) return;
     this.credential = null;
     this.generation++; this.documentGeneration++; this.cancelReads(); this.sale = null;
     this.currentUser = null; this.billingDocument = null; this.loading = false; this.documentPhase = "error";

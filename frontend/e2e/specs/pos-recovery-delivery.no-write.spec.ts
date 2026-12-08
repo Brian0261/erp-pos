@@ -14,7 +14,7 @@ const products=[
   {productId:3,name:"Agotado sintético",sku:"SYN-ZERO",barcode:"SYN-003",salePrice:1.8,stockAvailable:0,quantityPolicy:"WHOLE"},
 ];
 async function setup(page:Page) {
-  const state={historical:"COMPLETED",operationsError:false,allowCheckout:false,electronic:false,creationLost:false,document:"DRAFT",noteError:false,checkoutLost:false,cash:'open',receiptState:'NOT_REQUIRED',receiptType:'TICKET' as string|null,operationDocumentId:null as number|null,operationDocumentStatus:null as string|null,operationsEmpty:false,operationDetailError:false,manyProducts:false};
+  const state={historical:"COMPLETED",operationsError:false,operationsErrorStatus:503,documentErrorStatus:503,allowCheckout:false,electronic:false,creationLost:false,document:"DRAFT",noteError:false,checkoutLost:false,cash:'open',receiptState:'NOT_REQUIRED',receiptType:'TICKET' as string|null,operationDocumentId:null as number|null,operationDocumentStatus:null as string|null,operationsEmpty:false,operationDetailError:false,manyProducts:false};
   const catalog=()=>state.manyProducts?[...products,...Array.from({length:11},(_,i)=>({productId:i+4,name:'Producto sintético '+(i+4),sku:'SYN-'+(i+4),barcode:i===0?'SYN-4':'BAR-'+(i+4),salePrice:1+i/10,stockAvailable:50,quantityPolicy:'WHOLE'}))]:products;
   const reads:string[]=[];
   const writes:string[]=[],unexpected:string[]=[],errors:string[]=[];let preparation:any=null;
@@ -37,7 +37,8 @@ async function setup(page:Page) {
         && request.headers()["authorization"] === "Bearer synthetic-other-actor") {
       return route.fulfill({ json: { id: "synthetic-other-actor", username: "qa.other", email: "other@example.invalid", roles: ["CAJERO"] } });
     }
-    expect(request.headers()["authorization"]).toBe("Bearer synthetic-p1-owner");
+    // Once another actor takes over, the shell loads its views with that actor's own verified session: its reads are fixtures, never the former owner's context.
+    if(!(sessionReplaced&&request.method()==="GET"&&request.headers()["authorization"]==="Bearer synthetic-other-actor"))expect(request.headers()["authorization"],request.method()+" "+p).toBe("Bearer synthetic-p1-owner");
     if(request.method()!=="GET"){
       writes.push(request.method()+" "+p);
       if(state.allowCheckout&&request.method()==="POST"&&p.endsWith("/sales/operations")){
@@ -70,7 +71,7 @@ async function setup(page:Page) {
     if(p.endsWith("/pos/products/snapshot"))return route.fulfill({json:catalog().filter(row=>(url.searchParams.get('productIds')||'').split(',').map(Number).includes(row.productId))});
     if(p.endsWith("/pos/products/search"))return route.fulfill({json:catalog()});
     if(p.endsWith("/sales/operations")){
-      if(state.operationsError)return route.fulfill({status:503,json:{message:"Synthetic unavailable"}});
+      if(state.operationsError)return route.fulfill({status:state.operationsErrorStatus,json:{message:"Synthetic unavailable"}});
       let rows=state.operationsEmpty?[]:[historical()];if(url.searchParams.get("attention")==="true")rows=rows.filter(row=>row.state==="PREPARED"||(row.state==='COMPLETED'&&row.receiptIntent?.receiptType!=='TICKET'&&row.receiptIntent!==null&&!row.documentId));
       const filter=url.searchParams.get("state");if(filter)rows=rows.filter(row=>row.state===filter);
       return route.fulfill({json:{items:rows.map(row=>({...row,command:null,receiptIntent:row.receiptIntent?{...row.receiptIntent,payload:null}:null})),page:0,size:10,totalItems:rows.length,totalPages:rows.length?1:0}});
@@ -78,7 +79,7 @@ async function setup(page:Page) {
     if(p.endsWith("/sales/operations/"+operationId))return route.fulfill(state.operationDetailError?{status:403,json:{message:'Synthetic denied operation metadata'}}:{json:historical()});
     if(preparation&&p.endsWith("/sales/operations/"+preparation.operationId))return route.fulfill({json:active()});
     if(p.endsWith("/sales/81"))return route.fulfill(state.noteError?{status:403,json:{message:"Synthetic denied note"}}:{json:fixtureSale});
-    if(p.endsWith("/billing/documents"))return route.fulfill(state.document==="error"?{status:503,json:{message:"Synthetic document read failure"}}:
+    if(p.endsWith("/billing/documents"))return route.fulfill(state.document==="error"?{status:state.documentErrorStatus,json:{message:"Synthetic document read failure"}}:
       {json:state.document==="pending"?[]:state.electronic?[document()]:[]});
     unexpected.push(p);return route.abort();
   });
@@ -88,6 +89,12 @@ async function capture(page:Page,name:string){await mkdir(evidence,{recursive:tr
   if(await page.locator('[aria-modal="true"]').count())await page.screenshot({path:path.join(evidence,name+'.png')});
   else await page.locator('app-pos-page').screenshot({path:path.join(evidence,name+'.png')});}
 function clean(s:Awaited<ReturnType<typeof setup>>){expect(s.unexpected).toEqual([]);expect(s.errors).toEqual([]);}
+// B4: a 5xx/transport failure of a read leaves the screen unverified. The shell announces it, retires the POS view and keeps the durable draft until the user verifies again.
+async function expectUnverified(page:Page,before:Awaited<ReturnType<typeof draft>>){
+  await expect(page.getByText('No se pudo verificar la conexión. Verifica la sesión para continuar.',{exact:true})).toBeVisible();
+  await expect(page.locator('app-pos-page')).toHaveCount(0);expect(await draft(page)).toEqual(before);
+}
+async function verifyAgain(page:Page){await page.getByRole('button',{name:'Verificar sesión',exact:true}).click();await expect(page.locator('app-pos-page')).toBeVisible();}
 const cart=(page:Page)=>page.locator('app-pos-cart-panel');
 for (const width of [1440,390,320]) test('PR11 P2-B recovered result stays visible and closing preserves the next purchase '+width,async({page})=>{
   await page.setViewportSize({width,height:width===1440?900:844});const s=await setup(page);s.state.allowCheckout=true;s.state.checkoutLost=true;
@@ -266,7 +273,7 @@ test('P1 uncertain checkout keeps its UUID, blocks another recovery, and never o
 test('P1 document error, pending and rejected states never become fiscal acceptance or repeat checkout',async({page})=>{
   const s=await setup(page);s.state.allowCheckout=true;s.state.electronic=true;s.state.creationLost=true;await page.goto('/pos');await purchaseB(page);await completeCheckout(page,true);
   const delivery=page.getByRole('dialog',{name:'Venta #81 · Registrada',exact:true});await expect(delivery).toBeVisible();await expect(delivery).toContainText('Estado documental no verificado');
-  s.state.document='error';await delivery.getByRole('button',{name:'Actualizar estado documental',exact:true}).click();await expect(delivery.getByRole('alert')).toContainText('no pudo verificarse');await capture(page,'document-error');
+  s.state.documentErrorStatus=422;s.state.document='error';await delivery.getByRole('button',{name:'Actualizar estado documental',exact:true}).click();await expect(delivery.getByRole('alert')).toContainText('no pudo verificarse');await capture(page,'document-error');
   s.state.document='pending';await delivery.getByRole('button',{name:'Actualizar estado documental',exact:true}).click();await expect(delivery).toContainText('documento pendiente');
   s.state.document='REJECTED';await delivery.getByRole('button',{name:'Actualizar estado documental',exact:true}).click();await expect(delivery).toContainText('Rechazado · Beta · pruebas');
   await expect(delivery).not.toContainText('SUNAT');await expect(delivery).not.toContainText('CDR');
@@ -276,10 +283,21 @@ test('P1 document error, pending and rejected states never become fiscal accepta
   expect(s.writes).toEqual(['POST /api/v1/sales/operations','POST /api/v1/sales','POST /api/v1/billing/documents/from-sale/81']);clean(s);
 });
 
+test('P1 document read 5xx leaves the confirmed sale unverified without fiscal acceptance or repeated checkout',async({page})=>{
+  const s=await setup(page);s.state.allowCheckout=true;s.state.electronic=true;s.state.creationLost=true;await page.goto('/pos');await purchaseB(page);await completeCheckout(page,true);
+  const delivery=page.getByRole('dialog',{name:'Venta #81 · Registrada',exact:true});await expect(delivery).toBeVisible();const writes=[...s.writes],before=await draft(page);
+  s.state.document='error';await delivery.getByRole('button',{name:'Actualizar estado documental',exact:true}).click();
+  await expectUnverified(page,before);await expect(page.locator('body')).not.toContainText('SUNAT');await expect(page.locator('body')).not.toContainText('CDR');await expect(page.locator('body')).not.toContainText('Aceptado');
+  expect(s.writes).toEqual(writes);expect(writes).toEqual(['POST /api/v1/sales/operations','POST /api/v1/sales','POST /api/v1/billing/documents/from-sale/81']);
+  s.state.document='pending';await verifyAgain(page);expect(s.writes).toEqual(writes);clean(s);
+});
+
 test('P1 failed operations read is unknown and changing session closes delivery without late reopening',async({page})=>{
-  const s=await setup(page);s.state.operationsError=true;s.state.allowCheckout=true;await page.goto('/pos');await purchaseB(page);
+  const s=await setup(page);s.state.operationsError=true;s.state.allowCheckout=true;await page.goto('/pos');await purchaseB(page);const before=await draft(page);
   await page.getByRole('button',{name:/^Pendientes/}).click();const panel=page.getByRole('dialog',{name:'Operaciones',exact:true});await panel.getByRole('button',{name:'Actualizar',exact:true}).click();
-  await expect(panel).toContainText('No pudimos consultar las operaciones');await expect(page.locator('app-sale-operation-recovery > button')).toContainText('Sin comprobar');await capture(page,'operations-error');
+  // B4: the 503 read leaves the screen unverified; the purchase stays durable and the operations state is still unknown, never empty, once verified again.
+  await expectUnverified(page,before);await expect(page.locator('body')).not.toContainText('No se encontraron');
+  await verifyAgain(page);await expect(page.locator('app-sale-operation-recovery > button')).toHaveText(/^\s*Pendientes\s*$/);await expect(page.locator('.pending-count')).toHaveCount(0);await capture(page,'operations-error');await openPending(page);await expect(panel).toContainText('Aún no hemos comprobado tus pendientes');
   await panel.getByRole('button',{name:'Cerrar operaciones',exact:true}).click();await completeCheckout(page);const delivery=page.getByRole('dialog',{name:'Venta #81 · Registrada',exact:true});await expect(delivery).toBeVisible();
   s.replaceSession();
   await page.evaluate(()=>localStorage.setItem('erp_pos_token','synthetic-other-actor'));await expect(delivery).toHaveCount(0);
@@ -308,7 +326,7 @@ test('H-01 compact cash header and unknown, empty, failed and positive pending p
   await page.keyboard.press('Tab');await expect(close).toBeFocused();await headerShot(page,'pending-unverified');expect(await draft(page)).toEqual(before);
   await panel.getByRole('button',{name:'Actualizar',exact:true}).click();await expect(panel).toContainText('No se encontraron operaciones por atender');
   await expect(page.locator('.pending-count')).toHaveCount(0);await headerShot(page,'pending-empty');
-  s.state.operationsError=true;await panel.getByRole('button',{name:'Actualizar',exact:true}).click();await expect(panel.getByRole('alert')).toContainText('No pudimos consultar las operaciones');
+  s.state.operationsErrorStatus=422;s.state.operationsError=true;await panel.getByRole('button',{name:'Actualizar',exact:true}).click();await expect(panel.getByRole('alert')).toContainText('No pudimos consultar las operaciones');
   await expect(panel).not.toContainText('Synthetic');await expect(panel).not.toContainText('No se encontraron operaciones por atender');await expect(page.locator('.pending-count')).toHaveCount(0);await headerShot(page,'pending-error');
   s.state.operationsError=false;s.state.historical='PREPARED';await panel.getByRole('button',{name:'Reintentar',exact:true}).click();
   await expect(panel.locator('.recovery-list')).toContainText('Compra preparada');await expect(page.locator('.pending-count')).toHaveText('1');await headerShot(page,'pending-prepared');
@@ -371,9 +389,13 @@ for(const size of [{width:1440,height:900,theme:'light'},{width:768,height:1024,
 
 test('H-05 cash closed and failed lookup never invent a session or enable checkout',async({page})=>{
   const s=await setup(page);s.state.cash='error';await page.goto('/pos');const header=page.locator('.pos-utility-header');
-  await expect(header).toContainText('No se pudo verificar la caja');await expect(header).not.toContainText('Sesión #');await expect(page.getByRole('button',{name:'COBRAR',exact:true})).toBeDisabled();
-  await page.locator('.pos-cash-details > summary').click();await headerShot(page,'cash-unverified');s.state.cash='closed';
-  await page.getByRole('button',{name:'Reintentar caja',exact:true}).click();await expect(header.locator('[data-state]')).toHaveText('Caja cerrada');await expect(header).not.toContainText('Sesión #');
+  await expect(page.getByRole('status')).toContainText('No se pudo verificar la conexión');
+  await expect(header).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'COBRAR',exact:true})).toHaveCount(0);
+  await headerShot(page,'cash-unverified');s.state.cash='closed';
+  await page.getByRole('button',{name:'Verificar sesión',exact:true}).click();await expect(header.locator('[data-state]')).toHaveText('Caja cerrada');await expect(header).not.toContainText('Sesión #');
+  await expect(page.getByRole('button',{name:'COBRAR',exact:true})).toBeDisabled();
+  await page.locator('.pos-cash-details > summary').click();
   await expect(header.getByRole('link',{name:'Abrir Caja',exact:true})).toHaveAttribute('href','/caja');expect(s.writes).toEqual([]);clean(s);
 });
 
@@ -401,7 +423,7 @@ test('N-01 one direct filter, contextual empty states, query errors and attentio
     await panel.getByLabel('Filtrar operaciones',{exact:true}).selectOption(filter);await expect(panel).toContainText(message);await expect(panel.locator('.query-caption')).toHaveCount(0);expect(await draft(page)).toEqual(before);
     await operationShot(page,'N-01','vacio-'+(filter||'recientes'));
   }
-  s.state.operationsError=true;await panel.getByRole('button',{name:'Actualizar',exact:true}).click();await expect(panel.getByRole('alert')).toContainText('No pudimos consultar las operaciones');
+  s.state.operationsErrorStatus=422;s.state.operationsError=true;await panel.getByRole('button',{name:'Actualizar',exact:true}).click();await expect(panel.getByRole('alert')).toContainText('No pudimos consultar las operaciones');
   await expect(panel).not.toContainText('No se encontraron');await expect(page.locator('.pending-count')).toHaveCount(0);await operationShot(page,'N-01','error');
   s.state.operationsError=false;await panel.getByRole('button',{name:'Reintentar',exact:true}).click();await expect(panel).toContainText('No se encontraron operaciones canceladas');
   await page.keyboard.press('Escape');await expect(page.getByRole('button',{name:/^Pendientes:/})).toBeFocused();
@@ -512,7 +534,7 @@ for(const viewport of [{width:1440,height:900,theme:'dark'},{width:390,height:84
   await filter.selectOption('COMPLETED');await expect(panel.getByRole('link',{name:'Ver venta #81',exact:true})).toBeVisible();await measure('registradas-lista');
   if(viewport.width===1440)await page.screenshot({path:path.join(evidence,'after-registradas.png')});
   s.state.historical='PREPARED';await filter.selectOption('PREPARED');await expect(panel.getByRole('button',{name:'Revisar preparación',exact:true})).toBeVisible();await measure('preparadas-lista');
-  s.state.operationsError=true;await panel.getByRole('button',{name:'Actualizar',exact:true}).click();await expect(panel.getByRole('alert')).toContainText('No pudimos consultar las operaciones');await measure('error');
+  s.state.operationsErrorStatus=422;s.state.operationsError=true;await panel.getByRole('button',{name:'Actualizar',exact:true}).click();await expect(panel.getByRole('alert')).toContainText('No pudimos consultar las operaciones');await measure('error');
   await page.keyboard.press('Escape');expect(await draft(page)).toEqual(before);expect(s.writes).toEqual([]);clean(s);
   await writeFile(path.join(evidence,'after-'+viewport.width+'.json'),JSON.stringify({viewport,measurements,before,after:await draft(page),reads:s.reads,writes:s.writes},null,2));
 });
@@ -574,7 +596,7 @@ for(const type of ['RECEIPT','INVOICE'])test('C-04 electronic intent '+type+' re
  await page.setViewportSize({width:1440,height:900});const s=await setup(page);s.state.allowCheckout=true;s.state.electronic=true;s.state.creationLost=true;s.state.document='pending';await page.goto('/pos');await purchaseB(page);const c=await cOpen(page);
  await c.getByRole('button',{name:type==='RECEIPT'?'Boleta electrónica':'Factura electrónica',exact:true}).click();await c.getByLabel(/^Serie de comprobante/).selectOption(type==='RECEIPT'?'22':'21');if(type==='INVOICE'){await c.getByLabel(/^RUC/).fill('20123456789');await c.getByLabel(/^Razón social/).fill('Cliente sintético');}
  await c.getByRole('button',{name:'Confirmar venta',exact:true}).click();const delivery=page.getByRole('dialog',{name:'Venta #81 · Registrada',exact:true});await expect(delivery).toBeVisible();await expect(delivery).toContainText(type==='RECEIPT'?'Boleta electrónica':'Factura electrónica');await delivery.getByRole('button',{name:'Actualizar estado documental',exact:true}).click();await expect(delivery).toContainText('documento pendiente');await checkoutShot(page,type==='INVOICE'?'post-sale-electronic-pending':'post-sale-receipt-pending','C-04 '+type+' solicitado, venta confirmada, documento pendiente');
- const writes=[...s.writes];s.state.document='error';await delivery.getByRole('button',{name:'Actualizar estado documental',exact:true}).click();await expect(delivery).toContainText('no pudo verificarse');if(type==='INVOICE')await checkoutShot(page,'document-read-error','C-04 error documental con resultado comercial intacto');s.state.document='REJECTED';await delivery.getByRole('button',{name:'Actualizar estado documental',exact:true}).click();await expect(delivery).toContainText('Rechazado · Beta · pruebas');await expect(delivery).not.toContainText('CDR');expect(s.writes).toEqual(writes);expect(writes).toEqual(['POST /api/v1/sales/operations','POST /api/v1/sales','POST /api/v1/billing/documents/from-sale/81']);clean(s);
+ const writes=[...s.writes];s.state.documentErrorStatus=422;s.state.document='error';await delivery.getByRole('button',{name:'Actualizar estado documental',exact:true}).click();await expect(delivery).toContainText('no pudo verificarse');if(type==='INVOICE')await checkoutShot(page,'document-read-error','C-04 error documental con resultado comercial intacto');s.state.document='REJECTED';await delivery.getByRole('button',{name:'Actualizar estado documental',exact:true}).click();await expect(delivery).toContainText('Rechazado · Beta · pruebas');await expect(delivery).not.toContainText('CDR');expect(s.writes).toEqual(writes);expect(writes).toEqual(['POST /api/v1/sales/operations','POST /api/v1/sales','POST /api/v1/billing/documents/from-sale/81']);clean(s);
 });
 
 test('C-05 uncertain result keeps its UUID through refresh and only recovers by GET',async({page})=>{

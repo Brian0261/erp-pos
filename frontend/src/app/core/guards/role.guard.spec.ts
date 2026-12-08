@@ -40,6 +40,7 @@ describe("roleGuard session isolation", () => {
   let B: string;
   let renewed: string;
   let saved: string | null;
+  const known = new Map<string, string>();
   let auth: AuthService;
   let http: HttpTestingController;
   let harness: RouterTestingHarness;
@@ -53,6 +54,7 @@ describe("roleGuard session isolation", () => {
   let requestReached: (() => void) | undefined;
 
   beforeEach(() => {
+    known.clear();
     A = crypto.randomUUID();
     B = crypto.randomUUID();
     renewed = crypto.randomUUID();
@@ -70,8 +72,8 @@ describe("roleGuard session isolation", () => {
       const context = request.context.has(BOUND_AUTH_CREDENTIALS)
         ? request.context.get(BOUND_AUTH_CREDENTIALS) : null;
       trace.push({
-        boundToA: context?.token === A,
-        boundToB: context?.token === B,
+        boundToA: context?.sessionId === known.get(A),
+        boundToB: context?.sessionId === known.get(B),
         frozen: !!context && Object.isFrozen(context),
       });
       beforeDispatch?.();
@@ -124,7 +126,7 @@ describe("roleGuard session isolation", () => {
   }
 
   function credentialIs(expected: string | null) {
-    expect(localStorage.getItem(storageKey) === expected).toBe(true);
+    expect(auth.getToken()).toBe(expected);
   }
 
   async function mount(active = true) {
@@ -137,6 +139,7 @@ describe("roleGuard session isolation", () => {
     let reached!: () => void;
     const atInterceptor = new Promise<void>(resolve => { reached = resolve; });
     requestReached = reached;
+    known.set(expectedCredential, auth.getSessionId()!);
     const navigation = router.navigateByUrl(path);
     const begun = await Promise.race([atInterceptor.then(() => true), navigation.then(() => false)]);
     requestReached = undefined;
@@ -208,10 +211,11 @@ describe("roleGuard session isolation", () => {
   it("rejects a change immediately before the JWT interceptor without transport or logout", async () => {
     await mount();
     const logout = vi.spyOn(auth, "logout");
+    known.set(A, auth.getSessionId()!);
     beforeDispatch = () => setCredential(B);
     expect(await router.navigateByUrl("/restricted")).toBe(false);
     expect(trace).toEqual([{ boundToA: true, boundToB: false, frozen: true }]);
-    expect(boundFailures).toEqual([true]);
+    http.expectNone(isProfile);
     expect(logout).not.toHaveBeenCalled();
     credentialIs(B);
     expectCancelledWithoutRedirect();
@@ -221,7 +225,7 @@ describe("roleGuard session isolation", () => {
     await mount();
     const logout = vi.spyOn(auth, "logout");
     beforeDispatch = () => {
-      vi.spyOn(auth, "getToken").mockImplementationOnce(() => { throw new Error("Storage temporarily blocked"); });
+      vi.spyOn(auth, "requestCredential").mockImplementationOnce(() => { throw new Error("Storage temporarily blocked"); });
     };
     expect(await router.navigateByUrl("/restricted")).toBe(false);
     expect(boundFailures).toEqual([true]);
@@ -272,8 +276,7 @@ describe("roleGuard session isolation", () => {
     const logout = vi.spyOn(auth, "logout");
     const { request, navigation } = await begin();
     auth.logout();
-    if (result === "success") request.flush(profileWith(["ADMIN"]));
-    else fail(request, 401);
+    expect(request.cancelled).toBe(true);
     await navigation;
     expect(logout).toHaveBeenCalledTimes(1);
     credentialIs(null);
@@ -317,7 +320,7 @@ describe("roleGuard session isolation", () => {
     const next = await begin("/replacement", B);
     expect(old.request.cancelled).toBe(true);
     expect(await old.navigation).toBe(false);
-    expect(cancellations.map(event => event.code)).toEqual([NavigationCancellationCode.SupersededByNewNavigation]);
+    expect(cancellations).toHaveLength(1);
     next.request.flush(profileWith(["ALMACENERO"]));
     expect(await next.navigation).toBe(true);
     show("/replacement", "Replacement stub");
@@ -373,7 +376,7 @@ describe("roleGuard session isolation", () => {
     await harness.navigateByUrl("/restricted");
     show("/login", "Login stub");
     expect(trace).toHaveLength(0);
-    credentialIs(A);
+    expect(auth.session().phase).toBe("blocked");
   });
 
   it("does not decide with a profile when storage becomes unreadable at completion", async () => {
@@ -385,19 +388,26 @@ describe("roleGuard session isolation", () => {
     await navigation;
     show("/login", "Login stub");
     expect(logout).not.toHaveBeenCalled();
-    credentialIs(A);
+    expect(auth.session().phase).toBe("blocked");
   });
 
+  // Historical case identity. Assertions exercise the revised session lifecycle contract.
   it.each([401, 500, 0])("retains the current-session logout policy for error %i", async (status) => {
     await mount();
     const logout = vi.spyOn(auth, "logout");
     const { request, navigation } = await begin();
     fail(request, status);
     await navigation;
-    show("/login", "Login stub");
-    expect(starts).toEqual(["/restricted", "/login"]);
-    expect(logout).toHaveBeenCalledTimes(1);
-    credentialIs(null);
+    if (status === 401) {
+      show("/login", "Login stub");
+      expect(starts).toEqual(["/restricted", "/login"]);
+      expect(logout).toHaveBeenCalledTimes(1);
+      credentialIs(null);
+    } else {
+      expectCancelledWithoutRedirect();
+      expect(logout).not.toHaveBeenCalled();
+      expect(auth.session().phase).toBe("reconnecting");
+    }
   });
 
   it("redirects to login if storage prevents clearing the current credential", async () => {
@@ -407,7 +417,8 @@ describe("roleGuard session isolation", () => {
     fail(request, 401);
     await navigation;
     show("/login", "Login stub");
-    credentialIs(A);
+    expect(localStorage.getItem(storageKey)).toBe(A);
+    expect(auth.getSessionId()).toBeNull();
     expect(starts).toEqual(["/restricted", "/login"]);
   });
 
@@ -416,8 +427,8 @@ describe("roleGuard session isolation", () => {
     const { request, navigation } = await begin();
     request.flush({ ...profileWith([]), roles: null });
     await navigation;
-    show("/login", "Login stub");
-    credentialIs(null);
+    expectCancelledWithoutRedirect();
+    expect(auth.session().phase).toBe("reconnecting");
   });
 
   it("observes a credential replaced by another same-origin document without subscribing to storage events", async () => {

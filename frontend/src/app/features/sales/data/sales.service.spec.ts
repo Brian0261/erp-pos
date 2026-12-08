@@ -16,7 +16,7 @@ describe('SalesService optional bound HTTP context', () => {
     payments: [{ paymentMethod: 'CASH', amount: 10 }] };
   beforeEach(() => {
     TestBed.configureTestingModule({ providers: [provideHttpClient(withInterceptors([jwtInterceptor])), provideHttpClientTesting(),
-      { provide: AuthService, useValue: { getToken: () => token } }] });
+      { provide: AuthService, useValue: { getSessionId: () => token, requestCredential: () => ({ owner: token, token }) } }] });
     service = TestBed.inject(SalesService); http = TestBed.inject(HttpTestingController);
   });
   afterEach(() => http.verify());

@@ -31,7 +31,7 @@ describe("POS batch snapshot read contract", () => {
     const context = createBoundAuthContext("synthetic-verified-token");
     service.snapshot(Array.from({ length:201 },(_,i)=>i+1),7,context).subscribe();
     const requests=http.match(r=>r.url.endsWith("/pos/products/snapshot"));expect(requests.length).toBe(2);
-    for(const request of requests){expect(request.request.method).toBe("GET");expect(request.request.context.get(BOUND_AUTH_CREDENTIALS)?.token).toBe("synthetic-verified-token");request.flush([]);}
+    for(const request of requests){expect(request.request.method).toBe("GET");expect(request.request.context.get(BOUND_AUTH_CREDENTIALS)?.sessionId).toBe("synthetic-verified-token");request.flush([]);}
   });
   it("does not send a request for an empty cart", () => {
     service.snapshot([], 7).subscribe(result => expect(result).toStrictEqual([]));

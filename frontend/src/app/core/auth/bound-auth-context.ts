@@ -1,7 +1,7 @@
 import { HttpContext, HttpContextToken } from '@angular/common/http';
 
 interface BoundCredentials {
-  readonly token: string;
+  readonly sessionId: string;
 }
 
 // In-memory HTTP metadata only. Never add this context to a business payload or draft.
@@ -14,9 +14,9 @@ export class BoundAuthSessionError extends Error {
   }
 }
 
-export function createBoundAuthContext(token: string | null): HttpContext {
-  if (!token || token !== token.trim() || /[\r\n]/.test(token)) {
+export function createBoundAuthContext(sessionId: string | null): HttpContext {
+  if (!sessionId || sessionId !== sessionId.trim() || /[\r\n]/.test(sessionId)) {
     throw new BoundAuthSessionError();
   }
-  return new HttpContext().set(BOUND_AUTH_CREDENTIALS, Object.freeze({ token }));
+  return new HttpContext().set(BOUND_AUTH_CREDENTIALS, Object.freeze({ sessionId }));
 }

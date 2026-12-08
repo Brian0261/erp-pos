@@ -27,7 +27,7 @@ function event(id = 71, status: OutboxEventResponse["status"] = "FAILED", retryC
 }
 
 function assertOwner(request: TestRequest): void {
-  expect(request.request.context.get(BOUND_AUTH_CREDENTIALS)?.token === owner).toBe(true);
+  expect(request.request.context.get(BOUND_AUTH_CREDENTIALS)?.sessionId === TestBed.inject(AuthService).getSessionId()).toBe(true);
   expect(request.request.headers.get("Authorization") === "Bearer " + owner).toBe(true);
 }
 
@@ -62,7 +62,8 @@ describe("S9 Outbox detail ownership", () => {
     router = await RouterTestingHarness.create();
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    await navigator.locks.request(key, () => {});
     try {
       http.verify();
     } finally {
@@ -253,13 +254,16 @@ describe("S9 Outbox detail ownership", () => {
   );
 
   it("requires a successful state query and new explicit action after a failed recovery", async () => {
-    const page = await start();
-    retry(page).flush(null, { status: 504, statusText: "Gateway Timeout" });
+    let page = await start();
+    retry(page).flush(null, { status: 408, statusText: "Synthetic timeout" });
     byId().flush(null, { status: 503, statusText: "Unavailable" });
-    expect(page.errorMessage).toContain("Consultar estado actual");
+    expect(TestBed.inject(AuthService).session().phase).toBe("reconnecting");
     page.markPublished();
     noWrites();
-    page.refreshEvent();
+    await router.navigateByUrl("/outside");
+    TestBed.inject(AuthService).requireVerification();
+    page = await go(71);
+    profile();
     byId().flush(event(71, "FAILED", 2));
     expect(page.resultUncertain).toBe(true);
     noWrites();
@@ -295,6 +299,7 @@ describe("S9 Outbox detail ownership", () => {
   it("retires the view on 403 without suggesting a resend", async () => {
     const page = await start();
     retry(page).flush(null, { status: 403, statusText: "Forbidden" });
+    http.expectOne(r => r.url.endsWith("/auth/me")).flush(admin);
     expect(page.canView).toBe(false);
     expect(page.event).toBeNull();
     expect(page.resultUncertain).toBe(false);

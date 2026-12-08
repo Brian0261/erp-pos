@@ -16,9 +16,10 @@ import { BillingSeriesService } from "./data/billing-series.service";
 
 class FakeAuthService {
   readonly credentialChanges$ = EMPTY;
-  getToken() {
+  getSessionId() {
     return "synthetic-series-admin";
   }
+  session() { return { phase: 'active' }; }
 
   me() {
     return of({
@@ -283,6 +284,18 @@ describe("BillingSeriesPageComponent fiscal intent with real HTTP boundaries", (
     list().flush(rows);
   }
 
+  function reopenAfterVerification(updated = rows) {
+    const auth = TestBed.inject(AuthService);
+    expect(auth.session().phase).toBe("reconnecting");
+    fixture.destroy();
+    auth.requireVerification();
+    fixture = TestBed.createComponent(BillingSeriesPageComponent);
+    page = fixture.componentInstance;
+    fixture.detectChanges();
+    profile().flush(admin);
+    list().flush(updated);
+  }
+
   function prepareCreate(isActive: boolean, series = "B003") {
     page.openCreateForm();
     page.form.patchValue({ series, active: isActive });
@@ -438,7 +451,7 @@ describe("BillingSeriesPageComponent fiscal intent with real HTTP boundaries", (
       if (event === "logout") {
         TestBed.inject(AuthService).logout();
       } else if (event === "unreadable") {
-        vi.spyOn(TestBed.inject(AuthService), "getToken").mockImplementation(() => { throw new Error("unreadable"); });
+        vi.spyOn(TestBed.inject(AuthService), "getSessionId").mockImplementation(() => { throw new Error("unreadable"); });
       } else if (event === "cross-document A-B-A") {
         deliverStorageChange(replacement);
         deliverStorageChange(owner);
@@ -502,9 +515,10 @@ describe("BillingSeriesPageComponent fiscal intent with real HTTP boundaries", (
     const pending = page.submit();
     profile().flush({}, { status: 503, statusText: "Unavailable" });
     await pending;
+    withoutWritesOrReads();
+    reopenAfterVerification();
     expect(page.showForm).toBe(true);
     expect(page.form.controls.series.value).toBe("B003");
-    expect(page.errorMessage).toContain("verificar el permiso");
     withoutWritesOrReads();
   });
 
@@ -516,7 +530,8 @@ describe("BillingSeriesPageComponent fiscal intent with real HTTP boundaries", (
     await pending;
     expect(page.canManage).toBe(false);
     expect(page.seriesRows).toEqual([]);
-    expect(page.permissionMessage).toContain("No se pudo autorizar");
+    expect(page.permissionMessage).toContain("sesión");
+    expect(TestBed.inject(AuthService).getToken()).toBe(owner);
     withoutWritesOrReads();
   });
 
@@ -607,7 +622,8 @@ describe("BillingSeriesPageComponent fiscal intent with real HTTP boundaries", (
       if (outcome === 200) write.flush({ ...active, currentNumber: 15, version: 4 });
       else write.flush({ message: "El proximo correlativo es invalido" }, { status: outcome, statusText: "Synthetic" });
       await pending;
-      if (outcome !== 409) list().flush([active, { ...historical, version: 4 }]);
+      if (outcome === 503) reopenAfterVerification([active, { ...historical, version: 4 }]);
+      else if (outcome !== 409) list().flush([active, { ...historical, version: 4 }]);
       expect(page.showForm).toBe(true);
       expect(page.editingId).toBe(8);
       expect(page.form.controls.currentNumber.value).toBe(33);
@@ -670,9 +686,14 @@ describe("BillingSeriesPageComponent fiscal intent with real HTTP boundaries", (
       else if (failure === "server") write.flush({}, { status: 503, statusText: "Unavailable" });
       else write.flush({ version: 7 }, { status: 201, statusText: "Created" });
       await pending;
-      list().flush(rows);
+      if (failure === "invalid body") {
+        list().flush(rows);
+        expect(page.errorMessage).toContain("No se pudo comprobar");
+      } else {
+        withoutWritesOrReads();
+        reopenAfterVerification();
+      }
       expect(page.successMessage).toBe("");
-      expect(page.errorMessage).toContain("No se pudo comprobar");
       withoutWritesOrReads();
 
       page.form.patchValue({ currentNumber: 32 });
@@ -706,7 +727,7 @@ describe("BillingSeriesPageComponent fiscal intent with real HTTP boundaries", (
     request("PUT", "/billing/series/8").flush({}, { status: 504, statusText: "Gateway Timeout" });
     await pending;
     const current = { ...historical, version: 4, currentNumber: 41 };
-    list().flush([active, current]);
+    reopenAfterVerification([active, current]);
     withoutWritesOrReads();
     const again = page.activate(current);
     expect(dialog.currentState?.confirmText).toBe("Confirmar nuevo intento");

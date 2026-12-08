@@ -46,7 +46,8 @@ describe('Cash register report ownership', () => {
     http = TestBed.inject(HttpTestingController);
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    await navigator.locks.request(key, () => {});
     try {
       expect(writes).toBe(0);
       http.verify();
@@ -60,7 +61,7 @@ describe('Cash register report ownership', () => {
   const get = (suffix: string) => http.expectOne(request => request.method === 'GET' && request.url.endsWith(suffix));
   const fail = (request: TestRequest, status: number) => request.flush(null, { status, statusText: 'Respuesta sintética' });
   const owns = (request: TestRequest, actor: string) =>
-    request.request.context.get(BOUND_AUTH_CREDENTIALS)?.token === actor &&
+    request.request.context.get(BOUND_AUTH_CREDENTIALS)?.sessionId === TestBed.inject(AuthService).getSessionId() &&
     request.request.headers.get('Authorization') === 'Bearer ' + actor;
 
   function shift(next: string) {
@@ -213,7 +214,7 @@ describe('Cash register report ownership', () => {
     const last = get('/reports/cash-registers/71');
     expect(() => fail(first, 503)).toThrow(/cancelled/i);
     expect(() => second.flush(report(742))).toThrow(/cancelled/i);
-    fail(last, 503);
+    fail(last, 422);
     fixture.detectChanges();
     expect(view.report).toBeNull();
     expect(root.querySelector('[role=alert]')?.textContent).toBeTruthy();
@@ -248,7 +249,15 @@ describe('Cash register report ownership', () => {
     fixture.detectChanges();
     expect(view.canView).toBe(false);
     expect(view.report).toBeNull();
-    expect(root.querySelector('[role=alert]')?.textContent).toContain('permiso ya no están vigentes');
+    const auth = TestBed.inject(AuthService);
+    if (status === 403) {
+      get(me).flush(profile(a, 'ADMIN'));
+      expect(auth.getToken()).toBe(a);
+      expect(root.querySelector('[role=alert]')?.textContent).toContain('permiso ya no están vigentes');
+    } else {
+      expect(auth.getSessionId()).toBeNull();
+      expect(root.querySelector('[role=alert]')?.textContent).toContain('La sesión cambió');
+    }
     http.expectNone(request => request.url.includes('/reports/cash-registers/'));
   });
 });

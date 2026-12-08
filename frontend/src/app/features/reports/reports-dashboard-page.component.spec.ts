@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { provideZonelessChangeDetection } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
-import { EMPTY, Subject, finalize, share } from 'rxjs';
+import { EMPTY, Subject, finalize, firstValueFrom, share } from 'rxjs';
 import { UserProfile } from '../../core/auth/auth.models';
 import { AuthService } from '../../core/auth/auth.service';
 import { ReportsDashboardPageComponent } from './reports-dashboard-page.component';
@@ -33,7 +33,7 @@ describe('ReportsDashboardPageComponent', () => {
       providers: [
         provideZonelessChangeDetection(),
         provideRouter([]),
-        { provide: AuthService, useValue: { credentialChanges$: EMPTY, getToken: () => 'synthetic-existing-reports-owner', me: () => profile.asObservable() } },
+        { provide: AuthService, useValue: { credentialChanges$: EMPTY, getSessionId: () => 'synthetic-existing-reports-owner', me: () => profile.asObservable() } },
       ],
     });
     fixture = TestBed.createComponent(ReportsDashboardPageComponent);
@@ -178,7 +178,8 @@ describe('S2 Reports dashboard ownership in Chromium', () => {
     http = TestBed.inject(HttpTestingController);
   });
 
-  afterEach(() => {
+  afterEach(async () => {
+    await navigator.locks.request(key, () => {});
     try { http.verify(); }
     finally {
       TestBed.resetTestingModule();
@@ -214,20 +215,22 @@ describe('S2 Reports dashboard ownership in Chromium', () => {
     expect(fixture.componentInstance.cards).toEqual([]);
   });
 
-  it.each([false, true])('S2 C2 drops dashboard profile A after same-document login B, error=%s', failed => {
+  it.each([false, true])('S2 C2 drops dashboard profile A after same-document login B, error=%s', async failed => {
     keepProfileResponse = true;
     const fixture = start();
     const request = http.expectOne(profileUrl);
     const context = request.request.context.get(BOUND_AUTH_CREDENTIALS);
+    const initial = auth.getSessionId();
     expect(request.request.headers.get('Authorization')).toBe('Bearer ' + owner);
-    auth.login({ usernameOrEmail: 'synthetic', password: 'synthetic-only' }).subscribe();
+    const committed = firstValueFrom(auth.login({ usernameOrEmail: 'synthetic', password: 'synthetic-only' }));
     http.expectOne('/api/v1/auth/login').flush({ accessToken: replacement, tokenType: 'Bearer', expiresAt: '2032-12-31T00:00:00Z', user: profile });
+    await committed;
     expect(profileReleased).toHaveBeenCalledTimes(1);
     expect(request.cancelled).toBe(false);
     if (failed) request.flush({}, { status: 401, statusText: 'Synthetic' });
     else request.flush(profile);
     fixture.detectChanges();
-    expect.soft(context?.token).toBe(owner);
+    expect.soft(context?.sessionId).toBe(initial);
     expectInactive(fixture);
     expect(auth.getToken()).toBe(replacement);
   });
@@ -292,11 +295,13 @@ describe('S2 Reports dashboard ownership in Chromium', () => {
     fixture.autoDetectChanges();
     await fixture.whenStable();
     expect(fixture.nativeElement.querySelectorAll('.report-card')).toHaveLength(8);
-    fixture.ngZone!.run(() => {
-      auth.login({ usernameOrEmail: 'synthetic', password: 'synthetic-only' }).subscribe();
+    const committed = fixture.ngZone!.run(() => {
+      const login = firstValueFrom(auth.login({ usernameOrEmail: 'synthetic', password: 'synthetic-only' }));
       http.expectOne('/api/v1/auth/login').flush({ accessToken: replacement, tokenType: 'Bearer',
         expiresAt: '2032-12-31T00:00:00Z', user: profile });
+      return login;
     });
+    await committed;
     await fixture.whenStable();
     expectInactive(fixture);
     http.expectNone(profileUrl);

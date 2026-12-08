@@ -39,7 +39,7 @@ describe("Sales list query and trusted document presentation", () => {
     await TestBed.configureTestingModule({ providers: [
       provideZonelessChangeDetection(), provideRouter([{ path: "ventas", component: SalesPageComponent }]),
       { provide: SalesService, useValue: sales },
-      { provide: AuthService, useValue: { credentialChanges$: EMPTY, getToken: () => token, me: () => of({ id: "qa", username: "synthetic", roles }) } },
+      { provide: AuthService, useValue: { credentialChanges$: EMPTY, getSessionId: () => token, me: () => of({ id: "qa", username: "synthetic", roles }) } },
     ] }).compileComponents();
     harness = await RouterTestingHarness.create();
   });
@@ -70,7 +70,7 @@ describe("Sales list query and trusted document presentation", () => {
     expect(text()).toContain("Nota de venta");
     expect(text()).toContain("No fiscal · Sin comprobante electrónico");
     expect(text()).not.toContain("PDF");
-    expect(sales.listPage.mock.lastCall![1].get(BOUND_AUTH_CREDENTIALS)?.token).toBe(token);
+    expect(sales.listPage.mock.lastCall![1].get(BOUND_AUTH_CREDENTIALS)?.sessionId).toBe(token);
   });
 
   it("shows fiscal truth independently of commercial status", async () => {

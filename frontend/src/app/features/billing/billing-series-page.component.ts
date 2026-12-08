@@ -2,7 +2,7 @@ import { CommonModule } from "@angular/common";
 import { HttpContext, HttpErrorResponse } from "@angular/common/http";
 import { ChangeDetectorRef, Component, HostListener, OnDestroy, OnInit, inject } from "@angular/core";
 import { FormBuilder, ReactiveFormsModule, Validators } from "@angular/forms";
-import { EMPTY, Subject, finalize, from, lastValueFrom, map, switchMap, take, takeUntil } from "rxjs";
+import { EMPTY, Subject, finalize, from, lastValueFrom, map, switchMap, take, takeUntil, tap } from "rxjs";
 
 import { AuthService } from "../../core/auth/auth.service";
 import {
@@ -19,6 +19,7 @@ import {
   ElectronicDocumentType,
 } from "./data/billing.models";
 import { BillingSeriesService } from "./data/billing-series.service";
+import { SeriesRecoveryService } from "./data/series-recovery.service";
 import { toHttpErrorMessage } from "./data/http-error-message";
 
 type SeriesOperation =
@@ -31,6 +32,8 @@ interface SeriesIntent {
   readonly draft: string;
   readonly revision: number;
   dispatched: boolean;
+  actor: string | null;
+  outcomeKnown: boolean;
 }
 
 const STALE_SERIES_INTENT =
@@ -702,6 +705,8 @@ export class BillingSeriesPageComponent implements OnInit, OnDestroy {
   private intent: SeriesIntent | null = null;
   private draftRevision = 0;
   private readonly uncertainSeries = new Set<string>();
+  private readonly recovery = inject(SeriesRecoveryService);
+  private verifiedActor: string | null = null;
 
   permissionMessage = "";
   errorMessage = "";
@@ -751,7 +756,7 @@ export class BillingSeriesPageComponent implements OnInit, OnDestroy {
 
   ngOnInit(): void {
     try {
-      this.viewContext = createBoundAuthContext(this.authService.getToken());
+      this.viewContext = createBoundAuthContext(this.authService.getSessionId());
     } catch {
       this.retireView("No se pudo validar la sesión. Vuelve a abrir Series.");
       return;
@@ -768,7 +773,9 @@ export class BillingSeriesPageComponent implements OnInit, OnDestroy {
           return;
         }
         this.canManage = true;
+        this.verifiedActor = user.id;
         this.form.enable();
+        this.restoreEditor(user.id);
         this.loadSeries();
         this.changeDetector.markForCheck();
       },
@@ -781,14 +788,15 @@ export class BillingSeriesPageComponent implements OnInit, OnDestroy {
 
   @HostListener("window:storage", ["$event"])
   onStorageChange(event: StorageEvent): void {
-    const owner = this.viewContext?.get(BOUND_AUTH_CREDENTIALS)?.token;
+    const owner = this.viewContext?.get(BOUND_AUTH_CREDENTIALS)?.sessionId;
     if (owner && event.storageArea === localStorage
-      && (event.key === null || (event.key === "erp_pos_token" && event.newValue !== owner))) {
+      && (event.key === null || event.key === "erp_pos_token")) {
       this.retireView("La sesión de Series cambió. Vuelve a abrir la pantalla.");
     }
   }
 
   ngOnDestroy(): void {
+    this.saveEditor();
     this.destroyed = true;
     this.viewContext = null;
     this.retired$.next();
@@ -984,10 +992,10 @@ export class BillingSeriesPageComponent implements OnInit, OnDestroy {
   }
 
   private ownsView(): boolean {
-    const owner = this.viewContext?.get(BOUND_AUTH_CREDENTIALS)?.token;
+    const owner = this.viewContext?.get(BOUND_AUTH_CREDENTIALS)?.sessionId;
     if (this.destroyed || !owner) return false;
     try {
-      if (this.authService.getToken() === owner) return true;
+      if (this.authService.getSessionId() === owner) return true;
     } catch {
       // Treat an unreadable credential like a replaced credential.
     }
@@ -996,6 +1004,7 @@ export class BillingSeriesPageComponent implements OnInit, OnDestroy {
   }
 
   private retireView(message: string): void {
+    this.saveEditor();
     this.viewContext = null;
     this.retired$.next();
     this.canManage = false;
@@ -1009,6 +1018,21 @@ export class BillingSeriesPageComponent implements OnInit, OnDestroy {
     this.errorMessage = "";
     this.permissionMessage = message;
     this.changeDetector.markForCheck();
+  }
+
+  private saveEditor(): void {
+    if (this.verifiedActor && this.showForm && this.authService.session().phase === 'reconnecting') {
+      this.recovery.saveDraft(this.verifiedActor, { row: this.editingRow, value: this.form.getRawValue() });
+    }
+  }
+
+  private restoreEditor(actor: string): void {
+    for (const key of this.recovery.reviewKeys(actor) ?? []) this.uncertainSeries.add(key);
+    const draft = this.recovery.takeDraft(actor);
+    if (!draft) return;
+    if (draft.row) this.edit(draft.row);
+    else this.openCreateForm();
+    this.form.patchValue(draft.value);
   }
 
   private canPrepare(): boolean {
@@ -1049,7 +1073,10 @@ export class BillingSeriesPageComponent implements OnInit, OnDestroy {
     if (!context) return;
     this.errorMessage = "";
     this.successMessage = "";
-    const intent: SeriesIntent = { operation, draft: this.captureDraft(), revision: this.draftRevision, dispatched: false };
+    const intent: SeriesIntent = {
+      operation, draft: this.captureDraft(), revision: this.draftRevision,
+      dispatched: false, actor: null, outcomeKnown: false,
+    };
     this.intent = intent;
     try {
       if (!this.canDispatch(intent)) return;
@@ -1083,8 +1110,15 @@ export class BillingSeriesPageComponent implements OnInit, OnDestroy {
             return EMPTY;
           }
           if (!this.canDispatch(intent)) return EMPTY;
+          intent.actor = profile.id;
           intent.dispatched = true;
-          return this.sendSeriesOperation(operation, context);
+          return this.sendSeriesOperation(operation, context).pipe(tap({
+            next: accepted => { intent.outcomeKnown = accepted; },
+            error: error => {
+              intent.outcomeKnown = error instanceof BoundAuthSessionError
+                || (error instanceof HttpErrorResponse && [400, 401, 403, 404, 409, 412, 422, 428].includes(error.status));
+            },
+          }));
         }),
         takeUntil(this.retired$),
       ), { defaultValue: undefined });
@@ -1094,6 +1128,9 @@ export class BillingSeriesPageComponent implements OnInit, OnDestroy {
     } catch (error) {
       if (this.ownsIntent(intent)) this.handleSeriesFailure(intent, error);
     } finally {
+      if (intent.dispatched && intent.actor && !intent.outcomeKnown) {
+        this.recovery.recordUncertain(intent.actor, this.operationKeys(operation));
+      }
       if (this.intent === intent) {
         this.intent = null;
         this.changeDetector.markForCheck();

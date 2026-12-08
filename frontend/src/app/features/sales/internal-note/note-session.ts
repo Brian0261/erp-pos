@@ -15,7 +15,7 @@ export class NoteSession implements OnDestroy {
   readonly phase = signal<NotePhase>("idle");
   readonly error = signal(""); readonly message = signal("");
   format: NoteFormat = "a4";
-  private credential = this.auth.getToken();
+  private credential = this.auth.getSessionId();
   private version = 0; private destroyed = false;
   private readonly readInvalidated = new Subject<void>();
   private requestedSaleId: number | null = null;
@@ -31,9 +31,9 @@ export class NoteSession implements OnDestroy {
   }
   private checkSession(): void {
     if (this.destroyed) return;
-    if (this.credential !== this.auth.getToken()) {
+    if (this.credential !== this.auth.getSessionId()) {
       this.zone.run(() => {
-        this.advanceVersion(); this.clear(); this.credential = this.auth.getToken();
+        this.advanceVersion(); this.clear(); this.credential = this.auth.getSessionId();
         this.error.set("La sesión cambió. Vuelve a abrir la venta con la sesión actual."); this.phase.set("error");
       });
     }
@@ -45,7 +45,7 @@ export class NoteSession implements OnDestroy {
     this.readInvalidated.next();
     return version;
   }
-  private valid(version: number, token: string): boolean { return !this.destroyed && version === this.version && token === this.auth.getToken(); }
+  private valid(version: number, token: string): boolean { return !this.destroyed && version === this.version && token === this.auth.getSessionId(); }
   invalidate(): void {
     this.advanceVersion(); this.requestedSaleId = null; this.clear();
     this.error.set(""); this.message.set(""); this.phase.set("idle");
@@ -53,7 +53,7 @@ export class NoteSession implements OnDestroy {
   isReadyFor(id: number, requirePdf = true): boolean {
     return !this.destroyed && Number.isSafeInteger(id) && id > 0 && this.requestedSaleId === id
       && this.note()?.id === id && this.phase() === "ready" && !this.error()
-      && !!this.credential && this.credential === this.auth.getToken()
+      && !!this.credential && this.credential === this.auth.getSessionId()
       && (!requirePdf || (this.documentSaleId === id && !!this.url()));
   }
   private clear(): void {
@@ -65,7 +65,7 @@ export class NoteSession implements OnDestroy {
     if (!Number.isSafeInteger(id) || id <= 0) {
       this.error.set("Identificador de venta no válido."); this.phase.set("error"); return;
     }
-    const version = this.version, token = this.auth.getToken(); this.credential = token; this.requestedSaleId = id;
+    const version = this.version, token = this.auth.getSessionId(); this.credential = token; this.requestedSaleId = id;
     this.phase.set("reading");
     if (!token) { this.failed({ status: 401 }); return; }
     try {
@@ -91,7 +91,7 @@ export class NoteSession implements OnDestroy {
     const win = action === "download" ? null : window.open("", "_blank");
     if (action !== "download" && !win) { this.message.set("Ventana bloqueada. Permite ventanas de este sitio o descarga el PDF."); return; }
     if (win) { win.opener = null; this.windows.set(win, null); }
-    const version = this.advanceVersion(), token = this.auth.getToken();
+    const version = this.advanceVersion(), token = this.auth.getSessionId();
     if (!token) { this.failed({ status: 401 }); return; }
     this.phase.set("reading"); this.error.set(""); this.message.set("");
     try {

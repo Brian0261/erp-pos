@@ -216,13 +216,13 @@ export class SalesReportPageComponent implements OnInit, OnDestroy, DoCheck {
   private request = new Subscription();
   private profile = new Subscription();
   private current(generation = this.generation): boolean {
-    return !this.destroyed && generation === this.generation && !!this.credential && this.credential === this.authService.getToken();
+    return !this.destroyed && generation === this.generation && !!this.credential && this.credential === this.authService.getSessionId();
   }
   ngDoCheck(): void { this.checkSession(); }
   @HostListener("window:storage")
   @HostListener("window:focus")
   checkSession(): void {
-    if (!this.credential || this.credential === this.authService.getToken()) return;
+    if (!this.credential || this.credential === this.authService.getSessionId()) return;
     this.credential = null;
     this.generation++; this.request.unsubscribe(); this.profile.unsubscribe(); this.report = null; this.canView = false; this.loading = false;
     this.permissionMessage = "La sesión cambió. Vuelve a abrir el reporte.";
@@ -244,7 +244,7 @@ export class SalesReportPageComponent implements OnInit, OnDestroy, DoCheck {
   ) {}
 
   ngOnInit(): void {
-    this.credential = this.authService.getToken();
+    this.credential = this.authService.getSessionId();
     if (!this.credential) { this.permissionMessage = "Inicia sesión para consultar el reporte."; return; }
     this.profile.add(this.authService.credentialChanges$.subscribe(() => this.checkSession()));
     this.profile.add(this.authService.me(createBoundAuthContext(this.credential)).subscribe({

@@ -103,7 +103,7 @@ export class PosSaleNoteComponent implements DoCheck, OnDestroy {
   @Output() readonly closed = new EventEmitter<void>();
   @Input() set delivery(value: PosConfirmedDelivery | null) {
     if (!value) { this.visible = false; return; }
-    if (value.credential !== this.auth.getToken()) return;
+    if (value.credential !== this.auth.getSessionId()) return;
     const key = JSON.stringify([value.credential, value.operationId, value.saleId]);
     if (key === this.previousKey) return;
     this.previousKey = key; this.current = value; this.visible = true;
@@ -129,16 +129,16 @@ export class PosSaleNoteComponent implements DoCheck, OnDestroy {
   }
   @HostListener("window:storage")
   checkSession(): void {
-    if (this.current && this.current.credential !== this.auth.getToken()) {
+    if (this.current && this.current.credential !== this.auth.getSessionId()) {
       this.generation++; this.reads.unsubscribe(); this.current = null; this.visible = false; this.documentPresentation = null; this.documentPhase = "idle";
       this.changeDetector.markForCheck();
     }
   }
   private valid(generation: number, delivery: PosConfirmedDelivery): boolean {
-    return !this.destroyed && this.current === delivery && this.generation === generation && delivery.credential === this.auth.getToken();
+    return !this.destroyed && this.current === delivery && this.generation === generation && delivery.credential === this.auth.getSessionId();
   }
   get busy(): boolean { return ["reading", "generating", "slow"].includes(this.session.phase()); }
-  get ready(): boolean { return !!this.current && this.current.credential === this.auth.getToken() && this.session.isReadyFor(this.current.saleId, false); }
+  get ready(): boolean { return !!this.current && this.current.credential === this.auth.getSessionId() && this.session.isReadyFor(this.current.saleId, false); }
   formatTotal(total: number): string { return this.currency.format(total); }
   close(startNew = false): void {
     this.visible = false;
@@ -146,13 +146,13 @@ export class PosSaleNoteComponent implements DoCheck, OnDestroy {
     clearTimeout(this.focusTimer);
     this.focusTimer = setTimeout(() => { if (!this.destroyed) { if (startNew) this.newSale.emit(); else this.closed.emit(); } }, 0);
   }
-  changeFormat(value: string): void { if (["a4", "ticket58", "ticket80"].includes(value) && this.current?.credential === this.auth.getToken()) void this.session.changeFormat(value as NoteFormat); }
+  changeFormat(value: string): void { if (["a4", "ticket58", "ticket80"].includes(value) && this.current?.credential === this.auth.getSessionId()) void this.session.changeFormat(value as NoteFormat); }
   output(action: "print" | "download"): void { if (this.ready) void this.session.output(action); }
-  retryNote(): void { if (this.current?.credential === this.auth.getToken()) void this.session.load(this.current.saleId, false); }
+  retryNote(): void { if (this.current?.credential === this.auth.getSessionId()) void this.session.load(this.current.saleId, false); }
   refreshDocument(): void {
     this.reads.unsubscribe(); this.reads = new Subscription(); const generation = ++this.generation, delivery = this.current;
     this.documentPresentation = null; this.documentPhase = "idle";
-    if (!delivery || delivery.receiptType === "TICKET" || delivery.credential !== this.auth.getToken()) return;
+    if (!delivery || delivery.receiptType === "TICKET" || delivery.credential !== this.auth.getSessionId()) return;
     this.documentPhase = "reading";
     this.reads.add(this.documents.listBySaleId(delivery.saleId, createBoundAuthContext(delivery.credential)).subscribe({
       next: rows => {

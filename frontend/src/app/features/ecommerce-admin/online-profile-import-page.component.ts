@@ -1,3 +1,4 @@
+import { injectSessionIntent } from "../../core/auth/session-intent";
 import { CommonModule } from "@angular/common";
 import { ChangeDetectorRef, inject, Component, ElementRef, ViewChild } from "@angular/core";
 import { RouterLink } from "@angular/router";
@@ -508,6 +509,7 @@ import { toHttpErrorMessage } from "./data/http-error-message";
     ]
 })
 export class OnlineProfileImportPageComponent {
+  private readonly captureSessionIntent = injectSessionIntent();
   @ViewChild("fileInput") private fileInput?: ElementRef<HTMLInputElement>;
 
   readonly previewPageSize = 50;
@@ -721,6 +723,7 @@ export class OnlineProfileImportPageComponent {
     }
 
     const importableRows = this.preview.createRows + this.preview.updateRows;
+    const ownsIntent = this.captureSessionIntent();
     const confirmed = await this.confirmDialogService.confirm({
       title: "Confirmar importacion de perfiles online",
       description:
@@ -732,7 +735,7 @@ export class OnlineProfileImportPageComponent {
       variant: "warning",
     });
 
-    if (!confirmed) {
+    if (!confirmed || !ownsIntent()) {
       return;
     }
 

@@ -1,0 +1,59 @@
+import { provideHttpClient } from '@angular/common/http';
+import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
+import { TestBed } from '@angular/core/testing';
+import { firstValueFrom } from 'rxjs';
+import { expect, it, vi } from 'vitest';
+
+import { AuthService } from './auth.service';
+
+it('publishes both completed logins even when their synthetic credentials are identical', async () => {
+  const storageKey = 'erp_pos_token';
+  const original = localStorage.getItem(storageKey);
+  localStorage.removeItem(storageKey);
+  TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+  const auth = TestBed.inject(AuthService);
+  const http = TestBed.inject(HttpTestingController);
+  const observed = vi.fn();
+  const changes = auth.credentialChanges$.subscribe(observed);
+  try {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const done = firstValueFrom(auth.login({ usernameOrEmail: 'synthetic', password: 'synthetic-only' }));
+      const submitted = http.expectOne({ method: 'POST', url: '/api/v1/auth/login' });
+      submitted.flush({ accessToken: 'synthetic-unchanged-credential' });
+      await done;
+      expect(auth.getToken()).toBe('synthetic-unchanged-credential');
+    }
+    http.verify();
+    expect(observed).toHaveBeenCalledTimes(2);
+  } finally {
+    changes.unsubscribe();
+    TestBed.resetTestingModule();
+    if (original === null) localStorage.removeItem(storageKey);
+    else localStorage.setItem(storageKey, original);
+  }
+});
+
+it('publishes a new verification boundary on a cached-document restore', async () => {
+  const storageKey = 'erp_pos_token';
+  const original = localStorage.getItem(storageKey);
+  localStorage.removeItem(storageKey);
+  TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+  const auth = TestBed.inject(AuthService);
+  const http = TestBed.inject(HttpTestingController);
+  const observed = vi.fn();
+  const changes = auth.credentialChanges$.subscribe(observed);
+  try {
+    const done = firstValueFrom(auth.login({ usernameOrEmail: 'synthetic', password: 'synthetic-only' }));
+    http.expectOne({ method: 'POST', url: '/api/v1/auth/login' }).flush({ accessToken: 'synthetic-lifecycle' });
+    await done;
+    observed.mockClear();
+    window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));
+    expect(observed.mock.calls).toEqual([[undefined]]);
+    http.verify();
+  } finally {
+    changes.unsubscribe();
+    TestBed.resetTestingModule();
+    if (original === null) localStorage.removeItem(storageKey);
+    else localStorage.setItem(storageKey, original);
+  }
+});

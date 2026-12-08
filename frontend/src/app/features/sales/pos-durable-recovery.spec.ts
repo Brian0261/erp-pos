@@ -24,7 +24,7 @@ describe("A durable POS recovery", () => {
   let fixture: ReturnType<typeof TestBed.createComponent<PosPageComponent>>, page: PosPageComponent;
   let operations: ReturnType<typeof createOperationDouble>;
   let sales: Mocked<Pick<SalesService, "create" | "getById">>;
-  let auth: Mocked<Pick<AuthService, "me" | "getToken">>;
+  let auth: Mocked<Pick<AuthService, "me" | "getSessionId">>;
   let documents: Mocked<Pick<ElectronicDocumentService, "createFromSale" | "listBySaleId" | "generateXml" | "sign" | "send">>;
   let confirm: Mocked<Pick<ConfirmDialogService, "confirm">>;
   let http: HttpTestingController;
@@ -45,7 +45,7 @@ describe("A durable POS recovery", () => {
   beforeEach(async () => {
     sessionStorage.clear(); token = "synthetic-owner-token";
     auth = {
-      getToken: vi.fn<AuthService["getToken"]>(() => token),
+      getSessionId: vi.fn<AuthService["getSessionId"]>(() => token),
       me: vi.fn<AuthService["me"]>().mockReturnValue(of(owner)),
     };
     operations = createOperationDouble();
@@ -212,7 +212,7 @@ describe("A durable POS recovery", () => {
     expect(interval.mock.calls.some(args => args[1] === 200)).toBe(true);
     expect(fixture.isStable()).toBe(true); expect(TestBed.inject(NgZone).hasPendingMacrotasks).toBe(false);
     expect(sales.getById).toHaveBeenCalledExactlyOnceWith(77, expect.any(HttpContext));
-    expect(sales.getById.mock.calls[0]![1]!.get(BOUND_AUTH_CREDENTIALS)?.token).toBe("synthetic-owner-token");
+    expect(sales.getById.mock.calls[0]![1]!.get(BOUND_AUTH_CREDENTIALS)?.sessionId).toBe("synthetic-owner-token");
     expect(operations.prepare).toHaveBeenCalledTimes(1); expect(sales.create).toHaveBeenCalledTimes(1);
     expect(documents.createFromSale).not.toHaveBeenCalled();
   });
@@ -375,7 +375,7 @@ describe("A durable POS recovery", () => {
     page.finalizeSale(); await settle(); expect(sales.create).not.toHaveBeenCalled();
     const call = operations.prepare.mock.lastCall!;
     expect(call[0].command!.confirmedTotal).toBe(10); expect(call[0].receiptIntent).toStrictEqual({ receiptType: "TICKET", payload: null });
-    expect(call[1].get(BOUND_AUTH_CREDENTIALS)?.token).toBe("synthetic-owner-token");
+    expect(call[1].get(BOUND_AUTH_CREDENTIALS)?.sessionId).toBe("synthetic-owner-token");
     prepared.next(preparedOperation(call[0])); prepared.complete(); await settle();
     expect(sales.create).toHaveBeenCalledExactlyOnceWith(call[0].command!, call[1]); expect(page.lastSaleId).toBe(77);
     expect(documents.createFromSale).not.toHaveBeenCalled();

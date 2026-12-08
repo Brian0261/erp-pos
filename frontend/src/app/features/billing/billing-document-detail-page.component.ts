@@ -1,3 +1,4 @@
+import { injectSessionIntent } from "../../core/auth/session-intent";
 import { CommonModule } from "@angular/common";
 import { ChangeDetectorRef, Component, OnInit, inject } from "@angular/core";
 import { ActivatedRoute, RouterLink } from "@angular/router";
@@ -543,6 +544,7 @@ import { ConfirmDialogService } from "../../shared/dialogs/confirm-dialog.servic
     ]
 })
 export class BillingDocumentDetailPageComponent implements OnInit {
+  private readonly captureSessionIntent = injectSessionIntent();
   document: ElectronicDocumentResponse | null = null;
   historyRows: ElectronicDocumentHistoryResponse[] = [];
   xmlFile: BillingXmlResponse | null = null;
@@ -852,6 +854,7 @@ export class BillingDocumentDetailPageComponent implements OnInit {
       return;
     }
 
+    const ownsIntent = this.captureSessionIntent();
     const confirmed = await this.confirmDialogService.confirm({
       title: "Generar XML",
       description: this.buildGenerateXmlConfirmationMessage(),
@@ -859,7 +862,7 @@ export class BillingDocumentDetailPageComponent implements OnInit {
       cancelText: "Cancelar",
       variant: "info",
     });
-    if (!confirmed) {
+    if (!confirmed || !ownsIntent()) {
       return;
     }
 
@@ -890,6 +893,7 @@ export class BillingDocumentDetailPageComponent implements OnInit {
       return;
     }
 
+    const ownsIntent = this.captureSessionIntent();
     const confirmed = await this.confirmDialogService.confirm({
       title: "Firmar comprobante",
       description: this.buildSignXmlConfirmationMessage(),
@@ -897,7 +901,7 @@ export class BillingDocumentDetailPageComponent implements OnInit {
       cancelText: "Cancelar",
       variant: "info",
     });
-    if (!confirmed) {
+    if (!confirmed || !ownsIntent()) {
       return;
     }
 
@@ -925,6 +929,7 @@ export class BillingDocumentDetailPageComponent implements OnInit {
       return;
     }
 
+    const ownsIntent = this.captureSessionIntent();
     const confirmed = await this.confirmDialogService.confirm({
       title: "Enviar comprobante",
       description: this.buildSendConfirmationMessage(),
@@ -932,7 +937,7 @@ export class BillingDocumentDetailPageComponent implements OnInit {
       cancelText: "Cancelar",
       variant: "info",
     });
-    if (!confirmed) {
+    if (!confirmed || !ownsIntent()) {
       return;
     }
 

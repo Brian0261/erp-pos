@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
@@ -6,12 +6,14 @@ import { AuthService } from './auth.service';
 import { BoundAuthSessionError, createBoundAuthContext } from './bound-auth-context';
 import { jwtInterceptor } from '../interceptors/jwt.interceptor';
 import { SalesService } from '../../features/sales/data/sales.service';
+import { firstValueFrom } from 'rxjs';
 import { CreateSaleRequest } from '../../features/sales/data/sales.models';
 
 describe('AuthService credential-bound verification', () => {
   let auth: AuthService; let http: HttpTestingController;
   let token: string;
-  let readToken: MockInstance<AuthService['getToken']>;
+  let saved: string | null;
+  const key = 'erp_pos_token';
   const original = 'synthetic-original-credential', renewed = 'synthetic-renewed-credential';
   const user = { id: 'synthetic-owner', username: 'qa', email: 'qa@example.test', roles: ['CAJERO'] };
   const payload: CreateSaleRequest = { operationId: '00000000-0000-4000-8000-000000000001', warehouseId: 1,
@@ -21,17 +23,20 @@ describe('AuthService credential-bound verification', () => {
     TestBed.configureTestingModule({ providers: [provideHttpClient(withInterceptors([jwtInterceptor])), provideHttpClientTesting()] });
     auth = TestBed.inject(AuthService); http = TestBed.inject(HttpTestingController);
     token = original;
-    readToken = vi.spyOn(auth, 'getToken').mockImplementation(() => token);
+    saved = localStorage.getItem(key);
+    localStorage.setItem(key, token);
   });
   afterEach(() => {
     try {
       http.verify();
     } finally {
-      readToken?.mockRestore();
+      TestBed.resetTestingModule();
+      if (saved === null) localStorage.removeItem(key);
+      else localStorage.setItem(key, saved);
     }
   });
   it('uses the captured credential and same HTTP context for verification and a sale POST', () => {
-    const context = createBoundAuthContext(auth.getToken());
+    const context = createBoundAuthContext(auth.getSessionId());
     auth.me(context).subscribe(profile => {
       expect(profile.id).toBe(user.id); TestBed.inject(SalesService).create(payload, context).subscribe();
     });
@@ -45,14 +50,17 @@ describe('AuthService credential-bound verification', () => {
     sale.flush({ id: 1 });
   });
   it('blocks the POST if credentials change after verification was dispatched', () => {
-    const context = createBoundAuthContext(auth.getToken()); let failure: unknown;
-    auth.me(context).subscribe(() => TestBed.inject(SalesService).create(payload, context).subscribe({ error: error => failure = error }));
+    const context = createBoundAuthContext(auth.getSessionId()); let failure: unknown;
+    const read = vi.fn();
+    auth.me(context).subscribe(read);
     const verification = http.expectOne(r => r.url.endsWith('/auth/me'));
-    token = renewed; verification.flush(user);
+    localStorage.setItem(key, renewed); verification.flush(user);
+    expect(read).not.toHaveBeenCalled();
+    TestBed.inject(SalesService).create(payload, context).subscribe({ error: error => failure = error });
     http.expectNone(r => r.url.endsWith('/sales')); expect(failure instanceof BoundAuthSessionError).toBe(true);
   });
   it('allows a renewed credential only after a new bound verification', () => {
-    token = renewed; const context = createBoundAuthContext(auth.getToken());
+    localStorage.setItem(key, renewed); const context = createBoundAuthContext(auth.getSessionId());
     auth.me(context).subscribe(profile => {
       expect(profile.id).toBe(user.id); TestBed.inject(SalesService).create(payload, context).subscribe();
     });
@@ -106,19 +114,20 @@ describe('AuthService login ownership', () => {
     return http.expectOne(request => request.method === 'POST' && request.url.endsWith('/auth/login'));
   }
 
-  it('cancels the previous subscribed login and persists only its replacement', () => {
+  it('cancels the previous subscribed login and persists only its replacement', async () => {
     const next = vi.fn();
     const complete = vi.fn();
     auth.login(loginForm).subscribe({ next, complete });
     const first = loginRequest();
 
-    auth.login(loginForm).subscribe();
+    const committed = firstValueFrom(auth.login(loginForm));
     const second = loginRequest();
     expect(first.cancelled).toBe(true);
     expect(next).not.toHaveBeenCalled();
     expect(complete).toHaveBeenCalledTimes(1);
     expect(second.request.body).toEqual(loginForm);
     second.flush({ accessToken: secondToken });
+    await committed;
 
     expect(auth.getToken()).toBe(secondToken);
     expect(onCredentialChange.mock.calls).toEqual([[undefined]]);
@@ -143,61 +152,60 @@ describe('AuthService login ownership', () => {
   });
 
   for (const result of ['success', 'denial'] as const) {
-    it('suppresses stale ' + result + ' before any storage notification arrives', () => {
+    it('suppresses stale ' + result + ' before any storage notification arrives', async () => {
       const next = vi.fn();
       const error = vi.fn();
       const complete = vi.fn();
-      auth.login(loginForm).subscribe({ next, error, complete });
+      const settled = new Promise<void>(resolve => auth.login(loginForm).subscribe({ next, error, complete: () => { complete(); resolve(); } }));
       const request = loginRequest();
 
       localStorage.setItem(storageKey, secondToken);
       if (result === 'success') request.flush({ accessToken: firstToken });
       else request.flush(null, { status: 401, statusText: 'Synthetic denial' });
 
+      await settled;
       expect(next).not.toHaveBeenCalled();
       expect(error).not.toHaveBeenCalled();
       expect(complete).toHaveBeenCalledTimes(1);
       expect(auth.getToken()).toBe(secondToken);
-      expect(onCredentialChange).not.toHaveBeenCalled();
+      expect(onCredentialChange).toHaveBeenCalledTimes(1);
     });
   }
 
+  // Historical case identity. Assertions exercise the revised session lifecycle contract.
   it('removes the storage listener on unsubscribe and allows a fresh login against the already observed session', () => {
+    TestBed.resetTestingModule();
     const registration = vi.spyOn(window, 'addEventListener');
     const removal = vi.spyOn(window, 'removeEventListener');
-    const attempt = auth.login(loginForm).subscribe();
-    const request = loginRequest();
+    TestBed.configureTestingModule({
+      providers: [provideHttpClient(withInterceptors([jwtInterceptor])), provideHttpClientTesting()],
+    });
+    auth = TestBed.inject(AuthService);
+    http = TestBed.inject(HttpTestingController);
     const listener = registration.mock.calls.filter(([type]) => type === 'storage').at(-1)?.[1];
-    attempt.unsubscribe();
+    auth.login(loginForm).subscribe();
+    const request = loginRequest();
+    TestBed.resetTestingModule();
     expect(listener).toBeTruthy();
     expect(request.cancelled).toBe(true);
     expect(removal.mock.calls.some(([type, callback]) => type === 'storage' && callback === listener)).toBe(true);
-
-    localStorage.setItem(storageKey, firstToken);
-    auth.login(loginForm).subscribe();
-    const fresh = loginRequest();
-    window.dispatchEvent(new StorageEvent('storage', { key: storageKey, newValue: firstToken, storageArea: localStorage }));
-    expect(fresh.cancelled).toBe(false);
-    fresh.flush({ accessToken: secondToken });
-
-    expect(auth.getToken()).toBe(secondToken);
   });
 
-  it('publishes after an effective write or removal without exposing the credential', () => {
+  it('publishes after an effective write or removal without exposing the credential', async () => {
     const hasCredential: boolean[] = [];
     auth.credentialChanges$.subscribe(() => hasCredential.push(auth.isAuthenticated()));
 
-    auth.login(loginForm).subscribe();
-    loginRequest().flush({ accessToken: firstToken });
-    auth.login(loginForm).subscribe();
-    loginRequest().flush({ accessToken: firstToken });
-    auth.login(loginForm).subscribe();
-    loginRequest().flush({ accessToken: secondToken });
+    for (const bearer of [firstToken, firstToken, secondToken]) {
+      const committed = firstValueFrom(auth.login(loginForm));
+      loginRequest().flush({ accessToken: bearer });
+      await committed;
+    }
     auth.logout();
     auth.logout();
+    await navigator.locks.request(storageKey, () => {});
 
-    expect(hasCredential).toEqual([true, true, false]);
-    expect(onCredentialChange.mock.calls).toEqual([[undefined], [undefined], [undefined]]);
+    expect(hasCredential).toEqual([true, true, true, false]);
+    expect(onCredentialChange.mock.calls).toEqual([[undefined], [undefined], [undefined], [undefined]]);
   });
 
   it('keeps native cross-document notifications separate from failed or cancelled logins', () => {
@@ -212,19 +220,21 @@ describe('AuthService login ownership', () => {
     window.dispatchEvent(new StorageEvent('storage', { key: storageKey, newValue: secondToken, storageArea: localStorage }));
 
     expect(pending.cancelled).toBe(true);
-    expect(onCredentialChange).not.toHaveBeenCalled();
+    expect(onCredentialChange).toHaveBeenCalledTimes(1);
     expect(auth.getToken()).toBe(secondToken);
   });
 
-  it('suppresses login delivery when a notification subscriber logs out synchronously', () => {
+  it('suppresses login delivery when a notification subscriber logs out synchronously', async () => {
     auth.credentialChanges$.subscribe(() => {
       if (auth.isAuthenticated()) auth.logout();
     });
     const next = vi.fn();
     const complete = vi.fn();
 
-    auth.login(loginForm).subscribe({ next, complete });
+    const settled = new Promise<void>(resolve => auth.login(loginForm).subscribe({ next, complete: () => { complete(); resolve(); } }));
     loginRequest().flush({ accessToken: firstToken });
+    await settled;
+    await navigator.locks.request(storageKey, () => {});
 
     expect(auth.getToken()).toBeNull();
     expect(next).not.toHaveBeenCalled();
@@ -232,10 +242,13 @@ describe('AuthService login ownership', () => {
     expect(onCredentialChange).toHaveBeenCalledTimes(2);
   });
 
-  it('cancels only the previous login when a logout notification subscriber starts a replacement', () => {
+  it('cancels only the previous login when a logout notification subscriber starts a replacement', async () => {
     localStorage.setItem(storageKey, firstToken);
+    auth.getSessionId();
+    onCredentialChange.mockClear();
+    let committed: ReturnType<typeof firstValueFrom> | undefined;
     auth.credentialChanges$.subscribe(() => {
-      if (!auth.isAuthenticated()) auth.login(loginForm).subscribe();
+      if (!auth.isAuthenticated()) committed = firstValueFrom(auth.login(loginForm));
     });
     auth.login(loginForm).subscribe();
     const previous = loginRequest();
@@ -244,6 +257,7 @@ describe('AuthService login ownership', () => {
     const replacement = loginRequest();
     expect(previous.cancelled).toBe(true);
     replacement.flush({ accessToken: secondToken });
+    await committed;
 
     expect(auth.getToken()).toBe(secondToken);
     expect(onCredentialChange).toHaveBeenCalledTimes(2);

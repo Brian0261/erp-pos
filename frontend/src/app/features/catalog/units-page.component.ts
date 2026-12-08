@@ -1,3 +1,4 @@
+import { injectSessionIntent } from "../../core/auth/session-intent";
 import { CommonModule } from "@angular/common";
 import { ChangeDetectorRef, inject, Component, OnInit } from "@angular/core";
 import { FormBuilder, ReactiveFormsModule, Validators } from "@angular/forms";
@@ -271,6 +272,7 @@ import { ConfirmDialogService } from "../../shared/dialogs/confirm-dialog.servic
     ]
 })
 export class UnitsPageComponent implements OnInit {
+  private readonly captureSessionIntent = injectSessionIntent();
   readonly form = this.formBuilder.group({
     code: ["", [Validators.required, Validators.maxLength(20)]],
     name: ["", [Validators.required, Validators.maxLength(120)]],
@@ -360,6 +362,7 @@ export class UnitsPageComponent implements OnInit {
   }
 
   async changeStatus(unit: Unit, active: boolean): Promise<void> {
+    const ownsIntent = this.captureSessionIntent();
     const confirmed = await this.confirmDialog.confirm({
       title: active ? "Reactivar unidad" : "Desactivar unidad",
       description: active
@@ -371,7 +374,7 @@ export class UnitsPageComponent implements OnInit {
       variant: active ? "warning" : "danger",
     });
 
-    if (!confirmed) {
+    if (!confirmed || !ownsIntent()) {
       return;
     }
 

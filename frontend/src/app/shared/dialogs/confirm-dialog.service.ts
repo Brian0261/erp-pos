@@ -38,10 +38,9 @@ export class ConfirmDialogService {
 
     const activeElement = document.activeElement;
     this.previousFocusTarget = activeElement instanceof HTMLElement ? activeElement : null;
-    this.stateSubject.next({ ...options, loading: options.loading ?? false, open: true });
-
     return new Promise<boolean>((resolve) => {
       this.resolvePending = resolve;
+      this.stateSubject.next({ ...options, loading: options.loading ?? false, open: true });
     });
   }
 
@@ -59,13 +58,14 @@ export class ConfirmDialogService {
     }
 
     const resolve = this.resolvePending;
+    const focusTarget = this.previousFocusTarget;
     this.resolvePending = null;
+    this.previousFocusTarget = null;
     this.stateSubject.next(null);
     resolve(result);
 
     queueMicrotask(() => {
-      this.previousFocusTarget?.focus();
-      this.previousFocusTarget = null;
+      if (!this.resolvePending && focusTarget?.isConnected) focusTarget.focus();
     });
   }
 }

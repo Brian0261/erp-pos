@@ -1,3 +1,4 @@
+import { AuthService } from "../../core/auth/auth.service";
 import { HttpInterceptorFn, provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, TestRequest, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Component, Type, ViewChild, provideZonelessChangeDetection } from '@angular/core';
@@ -30,7 +31,7 @@ const product = (id: number, name: string) => ({
 const result = (items: unknown[] = [], page = 0, total = items.length) =>
   ({ items, content: items, number: page, size: 20, totalPages: total > items.length ? 3 : 1, totalItems: total, totalElements: total, page });
 function bound(r: TestRequest, token = a) {
-  expect(r.request.context.get(BOUND_AUTH_CREDENTIALS)?.token).toBe(token);
+  expect(r.request.context.get(BOUND_AUTH_CREDENTIALS)?.sessionId).toBe(TestBed.inject(AuthService).getSessionId());
   expect(r.request.headers.get('Authorization')).toBe('Bearer ' + token);
   return r;
 }
@@ -68,7 +69,8 @@ function setup() {
     });
     http = TestBed.inject(HttpTestingController);
   });
-  afterEach(() => {
+  afterEach(async () => {
+    await navigator.locks.request(key, () => {});
     try {
       http.verify();
       expect(writeAttempts).toEqual([]);
@@ -192,7 +194,7 @@ describe('ProductsPageComponent read ownership', () => {
     const page = h.mount(ProductsPageComponent);
     expect(page.root.textContent).toContain('Validando permisos');
     bound(h.get(me), b).flush(actor(b, ['ALMACENERO']));
-    bound(h.get('/categories'), b).flush({}, { status: 503, statusText: 'Unavailable' });
+    bound(h.get('/categories'), b).flush({}, { status: 422, statusText: 'Synthetic rejection' });
     bound(h.get('/units'), b).flush([unit]);
     bound(h.get('/products'), b).flush(result([product(7, 'Catálogo vigente')]));
     h.none(statuses);
@@ -214,7 +216,7 @@ describe('ProductsPageComponent read ownership', () => {
     expect(filtered.request.params.get('categoryId')).toBe('5');
     expect(filtered.request.params.get('active')).toBe('true');
     expect(filtered.request.params.get('barcodeStatus')).toBe('WITH_BARCODE');
-    filtered.flush({}, { status: 503, statusText: 'Unavailable' });
+    filtered.flush({ message: 'No se pudo cargar productos' }, { status: 422, statusText: 'Synthetic rejection' });
     page.fixture.detectChanges();
     expect(page.root.querySelector('[role="alert"][data-alert="read"]')?.textContent).toContain('No se pudo cargar productos');
     expect(page.root.querySelector('table')).toBeNull();
@@ -230,7 +232,8 @@ describe('ProductsPageComponent read ownership', () => {
     const page = h.mount(ProductsPageComponent);
     bound(h.get(me)).flush({}, { status: 401, statusText: 'Unauthorized' });
     page.fixture.detectChanges();
-    expect(page.root.querySelector('[role="alert"][data-alert="read"]')?.textContent).toContain('No se pudo validar permisos');
+    expect(TestBed.inject(AuthService).getSessionId()).toBeNull();
+    expect(page.root.textContent).toContain('La sesión cambió');
     expect(page.root.querySelector('form')).toBeNull();
     h.none('/categories');
     h.none('/units');
@@ -238,6 +241,8 @@ describe('ProductsPageComponent read ownership', () => {
   });
 
   it('preserves unbound category and unit calls used by existing consumers', () => {
+    TestBed.inject(AuthService).verifySession().subscribe();
+    bound(h.get(me)).flush(actor(a));
     TestBed.inject(CategoryService).listActive().subscribe();
     TestBed.inject(UnitService).list().subscribe();
     const activeCategories = h.get('/categories');
@@ -307,6 +312,7 @@ describe('ProductsPageComponent action ownership', () => {
   });
 
   afterEach(async () => {
+    await navigator.locks.request(key, () => {});
     try { http.verify(); }
     finally {
       dialog.cancel();
@@ -357,7 +363,10 @@ describe('ProductsPageComponent action ownership', () => {
   it('confirms through the real dialog by keyboard and keeps success through GET reload', async () => {
     const p = start();
     const trigger = p.root.querySelector<HTMLButtonElement>('.action-deactivate')!;
+    await p.fixture.whenStable();
+    await userEvent.click(p.root.querySelector('h1')!);
     trigger.focus();
+    expect(document.activeElement).toBe(trigger);
     await userEvent.keyboard('{Enter}');
     p.fixture.detectChanges();
     await p.fixture.whenStable();
@@ -657,7 +666,15 @@ describe('ProductsPageComponent action ownership', () => {
     const {view} = start();
     beginCreation(view).flush({}, {status: code, statusText: 'Denied'});
     expect(view.actionPending).toBe(false);
-    expect(view.actionError).toContain(code === 401 ? 'sesión expiró' : 'permisos');
+    const auth = TestBed.inject(AuthService);
+    if (code === 401) {
+      expect(auth.getSessionId()).toBeNull();
+      expect(view.canView).toBe(false);
+    } else {
+      read('/auth/me').flush(profile());
+      expect(auth.getToken()).toBe(a);
+      expect(view.actionError).toContain('permisos');
+    }
     expect(writes).toEqual(['POST']);
     noNewReads();
   });
@@ -693,21 +710,32 @@ describe('ProductsPageComponent action ownership', () => {
     expect(writes).toEqual(['POST']);
   });
 
-  it('on a lost POST response keeps uncertainty through empty or failed status GET and until owner retires', () => {
-    const {view} = start();
-    beginCreation(view).error(new ProgressEvent('error'));
-    expect(view.actionUncertain).toBe(true);
-    view.verifyActionOutcome();
+  it('on a lost POST response keeps uncertainty through empty or failed status GET and until owner retires', async () => {
+    let current = start();
+    const auth = TestBed.inject(AuthService);
+    const reopen = async () => {
+      expect(auth.session().phase).toBe('reconnecting');
+      await Promise.resolve();
+      current.fixture.destroy();
+      auth.requireVerification();
+      current = start();
+      expect(current.view.actionUncertain).toBe(true);
+    };
+    beginCreation(current.view).error(new ProgressEvent('error'));
+    noNewReads();
+    await reopen();
+    current.view.verifyActionOutcome();
     read(statuses).flush([status(false)]);
-    expect(view.actionUncertain).toBe(true);
-    view.verifyActionOutcome();
+    expect(current.view.actionUncertain).toBe(true);
+    current.view.verifyActionOutcome();
     read(statuses).flush({}, {status: 503, statusText: 'Unavailable'});
-    expect(view.actionUncertain).toBe(true);
-    view.verifyActionOutcome();
+    noNewReads();
+    await reopen();
+    current.view.verifyActionOutcome();
     const stale = read(statuses);
     replace(b);
     expect(stale.cancelled).toBe(true);
-    expect(view.actionError).toBe('');
+    expect(current.view.actionError).toBe('');
     expect(writes).toEqual(['POST']);
     noNewReads();
   });
@@ -724,6 +752,8 @@ describe('ProductsPageComponent action ownership', () => {
   it('keeps previous service consumers compatible without context', () => {
     const products = TestBed.inject(ProductService);
     const ecommerce = TestBed.inject(EcommerceAdminService);
+    TestBed.inject(AuthService).verifySession().subscribe();
+    read('/auth/me').flush(profile());
     products.getById(7).subscribe();
     products.deactivate(7).subscribe();
     ecommerce.createOnlineProfile(7).subscribe();

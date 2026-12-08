@@ -47,7 +47,17 @@ export function fixture(qa:QaIdentity,n:number):CaseFixture {const row=qa.cases.
 export async function browserApi(page:Page,method:string,path:string,body?:unknown):Promise<{status:number;body:any;noStore:string|null}>{
   return page.evaluate(async({method,path,body})=>{
     if(!path.startsWith("/api/"))throw Error("QA_RELATIVE_API_REQUIRED");
-    const token=localStorage.getItem("erp_pos_token");
+    const raw = localStorage.getItem("erp_pos_token");
+    let token = raw;
+    if (raw?.startsWith("{")) {
+      const record: { version?: unknown; instanceId?: unknown; accessToken?: unknown } = JSON.parse(raw);
+      if (record.version !== 1 || typeof record.instanceId !== "string"
+          || !/^[0-9a-f-]{36}$/i.test(record.instanceId) || typeof record.accessToken !== "string") {
+        throw Error("QA_SESSION_RECORD_INVALID");
+      }
+      token = record.accessToken;
+    }
+    if (token !== null && (!token || /\s/.test(token))) throw Error("QA_SESSION_RECORD_INVALID");
     const response=await fetch(path,{method,headers:{"Content-Type":"application/json",...(token?{Authorization:`Bearer ${token}`}:{})},...(body===undefined?{}:{body:JSON.stringify(body)})});
     return {status:response.status,body:await response.json(),noStore:response.headers.get("cache-control")};
   },{method,path,body});

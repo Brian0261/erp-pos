@@ -1,5 +1,5 @@
 import { CommonModule } from "@angular/common";
-import { ChangeDetectorRef, Component, DoCheck, HostListener, OnDestroy, OnInit, inject } from "@angular/core";
+import { ChangeDetectorRef, Component, DoCheck, HostListener, OnDestroy, OnInit, effect, inject, untracked } from "@angular/core";
 import {
   NavigationEnd,
   Router,
@@ -10,10 +10,9 @@ import {
 import { filter, Subscription } from "rxjs";
 
 import { AuthService } from "../../core/auth/auth.service";
-import { BoundAuthSessionError, createBoundAuthContext } from "../../core/auth/bound-auth-context";
 import { UserProfile } from "../../core/auth/auth.models";
-import { PosStateService } from "../../features/sales/data/pos-state.service";
 import { ConfirmDialogComponent } from "../dialogs/confirm-dialog.component";
+import { ConfirmDialogService } from "../dialogs/confirm-dialog.service";
 
 type AppRole = "ADMIN" | "CAJERO" | "ALMACENERO" | "SUPERVISOR";
 type UiTheme = "light" | "dark";
@@ -514,7 +513,19 @@ const ROLES_ECOMMERCE_ADMIN: AppRole[] = ["ADMIN", "SUPERVISOR"];
         </header>
 
         <main class="content">
-          <router-outlet></router-outlet>
+          @if (canRenderContent()) {
+            @if (session().reason === 'permission') {
+              <p role="status">La acción se denegó. Se actualizaron tus permisos.</p>
+            }
+            @for (generation of [session().generation]; track generation) {
+              <router-outlet></router-outlet>
+            }
+          } @else {
+            <p role="status">{{ sessionStatus }}</p>
+            @if (session().phase === 'reconnecting') {
+              <button type="button" (click)="retryVerification()">Verificar sesión</button>
+            }
+          }
         </main>
       </section>
 
@@ -1369,8 +1380,8 @@ const ROLES_ECOMMERCE_ADMIN: AppRole[] = ["ADMIN", "SUPERVISOR"];
     ]
 })
 export class LayoutComponent implements OnInit, OnDestroy, DoCheck {
-  currentUser: UserProfile | null = null;
-  primaryRole = "N/A";
+  get currentUser(): UserProfile | null { return this.authService.verifiedProfile(); }
+  get primaryRole(): string { return this.currentUser?.roles[0] || "N/A"; }
   isSidebarCompact = false;
   isUserMenuOpen = false;
   activeTheme: UiTheme = "light";
@@ -1752,8 +1763,72 @@ export class LayoutComponent implements OnInit, OnDestroy, DoCheck {
   constructor(
     private readonly authService: AuthService,
     private readonly router: Router,
-    private readonly posStateService: PosStateService,
-  ) {}
+  ) {
+    effect(() => {
+      const { phase, reason } = this.authService.session();
+      if (phase === 'reconnecting' && reason === 'uncertain') untracked(() => this.authService.resumeAfterUncertainWrite());
+    });
+    effect(() => {
+      const profile = this.currentUser;
+      this.refreshSidebarNodesForView();
+      this.changeDetector.markForCheck();
+      if (profile && (this.priorResource || !this.routeAllowed(profile)) && !this.router.currentNavigation()) {
+        void this.router.navigate(['/dashboard'], { replaceUrl: true });
+      }
+    });
+  }
+
+  session() { return this.authService.session(); }
+  private readonly confirmation = inject(ConfirmDialogService);
+  private loginRedirectPending = false;
+  private priorResource = false;
+  get currentSectionLabel(): string {
+    const section = this.router.url.split('?')[0].split('/').filter(Boolean)[0] || 'dashboard';
+    return this.sectionLabels[section] || 'ERP POS';
+  }
+
+  canRenderContent(): boolean {
+    const { phase, reason } = this.session();
+    // After a lost write the same verified instance keeps its view while admission is blocked and the
+    // profile is verified again. Any retirement clears the profile and removes the view.
+    const owned = phase === 'active' || (phase === 'reconnecting' && reason === 'uncertain');
+    return owned && this.currentUser !== null && !this.priorResource && this.routeAllowed(this.currentUser);
+  }
+
+  get sessionStatus(): string {
+    const { phase, reason } = this.session();
+    if (phase === 'blocked') return 'No se pudo verificar el almacenamiento de la sesión. Vuelve a iniciar sesión.';
+    if (phase === 'reconnecting' && reason === 'uncertain') {
+      return 'No se pudo confirmar el resultado. Verifica la sesión y consulta el estado antes de volver a enviar la operación.';
+    }
+    if (phase === 'reconnecting') return 'No se pudo verificar la conexión. Verifica la sesión para continuar.';
+    if (reason === 'permission') return 'Verificando tus permisos. La acción anterior se detuvo.';
+    if (reason === 'changed') return 'La sesión cambió. Verificando la identidad actual.';
+    return 'Verificando la sesión.';
+  }
+
+  retryVerification(): void {
+    this.authService.requireVerification();
+  }
+
+  private routeAllowed(profile: UserProfile): boolean {
+    let route = this.router.routerState.snapshot.root.firstChild;
+    while (route) {
+      const roles = route.data['allowedRoles'] as readonly string[] | undefined;
+      if (roles?.length && !profile.roles.some(role => roles.includes(role))) return false;
+      route = route.firstChild;
+    }
+    return true;
+  }
+
+  private hasRouteParameters(): boolean {
+    let route = this.router.routerState.snapshot.root.firstChild;
+    while (route) {
+      if (route.paramMap.keys.length) return true;
+      route = route.firstChild;
+    }
+    return false;
+  }
 
   ngOnInit(): void {
     this.restoreThemePreference();
@@ -1766,8 +1841,10 @@ export class LayoutComponent implements OnInit, OnDestroy, DoCheck {
         ),
       )
       .subscribe(() => {
+        if (!this.hasRouteParameters()) this.priorResource = false;
         this.refreshProfileContext();
         this.ensureActiveGroupExpanded();
+        this.changeDetector.markForCheck();
       });
     this.subscriptions.add(navigationSub);
     this.subscriptions.add(this.authService.credentialChanges$.subscribe(() => this.refreshProfileContext()));
@@ -1786,48 +1863,26 @@ export class LayoutComponent implements OnInit, OnDestroy, DoCheck {
     if (this.destroyed) return;
     let owner: string | null;
     try {
-      owner = this.authService.getToken();
+      owner = this.authService.getSessionId();
     } catch {
       owner = null;
     }
-    if (owner === this.profileOwner) return;
+    if (owner === this.profileOwner && (owner !== null || this.session().generation === 0)) return;
     this.profileOwner = owner;
+    this.priorResource = this.session().reason === 'changed' && this.hasRouteParameters();
     this.profileRead.unsubscribe();
     this.profileRead = new Subscription();
-    this.currentUser = null;
-    this.primaryRole = "N/A";
     this.closeUserMenu();
+    this.confirmation.cancel();
     this.refreshSidebarNodesForView();
     this.closeRailFlyout();
     this.changeDetector.markForCheck();
-    if (!owner) return;
-    let context;
-    try {
-      context = createBoundAuthContext(owner);
-    } catch (error) {
-      if (error instanceof BoundAuthSessionError) return;
-      throw error;
+    if (!owner) {
+      if (this.session().phase !== 'reconnecting') this.redirectToLogin();
+      return;
     }
-    const read = this.profileRead;
-    const isCurrent = () => {
-      try {
-        return !this.destroyed && this.profileRead === read && this.authService.getToken() === owner;
-      } catch {
-        return false;
-      }
-    };
-    read.add(this.authService.me(context).subscribe({
-      next: user => {
-        if (!isCurrent()) return;
-        this.currentUser = user;
-        this.primaryRole = user.roles?.[0] || "N/A";
-        this.refreshSidebarNodesForView();
-        this.changeDetector.markForCheck();
-      },
-      error: error => {
-        if (isCurrent() && !(error instanceof BoundAuthSessionError)) this.logout();
-      },
-    }));
+    if (this.session().phase === 'reconnecting' || this.currentUser) return;
+    this.profileRead.add(this.authService.verifySession().subscribe());
   }
 
   ngOnDestroy(): void {
@@ -1900,13 +1955,6 @@ export class LayoutComponent implements OnInit, OnDestroy, DoCheck {
     return (this.currentUser?.username || "U").trim().charAt(0).toUpperCase() || "U";
   }
 
-  get currentSectionLabel(): string {
-    const activeSection =
-      this.router.url.split("?")[0].split("/").filter(Boolean)[0] ||
-      "dashboard";
-    return this.sectionLabels[activeSection] || "ERP POS";
-  }
-
   toggleSidebarCompact(): void {
     if (!this.canToggleCompactMode) {
       return;
@@ -1976,9 +2024,19 @@ export class LayoutComponent implements OnInit, OnDestroy, DoCheck {
   }
 
   logout(): void {
-    this.posStateService.clearAll();
     this.authService.logout();
-    this.router.navigate(["/login"]);
+    this.redirectToLogin();
+  }
+
+  private redirectToLogin(): void {
+    if (this.loginRedirectPending) return;
+    this.loginRedirectPending = true;
+    void this.router.navigate(["/login"], {
+      replaceUrl: true,
+      state: { sessionNotice: this.session().reason === 'ended'
+        ? 'Tu sesión terminó. Vuelve a iniciar sesión.'
+        : this.session().phase === 'blocked' ? this.sessionStatus : undefined },
+    }).finally(() => { this.loginRedirectPending = false; });
   }
 
   toggleUserMenu(): void {

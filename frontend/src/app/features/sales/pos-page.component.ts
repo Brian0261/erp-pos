@@ -414,9 +414,9 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
   }
   async confirmDiscardCart(): Promise<void> {
     if (!this.cart.length || this.preventPendingEdit()) return;
-    const fingerprint = this.checkoutFingerprint(), token = this.authService.getToken();
+    const fingerprint = this.checkoutFingerprint(), token = this.authService.getSessionId();
     const confirmed = await this.confirmDialog.confirm({ title: "Descartar carrito", description: "Se quitarán los productos y pagos de este borrador editable. ¿Deseas continuar?", confirmText: "Descartar carrito", cancelText: "Conservar carrito", variant: "warning" });
-    if (confirmed && !this.destroyed && !this.submitting && !this.confirmingSale && token === this.authService.getToken() && fingerprint === this.checkoutFingerprint()) this.cancelSale();
+    if (confirmed && !this.destroyed && !this.submitting && !this.confirmingSale && token === this.authService.getSessionId() && fingerprint === this.checkoutFingerprint()) this.cancelSale();
   }
   currentUserId: string | null = null;
   searchResults: PosProductResponse[] = [];
@@ -563,7 +563,7 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
     if (this.searchOwner.current() && this.activeSearch && !this.matchesSearch(this.activeSearch)) {
       this.invalidateSearch();
     }
-    if (this.recoveredResult && (this.recoveredResult.credential !== this.authService.getToken()
+    if (this.recoveredResult && (this.recoveredResult.credential !== this.authService.getSessionId()
         || this.recoveredResult.owner !== this.currentUserId)) this.dismissRecoveryResult();
     if (this.pendingSaleRequest || this.receiptRecovery || this.pendingOwnerBlocked) return;
     if ((this.cartCheckFingerprint && this.cartCheckFingerprint !== this.cartVerificationFingerprint())
@@ -651,14 +651,14 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
 
     const draft = this.posStateService.load();
 
+    if (draft?.userId && this.currentUserId && draft.userId !== this.currentUserId) {
+      this.foreignDraftPreserved = true;
+      this.initializeEmptyDraft(null, false);
+      this.warningMessage = "La sesión actual puede consultar sus propias operaciones en el servidor.";
+      return;
+    }
+
     if (draft?.pendingSaleRequest || draft?.receiptRecovery) {
-      if (this.currentUserId && draft.userId && draft.userId !== this.currentUserId) {
-        // Do not display or overwrite another actor's local fallback. This actor works through durable server operations.
-        this.foreignDraftPreserved = true;
-        this.initializeEmptyDraft(null, false);
-        this.warningMessage = "La sesión actual puede consultar sus propias operaciones en el servidor.";
-        return;
-      }
       if (!this.currentUserId || draft.userId !== this.currentUserId
           || (draft.receiptRecovery && (draft.receiptRecovery.userId !== this.currentUserId
             || !draft.receiptRecovery.operationId
@@ -674,17 +674,6 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
     if (!this.currentCashSession) {
       this.posStateService.clearAll();
       this.initializeEmptyDraft(draft?.lastWarehouseId ?? null, false);
-      return;
-    }
-
-    if (
-      draft &&
-      draft.userId &&
-      this.currentUserId &&
-      draft.userId !== this.currentUserId
-    ) {
-      this.posStateService.clearAll();
-      this.initializeEmptyDraft(draft.lastWarehouseId, true);
       return;
     }
 
@@ -823,7 +812,8 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
   }
 
   private persistDraftState(): boolean {
-    if (this.foreignDraftPreserved || this.pendingOwnerBlocked || this.isHydratingDraft || !this.currentUserId
+    if (!this.searchOwner.current() || this.foreignDraftPreserved || this.pendingOwnerBlocked
+        || this.isHydratingDraft || !this.currentUserId
         || (this.receiptRecovery && !this.receiptRecoveryOwnerMatches())
         || (!this.currentCashSession && !this.pendingSaleRequest && !this.receiptRecovery)) {
       return false;
@@ -1734,6 +1724,8 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
       receiptType: this.receiptType, payload: this.buildElectronicDocumentPayload(), customerAddress: this.receiptCustomerAddress,
       saleId: null, documentId: null, creationState: "NOT_STARTED" });
     const fingerprint = this.checkoutFingerprint();
+    const ownerSession = this.authService.getSessionId();
+    if (!ownerSession) return;
     this.confirmingSale = true;
     const decision = fromCheckoutReview ? Promise.resolve(true) : this.confirmDialog.confirm({
       title: "Confirmar venta",
@@ -1744,7 +1736,7 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
       variant: "info",
     });
     void decision.then((confirmed) => {
-      if (!confirmed) {
+      if (!confirmed || this.destroyed || this.authService.getSessionId() !== ownerSession) {
         return;
       }
       if (fromCheckoutReview && (this.destroyed || !this.isCheckoutModalOpen)) return;
@@ -1761,7 +1753,7 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
 
       this.receiptRecovery = receipt;
       this.bindRecovery(this.currentCashSession?.id ?? null);
-      this.deliveryCandidate = { operationId: payload.operationId, token: this.authService.getToken()! };
+      this.deliveryCandidate = { operationId: payload.operationId, token: ownerSession };
       this.submitConfirmedSale(payload);
     }).finally(() => {
       this.confirmingSale = false;
@@ -1809,10 +1801,10 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
           receiptIntent: { receiptType: this.receiptRecovery!.receiptType as "TICKET" | "RECEIPT" | "INVOICE", payload: this.receiptRecovery!.payload } }, context).pipe(
             catchError(error => {
               // Only the prepare response, for the same actor/UUID and still-bound credential, may certify absence.
-              this.preparationRejected = !this.destroyed && this.authService.getToken() === context.get(BOUND_AUTH_CREDENTIALS)?.token
+              this.preparationRejected = !this.destroyed && this.authService.getSessionId() === context.get(BOUND_AUTH_CREDENTIALS)?.sessionId
                 && this.pendingSaleRequest === payload && !!this.receiptRecovery?.userId
                 && isSalePreparationRejected(error, payload.operationId, this.receiptRecovery.userId);
-              this.rejectedPreparationToken = this.preparationRejected ? context.get(BOUND_AUTH_CREDENTIALS)!.token : null;
+              this.rejectedPreparationToken = this.preparationRejected ? context.get(BOUND_AUTH_CREDENTIALS)!.sessionId : null;
               return throwError(() => error);
             }),
             switchMap(operation => {
@@ -1827,7 +1819,7 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
               preparationConfirmed = true;
               this.preparedOnServer = true;
               this.recoveryBinding!.originalCashId = operation.cashRegisterSessionId;
-              if (this.authService.getToken() !== context.get(BOUND_AUTH_CREDENTIALS)?.token) throw new BoundAuthSessionError();
+              if (this.authService.getSessionId() !== context.get(BOUND_AUTH_CREDENTIALS)?.sessionId) throw new BoundAuthSessionError();
               return this.salesService.create(payload, context);
             }));
         return prepare;
@@ -1838,7 +1830,7 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
           this.lastSaleId = sale.id;
           this.receiptRecovery = immutableReceiptRecovery({ ...this.receiptRecovery!, saleId: sale.id });
           this.bindRecovery(this.recoveryBinding?.originalCashId ?? null);
-          if (this.deliveryCandidate?.operationId === payload.operationId && this.deliveryCandidate.token === this.authService.getToken()
+          if (this.deliveryCandidate?.operationId === payload.operationId && this.deliveryCandidate.token === this.authService.getSessionId()
               && sale.status === "COMPLETED" && Number.isSafeInteger(sale.id) && sale.id > 0 && Number.isFinite(sale.totalAmount)) {
             this.confirmedDelivery = Object.freeze({ operationId: payload.operationId, saleId: sale.id, totalAmount: sale.totalAmount,
               credential: this.deliveryCandidate.token, receiptType: this.receiptRecovery.receiptType });
@@ -1919,14 +1911,18 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
   retryMissingPreparation(): void {
     if (!this.preparationMissing || !this.pendingSaleRequest || this.submitting || this.confirmingSale) return;
     const payload = this.pendingSaleRequest;
+    const owner = this.authService.getSessionId();
     this.confirmingSale = true;
     void this.confirmDialog.confirm({ title: "Preparar la misma operación", description: "Se conservarán identidad, importes y comprobante. Solo después de confirmar la preparación se enviará el checkout.",
-      confirmText: "Preparar y cobrar", cancelText: "Conservar", variant: "warning" }).then(ok => { if (ok) this.submitConfirmedSale(payload); }).finally(() => this.confirmingSale = false);
+      confirmText: "Preparar y cobrar", cancelText: "Conservar", variant: "warning" }).then(ok => {
+        if (ok && owner && !this.destroyed && this.authService.getSessionId() === owner &&
+            this.pendingSaleRequest === payload) this.submitConfirmedSale(payload);
+      }).finally(() => this.confirmingSale = false);
   }
 
   discardRejectedPreparation(): void {
     const payload = this.pendingSaleRequest, recovery = this.receiptRecovery;
-    const token = this.authService.getToken();
+    const token = this.authService.getSessionId();
     if (!this.preparationRejected || token !== this.rejectedPreparationToken || !payload || !recovery || !this.receiptRecoveryOwnerMatches()
         || this.submitting || this.confirmingSale) return;
     this.confirmingSale = true;
@@ -1934,7 +1930,7 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
       description: "El servidor confirmó que no la guardó. Se conservarán productos, importes y comprobante para corregirlos. No se ejecutará ningún cobro.",
       confirmText: "Descartar y editar", cancelText: "Conservar", variant: "warning" }).then(ok => {
       if (!ok || this.destroyed || !this.requireRecoveryBinding() || !this.preparationRejected || this.pendingSaleRequest !== payload
-          || this.receiptRecovery !== recovery || this.authService.getToken() !== token || !this.receiptRecoveryOwnerMatches()) return;
+          || this.receiptRecovery !== recovery || this.authService.getSessionId() !== token || !this.receiptRecoveryOwnerMatches()) return;
       this.pendingSaleRequest = null; this.receiptRecovery = null; this.preparationRejected = false;
       this.recoveryBinding = null;
       this.rejectedPreparationToken = null;
@@ -1952,7 +1948,7 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
   selectServerOperation(operation: SaleOperation, resume: boolean): void {
     if (this.submitting || this.confirmingSale || operation.origin !== "POS" || this.historicalOperation(operation)) return;
     if (!this.compatibleRecoverySelection(operation)) return;
-    const token = this.authService.getToken(), owner = this.currentUserId;
+    const token = this.authService.getSessionId(), owner = this.currentUserId;
     if (!token || !owner) { this.errorMessage = "Verifica tu sesión antes de recuperar."; return; }
     this.cancelRecoverySelection();
     const selection = { operation: structuredClone(operation), resume, token, owner,
@@ -2048,7 +2044,7 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
   }
 
   private validRecoverySelection(selection: NonNullable<PosPageComponent["recoveryAdoption"]>): boolean {
-    return !this.destroyed && selection.generation === this.selectionGeneration && selection.token === this.authService.getToken()
+    return !this.destroyed && selection.generation === this.selectionGeneration && selection.token === this.authService.getSessionId()
       && selection.owner === this.currentUserId && selection.fingerprint === this.draftContextFingerprint();
   }
 
@@ -2131,7 +2127,7 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
   }
 
   private bindRecovery(originalCashId: number | null): void {
-    const recovery = this.receiptRecovery, token = this.authService.getToken();
+    const recovery = this.receiptRecovery, token = this.authService.getSessionId();
     this.recoveryBinding = recovery?.operationId && recovery.userId && token ? {
       operationId: recovery.operationId, owner: recovery.userId, token, fingerprint: this.recoveryDraftFingerprint(),
       cashId: this.currentCashSession?.id ?? null, originalCashId,
@@ -2168,18 +2164,24 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
   confirmPreparedResume(): void {
     const payload = this.pendingSaleRequest;
     if (!payload || !this.preparedOnServer || this.confirmingSale || this.submitting) return;
+    const owner = this.authService.getSessionId();
     this.confirmingSale = true;
     void this.confirmDialog.confirm({ title: "Reanudar preparación", description: `Se ejecutará esta preparación con su caja e importes originales. Total S/ ${decimalText(moneyCents(payload.confirmedTotal))}.`,
-      confirmText: "Reanudar mismo cobro", cancelText: "Conservar", variant: "warning" }).then(ok => { if (ok && this.pendingSaleRequest === payload) this.submitConfirmedSale(payload, true); }).finally(() => this.confirmingSale = false);
+      confirmText: "Reanudar mismo cobro", cancelText: "Conservar", variant: "warning" }).then(ok => {
+        if (ok && owner && !this.destroyed && this.authService.getSessionId() === owner &&
+            this.pendingSaleRequest === payload) this.submitConfirmedSale(payload, true);
+      }).finally(() => this.confirmingSale = false);
   }
 
   cancelPendingPreparation(): void {
     const recovery = this.receiptRecovery;
     if (!recovery?.operationId || !this.preparedOnServer || this.submitting || this.confirmingSale) return;
+    const owner = this.authService.getSessionId();
     this.confirmingSale = true;
     void this.confirmDialog.confirm({ title: "Cancelar preparación", description: "La identidad quedará cancelada. Podrás revisar el carrito y confirmar una compra nueva de forma explícita.",
       confirmText: "Cancelar preparación", cancelText: "Conservar", variant: "warning" }).then(ok => {
-        if (!ok) return;
+        if (!ok || !owner || this.destroyed || this.authService.getSessionId() !== owner ||
+            this.receiptRecovery !== recovery) return;
         this.submitting = true;
         this.changeDetector.markForCheck();
         this.subscriptions.add(this.withVerifiedIdentity(recovery, context => this.saleOperations.cancel(recovery.operationId!, context)).subscribe({
@@ -2238,7 +2240,7 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
   private withVerifiedIdentity<T>(recovery: PosReceiptRecovery, request: (context: HttpContext) => Observable<T>): Observable<T> {
     return defer(() => {
       let context: HttpContext;
-      const token = this.authService.getToken();
+      const token = this.authService.getSessionId();
       try {
         context = createBoundAuthContext(token);
       } catch {
@@ -2250,11 +2252,11 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
           if (this.destroyed || this.receiptRecovery !== recovery || !recovery.userId || user.id !== recovery.userId || !this.requireRecoveryBinding()) {
             return throwError(() => new BoundAuthSessionError());
           }
-          if (!token || this.authService.getToken() !== token) return throwError(() => new BoundAuthSessionError());
+          if (!token || this.authService.getSessionId() !== token) return throwError(() => new BoundAuthSessionError());
           // A renewed credential may resume only after the original actor was verified again.
           const binding = this.recoveryBinding = { ...this.recoveryBinding!, token };
           return request(context).pipe(map(value => {
-            if (this.destroyed || this.authService.getToken() !== token || this.recoveryBinding !== binding || !this.requireRecoveryBinding()) throw new BoundAuthSessionError();
+            if (this.destroyed || this.authService.getSessionId() !== token || this.recoveryBinding !== binding || !this.requireRecoveryBinding()) throw new BoundAuthSessionError();
             return value;
           }));
         }),
@@ -2329,7 +2331,7 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
   }
 
   private cartVerificationContext(): string {
-    return JSON.stringify([this.authService.getToken(), this.currentUserId, this.currentCashSession?.id, this.cashPhase, this.saleForm.value.warehouseId]);
+    return JSON.stringify([this.authService.getSessionId(), this.currentUserId, this.currentCashSession?.id, this.cashPhase, this.saleForm.value.warehouseId]);
   }
   private cartVerificationFingerprint(): string { return JSON.stringify([this.checkoutFingerprint(), this.cartVerificationContext()]); }
   private cancelCartVerification(): void {
@@ -2346,7 +2348,7 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
       this.checkoutAfterVerification ||= continueToCheckout; return;
     }
     this.cancelCartVerification();
-    const warehouseId = this.saleForm.value.warehouseId, token = this.authService.getToken(), owner = this.currentUserId;
+    const warehouseId = this.saleForm.value.warehouseId, token = this.authService.getSessionId(), owner = this.currentUserId;
     if (!warehouseId || !token || !owner || !this.currentCashSession || this.cashPhase !== "open") {
       this.cartCheckPhase = "blocked"; this.cartCheckMessage = "Verifica la sesión, la caja abierta y el almacén antes de comprobar la compra."; return;
     }
@@ -2552,14 +2554,14 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
 
   get visibleRecoveryResult(): typeof this.recoveredResult {
     const result = this.recoveredResult, activeId = this.receiptRecovery?.operationId ?? this.pendingSaleRequest?.operationId;
-    return result && !this.destroyed && result.credential === this.authService.getToken() && result.owner === this.currentUserId
+    return result && !this.destroyed && result.credential === this.authService.getSessionId() && result.owner === this.currentUserId
       && (!activeId || activeId === result.operationId) ? result : null;
   }
 
   dismissRecoveryResult(): void { this.recoveredResult = null; }
 
   private rememberRecoveryResult(saleId: number, operationId: string, detail: string): void {
-    const credential = this.authService.getToken();
+    const credential = this.authService.getSessionId();
     if (!Number.isSafeInteger(saleId) || saleId <= 0 || !credential || !this.currentUserId
         || this.receiptRecovery?.saleId !== saleId || this.receiptRecovery.operationId !== operationId
         || !this.requireRecoveryBinding()) return;

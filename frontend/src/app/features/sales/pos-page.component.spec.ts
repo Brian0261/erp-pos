@@ -29,17 +29,17 @@ import { createOperationDouble } from "./testing/sale-operation-double";
 
 const SPEC_CREDENTIAL = "synthetic-pos-component-credential";
 
-function createAuthDouble(user: UserProfile): Mocked<Pick<AuthService, "me" | "getToken">> & Pick<AuthService, "credentialChanges$"> {
+function createAuthDouble(user: UserProfile): Mocked<Pick<AuthService, "me" | "getSessionId">> & Pick<AuthService, "credentialChanges$"> {
   const auth = {
     credentialChanges$: EMPTY,
     me: vi.fn<AuthService["me"]>(),
-    getToken: vi.fn<AuthService["getToken"]>(),
+    getSessionId: vi.fn<AuthService["getSessionId"]>(),
   };
-  auth.getToken.mockReturnValue(SPEC_CREDENTIAL);
+  auth.getSessionId.mockReturnValue(SPEC_CREDENTIAL);
   auth.me.mockImplementation((context?: HttpContext) => {
     if (context !== undefined && (!(context instanceof HttpContext)
         || !context.has(BOUND_AUTH_CREDENTIALS)
-        || context.get(BOUND_AUTH_CREDENTIALS)?.token !== SPEC_CREDENTIAL)) {
+        || context.get(BOUND_AUTH_CREDENTIALS)?.sessionId !== SPEC_CREDENTIAL)) {
       return throwError(() => new Error("Expected the component's bound verification context"));
     }
     return of(user);
@@ -47,17 +47,17 @@ function createAuthDouble(user: UserProfile): Mocked<Pick<AuthService, "me" | "g
   return auth;
 }
 
-function expectVerifiedContext(auth: Mocked<Pick<AuthService, "me" | "getToken">>, sales: Mocked<Pick<SalesService, "create">>): HttpContext {
-  expect(auth.getToken.mock.calls.length).toBeGreaterThanOrEqual(2);
+function expectVerifiedContext(auth: Mocked<Pick<AuthService, "me" | "getSessionId">>, sales: Mocked<Pick<SalesService, "create">>): HttpContext {
+  expect(auth.getSessionId.mock.calls.length).toBeGreaterThanOrEqual(2);
   expect(auth.me).toHaveBeenCalledTimes(2);
   const mountedProfileContext = auth.me.mock.calls[0][0];
-  expect(mountedProfileContext?.get(BOUND_AUTH_CREDENTIALS)).toEqual({ token: SPEC_CREDENTIAL });
+  expect(mountedProfileContext?.get(BOUND_AUTH_CREDENTIALS)).toEqual({ sessionId: SPEC_CREDENTIAL });
   expect(Object.isFrozen(mountedProfileContext?.get(BOUND_AUTH_CREDENTIALS))).toBe(true);
   const context = auth.me.mock.lastCall![0];
   expect(context instanceof HttpContext).toBe(true);
   if (!(context instanceof HttpContext)) throw new Error("Missing bound verification context");
   expect(context.has(BOUND_AUTH_CREDENTIALS)).toBe(true);
-  expect(context.get(BOUND_AUTH_CREDENTIALS)).toEqual({ token: SPEC_CREDENTIAL });
+  expect(context.get(BOUND_AUTH_CREDENTIALS)).toEqual({ sessionId: SPEC_CREDENTIAL });
   expect(Object.isFrozen(context.get(BOUND_AUTH_CREDENTIALS))).toBe(true);
   expect(sales.create.mock.lastCall![1]).toBe(context);
   return context;
@@ -70,7 +70,7 @@ describe("PosPageComponent cash and electronic payment policy", () => {
   let confirm: Mocked<Pick<ConfirmDialogService, "confirm">>;
   let documents: Mocked<Pick<ElectronicDocumentService, "createFromSale" | "generateXml" | "sign" | "send">>;
   let http: HttpTestingController;
-  let auth: Mocked<Pick<AuthService, "me" | "getToken">>;
+  let auth: Mocked<Pick<AuthService, "me" | "getSessionId">>;
   const line = (paymentMethod: PaymentLine["paymentMethod"], amount: number): PaymentLine =>
     ({ paymentMethod, amount, reference: `QA-${paymentMethod}` });
 
@@ -332,7 +332,7 @@ describe("PosPageComponent monetary reconciliation", () => {
       button(element(host, "app-pos-search-panel"), "Buscar").click();
       await render();
       expect(pos.search).toHaveBeenCalledExactlyOnceWith("QA products", warehouse.id, expect.any(HttpContext));
-      expect(pos.search.mock.lastCall?.[2]?.get(BOUND_AUTH_CREDENTIALS)).toEqual({ token: SPEC_CREDENTIAL });
+      expect(pos.search.mock.lastCall?.[2]?.get(BOUND_AUTH_CREDENTIALS)).toEqual({ sessionId: SPEC_CREDENTIAL });
       const results = host.querySelectorAll("app-pos-search-results article");
       expect(results.length).toBe(2);
       for (const result of Array.from(results)) {
@@ -414,7 +414,7 @@ describe("PosPageComponent controlled discount correction", () => {
   let confirm: Mocked<Pick<ConfirmDialogService, "confirm">>;
   let allowedMockSalesCalls: number;
   let saveDraft: Mock<(value: PosDraftState) => void>;
-  let auth: Mocked<Pick<AuthService, "me" | "getToken">>;
+  let auth: Mocked<Pick<AuthService, "me" | "getSessionId">>;
 
   const cart = () => [
     { productId: 101, sku: "QA-A", barcode: null, name: "QA Product A", salePrice: 10,

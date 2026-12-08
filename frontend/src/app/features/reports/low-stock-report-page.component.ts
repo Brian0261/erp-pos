@@ -245,7 +245,7 @@ export class LowStockReportPageComponent implements OnInit, DoCheck, OnDestroy {
 
   private readCredential(): string | null {
     try {
-      return this.authService.getToken();
+      return this.authService.getSessionId();
     } catch {
       return null;
     }

@@ -1,3 +1,4 @@
+import { injectSessionIntent } from "../../core/auth/session-intent";
 import { CommonModule } from "@angular/common";
 import { ChangeDetectorRef, inject, Component, OnInit } from "@angular/core";
 import { FormBuilder, ReactiveFormsModule, Validators } from "@angular/forms";
@@ -287,6 +288,7 @@ import { ConfirmDialogService } from "../../shared/dialogs/confirm-dialog.servic
     ]
 })
 export class CategoriesPageComponent implements OnInit {
+  private readonly captureSessionIntent = injectSessionIntent();
   readonly form = this.formBuilder.group({
     name: ["", [Validators.required, Validators.maxLength(120)]],
     description: ["", [Validators.maxLength(400)]],
@@ -400,6 +402,7 @@ export class CategoriesPageComponent implements OnInit {
       return;
     }
 
+    const ownsIntent = this.captureSessionIntent();
     const accepted = await this.confirmDialog.confirm({
       title: active ? "Reactivar categoría" : "Desactivar categoría",
       description: active
@@ -411,7 +414,7 @@ export class CategoriesPageComponent implements OnInit {
       variant: active ? "info" : "warning",
     });
 
-    if (!accepted) {
+    if (!accepted || !ownsIntent()) {
       return;
     }
 

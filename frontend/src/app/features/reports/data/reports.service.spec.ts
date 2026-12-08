@@ -12,7 +12,7 @@ describe('Commercial report bound reads', () => {
     providers: [
       provideHttpClient(withInterceptors([jwtInterceptor])),
       provideHttpClientTesting(),
-      { provide: AuthService, useValue: { getToken: () => 'synthetic-report-context' } },
+      { provide: AuthService, useValue: { getSessionId: () => 'synthetic-report-context', requestCredential: () => ({ owner: 'synthetic-report-context', token: 'synthetic-report-context' }) } },
     ],
   }));
 
@@ -48,7 +48,7 @@ describe('Stock bajo transport compatibility', () => {
       providers: [
         provideHttpClient(withInterceptors([jwtInterceptor])),
         provideHttpClientTesting(),
-        { provide: AuthService, useValue: { getToken: () => 'synthetic-service-owner' } },
+        { provide: AuthService, useValue: { getSessionId: () => 'synthetic-service-owner', requestCredential: () => ({ owner: 'synthetic-service-owner', token: 'synthetic-service-owner' }) } },
       ],
     });
     const service = TestBed.inject(ReportsService);
@@ -80,7 +80,7 @@ describe('Cash report transport compatibility', () => {
       providers: [
         provideHttpClient(withInterceptors([jwtInterceptor])),
         provideHttpClientTesting(),
-        { provide: AuthService, useValue: { getToken: () => 'synthetic-cash-report-owner' } },
+        { provide: AuthService, useValue: { getSessionId: () => 'synthetic-cash-report-owner', requestCredential: () => ({ owner: 'synthetic-cash-report-owner', token: 'synthetic-cash-report-owner' }) } },
       ],
     });
     const service = TestBed.inject(ReportsService);
@@ -96,7 +96,7 @@ describe('Cash report transport compatibility', () => {
       expect(req.request.body).toBeNull();
       expect(req.request.params.keys()).toEqual([]);
       expect(req.request.headers.get('Authorization') === 'Bearer synthetic-cash-report-owner').toBe(true);
-      expect(req.request.context.get(BOUND_AUTH_CREDENTIALS)?.token ?? null)
+      expect(req.request.context.get(BOUND_AUTH_CREDENTIALS)?.sessionId ?? null)
         .toBe(bound ? 'synthetic-cash-report-owner' : null);
       req.flush(dto);
       expect(result).toEqual(dto);

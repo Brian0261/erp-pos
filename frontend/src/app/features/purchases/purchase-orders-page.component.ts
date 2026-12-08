@@ -1,3 +1,4 @@
+import { injectSessionIntent } from "../../core/auth/session-intent";
 import { CommonModule } from "@angular/common";
 import { ChangeDetectorRef, Component, OnInit, inject } from "@angular/core";
 import { FormBuilder, ReactiveFormsModule } from "@angular/forms";
@@ -331,6 +332,7 @@ import { SupplierService } from "./data/supplier.service";
     ]
 })
 export class PurchaseOrdersPageComponent implements OnInit {
+  private readonly captureSessionIntent = injectSessionIntent();
   readonly filterForm = this.formBuilder.group({
     status: [""],
     supplierId: [null as number | null],
@@ -388,6 +390,7 @@ export class PurchaseOrdersPageComponent implements OnInit {
       return;
     }
 
+    const ownsIntent = this.captureSessionIntent();
     const confirmed = await this.confirmDialog.confirm({
       title: "Aprobar orden",
       description: `Vas a aprobar la orden #${order.id}. Esta accion avanza el flujo hacia recepcion.`,
@@ -397,7 +400,7 @@ export class PurchaseOrdersPageComponent implements OnInit {
       variant: "info",
     });
 
-    if (!confirmed) {
+    if (!confirmed || !ownsIntent()) {
       return;
     }
 
@@ -429,6 +432,7 @@ export class PurchaseOrdersPageComponent implements OnInit {
       return;
     }
 
+    const ownsIntent = this.captureSessionIntent();
     const confirmed = await this.confirmDialog.confirm({
       title: "Cancelar orden",
       description: `Vas a cancelar la orden #${order.id}. La orden no seguira avanzando en el flujo.`,
@@ -438,7 +442,7 @@ export class PurchaseOrdersPageComponent implements OnInit {
       variant: "warning",
     });
 
-    if (!confirmed) {
+    if (!confirmed || !ownsIntent()) {
       return;
     }
 

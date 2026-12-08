@@ -180,8 +180,12 @@ test("real PDF preview, A4/tickets, responsive screens, downloads and temporary 
   await expect(page.getByText(/Impresión solicitada al visor/)).toBeVisible({timeout:60000});
   const bytes=await page.evaluate(async()=>Array.from(new Uint8Array(await (window as unknown as {latestSyntheticPdf:Blob}).latestSyntheticPdf.arrayBuffer())));
   await writeFile(path.join(evidence,'print-request.pdf'),Buffer.from(bytes));
-  await page.evaluate(()=>localStorage.setItem("erp_pos_token","different-synthetic-session"));
-  await expect(page.getByText(/La sesión cambió/)).toBeVisible(); await expect(page.locator("iframe")).toHaveCount(0);
+  await page.evaluate(()=>{
+    localStorage.setItem("erp_pos_token","different-synthetic-session");
+    window.dispatchEvent(new StorageEvent("storage",{key:"erp_pos_token"}));
+  });
+  await expect(page).toHaveURL(/\/dashboard$/);
+  await expect(page.locator("iframe")).toHaveCount(0);
   expect(await page.evaluate(()=> (window as unknown as {noteUrls:Set<string>}).noteUrls.size)).toBe(0);
   expect(methods.every(m=>m.startsWith("GET "))).toBe(true); expect(errors).toEqual([]);
 });
@@ -229,10 +233,11 @@ test("loading, network failure and a successful retry reveal no stale document",
   try {
     await page.goto('/ventas/81/nota');await started.promise;
     await expect(page.getByText('Cargando venta autorizada…',{exact:true})).toBeVisible();
-    fail.release();await expect(page.getByRole('alert')).toContainText('Error de red');
+    fail.release();
+    await expect(page.getByRole('status')).toContainText('No se pudo verificar la conexión');
   } finally {fail.release();}
-  await expect(page.getByRole('button',{name:'Descargar PDF',exact:true})).toBeDisabled();
-  await page.unroute('**/api/v1/sales/81'); await page.getByRole('button',{name:'Reintentar consulta',exact:true}).click(); await ready(page);
+  await expect(page.getByRole('button',{name:'Descargar PDF',exact:true})).toHaveCount(0);
+  await page.unroute('**/api/v1/sales/81'); await page.getByRole('button',{name:'Verificar sesión',exact:true}).click(); await ready(page);
   await page.evaluate(()=>Object.assign(window,{noteRouteProbe:'same-document'}));
   await navigateWithinNote(page,'0');await expect(page.getByRole('alert')).toContainText('Identificador de venta no válido');await noDocument(page);
   expect(await page.evaluate(()=>(window as unknown as {noteRouteProbe:string}).noteRouteProbe)).toBe('same-document');
@@ -271,10 +276,14 @@ test("pending HTTP read is cancelled after a same-tab user change",ciCase('sessi
     await page.goto('/ventas/81/nota');await started.promise;await expect(page.getByText('Cargando venta autorizada…',{exact:true})).toBeVisible();
     const request=await pending;
     const cancelled=page.waitForEvent('requestfailed',{predicate:failed=>failed===request,timeout:5_000});
-    await page.evaluate(()=>localStorage.setItem('erp_pos_token','synthetic-other-user'));
-    await expect(page.getByText(/La sesión cambió/)).toBeVisible();
+    await page.evaluate(()=>{
+      localStorage.setItem('erp_pos_token','synthetic-other-user');
+      window.dispatchEvent(new StorageEvent('storage',{key:'erp_pos_token'}));
+    });
+    await expect(page).toHaveURL(/\/dashboard$/);
     expect((await cancelled).failure()?.errorText).toBe('net::ERR_ABORTED');
-    await noDocument(page);
+    await expect(page.locator('.note-workspace')).toHaveCount(0);
+    await expect(page.getByRole('button',{name:'Descargar PDF',exact:true})).toHaveCount(0);
   } finally {release.release();}
   expect(methods.every(m=>m.startsWith('GET '))).toBe(true);
 });

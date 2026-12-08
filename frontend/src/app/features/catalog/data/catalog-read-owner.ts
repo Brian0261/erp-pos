@@ -14,7 +14,7 @@ export class CatalogReadOwner {
     if (this.retired) return false;
     if (this.context) return this.current();
     try {
-      this.context = createBoundAuthContext(this.auth.getToken());
+      this.context = createBoundAuthContext(this.auth.getSessionId());
       this.subscriptions.add(this.auth.credentialChanges$.subscribe(() => this.current()));
       return true;
     } catch {
@@ -26,7 +26,7 @@ export class CatalogReadOwner {
   current(): boolean {
     if (!this.context || this.retired) return false;
     try {
-      if (this.context.get(BOUND_AUTH_CREDENTIALS)?.token === this.auth.getToken()) return true;
+      if (this.context.get(BOUND_AUTH_CREDENTIALS)?.sessionId === this.auth.getSessionId()) return true;
     } catch {
       // An unreadable credential cannot own the view.
     }
@@ -41,8 +41,7 @@ export class CatalogReadOwner {
   storage(event?: StorageEvent): void {
     if (!this.current()) return;
     if (event?.storageArea === localStorage
-        && (event.key === null || (event.key === "erp_pos_token"
-          && event.newValue !== this.context?.get(BOUND_AUTH_CREDENTIALS)?.token))) {
+        && (event.key === null || event.key === "erp_pos_token")) {
       this.retire();
     }
   }

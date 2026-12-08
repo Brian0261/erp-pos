@@ -1,5 +1,5 @@
 import { page as browserPage } from 'vitest/browser';
-import { provideHttpClient, withInterceptors } from '@angular/common/http';
+import { HttpClient, provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Component, NgZone, provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
@@ -10,9 +10,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { routes } from '../../app.routes';
 import { AuthService } from '../../core/auth/auth.service';
-import { BOUND_AUTH_CREDENTIALS } from '../../core/auth/bound-auth-context';
+import { BOUND_AUTH_CREDENTIALS, createBoundAuthContext } from '../../core/auth/bound-auth-context';
 import { jwtInterceptor } from '../../core/interceptors/jwt.interceptor';
 import { PosStateService } from '../../features/sales/data/pos-state.service';
+import { ConfirmDialogService } from '../dialogs/confirm-dialog.service';
 import { LayoutComponent } from './layout.component';
 
 @Component({ template: '<p>Hijo sintético</p>' })
@@ -21,6 +22,8 @@ class Child {}
 const shell = routes.find(route => route.component === LayoutComponent)!;
 const login = routes.find(route => route.path === 'login')!;
 const lowStock = shell.children!.find(route => route.path === 'reportes/stock-bajo')!;
+const pos = shell.children!.find(route => route.path === 'pos')!;
+const createOrder = shell.children!.find(route => route.path === 'compras/ordenes/nueva')!;
 const storageKey = 'erp_pos_token';
 const preferenceKeys = ['erp_pos_sidebar_mode', 'erp_pos_sidebar_groups', 'erp_pos_theme'];
 const a = 'synthetic-layout-a';
@@ -54,6 +57,7 @@ describe('Layout profile session ownership', () => {
       provideZonelessChangeDetection(),
       provideRouter([login, { ...shell, children: [
         { path: 'dashboard', component: Child }, { path: 'child', component: Child }, lowStock,
+        { ...pos, component: Child }, { ...createOrder, component: Child },
       ] }]),
       provideHttpClient(withInterceptors([
         jwtInterceptor,
@@ -123,10 +127,51 @@ describe('Layout profile session ownership', () => {
     await harness.fixture.whenStable();
   }
 
+  it('uses the POS heading on authenticated entry and updates it after navigation', async () => {
+    const reached = new Promise<void>(resolve => { onProfileRequest = resolve; });
+    const navigation = enter('/pos');
+    await reached;
+    onProfileRequest = undefined;
+    request(a).flush(profile(a, 'CAJERO'));
+    await navigation;
+    http.expectNone(me);
+    const heading = () => harness.routeNativeElement?.querySelector('h1')?.textContent?.trim();
+    expect(heading()).toBe('Punto de venta');
+    expect(harness.routeNativeElement?.textContent).toContain('Hijo sintético');
+    await harness.navigateByUrl('/dashboard');
+    expect(heading()).toBe('Inicio');
+  });
+
+  it('renders a newly permitted route and retires it when the verified role changes back', async () => {
+    await enter();
+    request(a).flush(profile(a, 'SUPERVISOR'));
+    await harness.fixture.whenStable();
+    const owner = auth.getSessionId();
+    const reached = new Promise<void>(resolve => { onProfileRequest = resolve; });
+    const navigation = router.navigateByUrl('/compras/ordenes/nueva');
+    await reached;
+    onProfileRequest = undefined;
+    request(a).flush(profile(a, 'ADMIN'));
+    expect(await navigation).toBe(true);
+    await harness.fixture.whenStable();
+    expect(layout().primaryRole).toBe('ADMIN');
+    expect(harness.routeNativeElement?.textContent).toContain('Hijo sintético');
+    expect(layout().canRenderContent()).toBe(true);
+
+    const refreshed = firstValueFrom(auth.verifySession());
+    request(a).flush(profile(a, 'SUPERVISOR'));
+    expect(layout().canRenderContent()).toBe(false);
+    await refreshed;
+    await harness.fixture.whenStable();
+    expect(router.url).toBe('/dashboard');
+    expect(layout().primaryRole).toBe('SUPERVISOR');
+    expect(auth.getSessionId()).toBe(owner);
+  });
+
   it('retires rendered identity and links while B loads in the same shell, preserving preferences', async () => {
     await enter();
     const initial = request(a);
-    expect(initial.request.context.get(BOUND_AUTH_CREDENTIALS)?.token).toBe(a);
+    expect(initial.request.context.get(BOUND_AUTH_CREDENTIALS)?.sessionId).toBe(auth.getSessionId());
     initial.flush(profile(a, 'ADMIN'));
     await harness.fixture.whenStable();
     const same = layout();
@@ -145,7 +190,7 @@ describe('Layout profile session ownership', () => {
     expect(same.sidebarNodesForView).toEqual([]);
     expect(link('/pos')).toBeNull();
     const current = request(b);
-    expect(current.request.context.get(BOUND_AUTH_CREDENTIALS)?.token).toBe(b);
+    expect(current.request.context.get(BOUND_AUTH_CREDENTIALS)?.sessionId).toBe(auth.getSessionId());
     await harness.navigateByUrl('/child');
     window.dispatchEvent(new Event('focus'));
     await harness.fixture.whenStable();
@@ -223,7 +268,7 @@ describe('Layout profile session ownership', () => {
     )));
     current.flush(null, { status: 401, statusText: 'Synthetic current denial' });
     expect(auth.getToken()).toBeNull();
-    expect(cleanup).toHaveBeenCalledTimes(1);
+    expect(cleanup).not.toHaveBeenCalled();
     await routed;
     expect(router.url).toBe('/login');
   });
@@ -239,7 +284,7 @@ describe('Layout profile session ownership', () => {
     await routed;
     expect(pending.cancelled).toBe(true);
     expect(auth.getToken()).toBeNull();
-    expect(cleanup).toHaveBeenCalledTimes(1);
+    expect(cleanup).not.toHaveBeenCalled();
 
     const signedIn = firstValueFrom(auth.login({ usernameOrEmail: b, password: 'synthetic-password' }));
     const post = http.expectOne(r => r.method === 'POST' && r.url.endsWith('/auth/login'));
@@ -251,26 +296,125 @@ describe('Layout profile session ownership', () => {
     await harness.fixture.whenStable();
     expect(visible()).toBe(b);
     expect(auth.getToken()).toBe(b);
-    expect(cleanup).toHaveBeenCalledTimes(1);
+    expect(cleanup).not.toHaveBeenCalled();
   });
 
+  // Historical case identity. Assertions exercise the revised session lifecycle contract.
   it('honors a local credential removal and detects a later login while Layout stays mounted', async () => {
     await enter();
     const pending = request(a);
     auth.logout();
     await harness.fixture.whenStable();
     expect(pending.cancelled).toBe(true);
-    expect(layout().sidebarNodesForView).toEqual([]);
-    expect(visible()).toBe('Usuario');
+    expect(router.url).toBe('/login');
+    expect(harness.routeNativeElement?.querySelector('router-outlet')).toBeNull();
     http.expectNone(me);
     const signedIn = firstValueFrom(auth.login({ usernameOrEmail: b, password: 'synthetic-password' }));
     http.expectOne(r => r.method === 'POST' && r.url.endsWith('/auth/login')).flush({ accessToken: b });
     await signedIn;
+    await harness.navigateByUrl('/dashboard');
     request(b).flush(profile(b, 'ALMACENERO'));
     await harness.fixture.whenStable();
     expect(visible()).toBe(b);
     expect(router.url).toBe('/dashboard');
     expect(cleanup).not.toHaveBeenCalled();
+  });
+
+  async function loseWrite(): Promise<{ owner: string; generation: number }> {
+    await enter();
+    request(a).flush(profile(a, 'CAJERO'));
+    await harness.fixture.whenStable();
+    const owner = auth.getSessionId()!;
+    const generation = auth.session().generation;
+    const lost = firstValueFrom(TestBed.inject(HttpClient).post('/api/v1/probe', {}, { context: createBoundAuthContext(owner) }))
+      .then(() => undefined, (error: { status: number }) => error.status);
+    http.expectOne('/api/v1/probe').flush(null, { status: 503, statusText: 'Synthetic lost response' });
+    expect(await lost).toBe(503);
+    return { owner, generation };
+  }
+
+  it('keeps the routed view while the same instance verifies after a lost write', async () => {
+    const { owner, generation } = await loseWrite();
+    expect(auth.session()).toMatchObject({ phase: 'reconnecting', reason: 'uncertain', generation });
+    expect(layout().canRenderContent()).toBe(true);
+    await harness.fixture.whenStable();
+    expect(harness.routeNativeElement?.querySelector('router-outlet')).not.toBeNull();
+    request(a).flush(profile(a, 'CAJERO'));
+    await harness.fixture.whenStable();
+    expect(auth.session()).toMatchObject({ phase: 'active', reason: undefined, generation });
+    expect(auth.getSessionId()).toBe(owner);
+    expect(layout().canRenderContent()).toBe(true);
+    http.expectNone(me);
+  });
+
+  it('removes the routed view with a neutral notice when the lost write cannot be verified', async () => {
+    const { owner, generation } = await loseWrite();
+    await harness.fixture.whenStable();
+    http.expectOne(me).error(new ProgressEvent('error'));
+    await harness.fixture.whenStable();
+    expect(auth.getSessionId()).not.toBe(owner);
+    expect(auth.session().generation).toBeGreaterThan(generation);
+    expect(layout().canRenderContent()).toBe(false);
+    expect(harness.routeNativeElement?.textContent).toContain('No se pudo confirmar el resultado');
+    expect(harness.routeNativeElement?.textContent).not.toContain('Hijo sintético');
+    http.expectNone(me);
+  });
+
+  const dialog = { title: 'Sintético', description: 'Confirmación previa', confirmText: 'Sí', cancelText: 'No', variant: 'warning' as const };
+
+  it('does not confirm or dispatch a deferred confirmation when the same instance is verified again', async () => {
+    await enter();
+    request(a).flush(profile(a, 'CAJERO'));
+    await harness.fixture.whenStable();
+    const confirmation = TestBed.inject(ConfirmDialogService);
+    let settled: boolean | undefined;
+    void confirmation.confirm(dialog).then(result => { settled = result; });
+    const owner = auth.getSessionId()!;
+    const lost = firstValueFrom(TestBed.inject(HttpClient).post('/api/v1/probe', {}, { context: createBoundAuthContext(owner) }))
+      .then(() => undefined, (error: { status: number }) => error.status);
+    http.expectOne('/api/v1/probe').flush(null, { status: 503, statusText: 'Synthetic lost response' });
+    expect(await lost).toBe(503);
+    await harness.fixture.whenStable();
+    request(a).flush(profile(a, 'CAJERO'));
+    await harness.fixture.whenStable();
+    expect(auth.session().phase).toBe('active');
+    expect(settled).toBeUndefined();
+    expect(confirmation.currentState?.open).toBe(true);
+    http.expectNone(r => r.method !== 'GET');
+    confirmation.cancel();
+  });
+
+  it('removes the view and cancels a deferred confirmation when permissions are lost after an uncertain write', async () => {
+    await enter();
+    request(a).flush(profile(a, 'ADMIN'));
+    await harness.fixture.whenStable();
+    const reached = new Promise<void>(resolve => { onProfileRequest = resolve; });
+    const navigation = router.navigateByUrl('/compras/ordenes/nueva');
+    await reached;
+    onProfileRequest = undefined;
+    request(a).flush(profile(a, 'ADMIN'));
+    expect(await navigation).toBe(true);
+    await harness.fixture.whenStable();
+    expect(layout().canRenderContent()).toBe(true);
+
+    const confirmation = TestBed.inject(ConfirmDialogService);
+    let settled: boolean | undefined;
+    void confirmation.confirm(dialog).then(result => { settled = result; });
+    const owner = auth.getSessionId()!;
+    const lost = firstValueFrom(TestBed.inject(HttpClient).post('/api/v1/probe', {}, { context: createBoundAuthContext(owner) }))
+      .then(() => undefined, (error: { status: number }) => error.status);
+    http.expectOne('/api/v1/probe').flush(null, { status: 0, statusText: 'Synthetic lost response' });
+    expect(await lost).toBe(0);
+    await harness.fixture.whenStable();
+    request(a).flush(profile(a, 'SUPERVISOR'));
+    await harness.fixture.whenStable();
+    request(a).flush(profile(a, 'SUPERVISOR'));
+    await harness.fixture.whenStable();
+    expect(settled).toBe(false);
+    expect(router.url).toBe('/dashboard');
+    expect(layout().primaryRole).toBe('SUPERVISOR');
+    expect(auth.getSessionId()).not.toBe(owner);
+    http.expectNone(r => r.method !== 'GET');
   });
 
   it('updates the compact menu when the existing pointer-leave delay expires', async () => {
@@ -293,35 +437,31 @@ describe('Layout profile session ownership', () => {
 
   it('keeps Role Guard and the report bound to their owners during navigation and replacement', async () => {
     await enter();
-    const old = request(a);
+    request(a).flush(profile(a, 'ADMIN'));
+    await harness.fixture.whenStable();
     const same = layout();
     const navigateToReport = async (owner: string) => {
       const reached = new Promise<void>(resolve => { onProfileRequest = resolve; });
       const navigation = router.navigateByUrl('/reportes/stock-bajo');
-      expect(await Promise.race([reached.then(() => true), navigation.then(() => false)])).toBe(true);
+      await reached;
       onProfileRequest = undefined;
-      const guard = request(owner);
-      expect(guard.request.context.get(BOUND_AUTH_CREDENTIALS)?.token).toBe(owner);
-      return { guard, navigation };
+      return { navigation, profileRead: request(owner) };
     };
     const stale = await navigateToReport(a);
     dispatchStorageChange(a, b);
-    expect(old.cancelled).toBe(true);
-    const ownProfile = request(b);
-    stale.guard.flush(profile(a, 'ADMIN'));
+    expect(stale.profileRead.cancelled).toBe(true);
     expect(await stale.navigation).toBe(false);
-    expect(router.url).toBe('/dashboard');
-    expect(ownProfile.cancelled).toBe(false);
-
+    const ownProfile = request(b);
+    expect(ownProfile.request.context.get(BOUND_AUTH_CREDENTIALS)?.sessionId).toBe(auth.getSessionId());
+    ownProfile.flush(profile(b, 'ALMACENERO'));
     const valid = await navigateToReport(b);
-    valid.guard.flush(profile(b, 'ALMACENERO'));
+    valid.profileRead.flush(profile(b, 'ALMACENERO'));
     expect(await valid.navigation).toBe(true);
     await harness.fixture.whenStable();
     request(b).flush(profile(b, 'ALMACENERO'));
     const report = http.expectOne(r => r.url.endsWith('/reports/low-stock'));
     expect(report.request.headers.get('Authorization')).toBe('Bearer ' + b);
     report.flush([]);
-    ownProfile.flush(profile(b, 'ALMACENERO'));
     await harness.fixture.whenStable();
     expect(layout()).toBe(same);
     expect(visible()).toBe(b);

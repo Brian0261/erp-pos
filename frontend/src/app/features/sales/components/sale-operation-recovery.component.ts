@@ -203,7 +203,7 @@ export class SaleOperationRecoveryComponent implements OnInit, OnDestroy, DoChec
     this.checkSession();
   }
   private checkSession(): void {
-    if (this.loadedToken && this.auth.getToken() !== this.loadedToken) this.invalidateSession();
+    if (this.loadedToken && this.auth.getSessionId() !== this.loadedToken) this.invalidateSession();
   }
   @HostListener("window:storage", ["$event"])
   onStorage(event: StorageEvent): void {
@@ -284,12 +284,12 @@ export class SaleOperationRecoveryComponent implements OnInit, OnDestroy, DoChec
     this.loading = true; this.error = "";
     this.changeDetector.markForCheck();
     this.active.add(defer(() => {
-      const token = this.auth.getToken(); const context = createBoundAuthContext(token);
+      const token = this.auth.getSessionId(); const context = createBoundAuthContext(token);
       this.loadedToken = token;
       return this.auth.me(context).pipe(switchMap(actor => {
         if (this.owner !== actor.id) { this.attentionCount = null; this.hasListResult = false; this.rows = []; this.selected = null; this.owner = actor.id; }
         return request(context).pipe(map(value => {
-          if (this.auth.getToken() !== token || generation !== this.generation) throw new BoundAuthSessionError();
+          if (this.auth.getSessionId() !== token || generation !== this.generation) throw new BoundAuthSessionError();
           return value;
         }));
       }));

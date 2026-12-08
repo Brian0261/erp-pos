@@ -1,3 +1,4 @@
+import { injectSessionIntent } from "../../core/auth/session-intent";
 import { CommonModule } from "@angular/common";
 import { ChangeDetectorRef, inject, Component, ElementRef, ViewChild } from "@angular/core";
 import { RouterLink } from "@angular/router";
@@ -838,6 +839,7 @@ type PreviewFilter = "all" | "valid" | "error" | "warning";
     ]
 })
 export class PrimaryImageUrlImportPageComponent {
+  private readonly captureSessionIntent = injectSessionIntent();
   @ViewChild("fileInput") fileInput?: ElementRef<HTMLInputElement>;
 
   selectedFile: File | null = null;
@@ -1140,6 +1142,7 @@ export class PrimaryImageUrlImportPageComponent {
     }
 
     const importableRows = this.preview.createRows + this.preview.updateRows;
+    const ownsIntent = this.captureSessionIntent();
     const confirmed = await this.confirmDialogService.confirm({
       title: "Confirmar importación de imágenes principales",
       description:
@@ -1152,7 +1155,7 @@ export class PrimaryImageUrlImportPageComponent {
       variant: "warning",
     });
 
-    if (!confirmed) {
+    if (!confirmed || !ownsIntent()) {
       return;
     }
 

@@ -1,3 +1,4 @@
+import { injectSessionIntent } from "../../core/auth/session-intent";
 import { CommonModule } from "@angular/common";
 import { ChangeDetectorRef, Component, OnInit, inject } from "@angular/core";
 import { FormBuilder, ReactiveFormsModule, Validators } from "@angular/forms";
@@ -446,6 +447,7 @@ import { ConfirmDialogService } from "../../shared/dialogs/confirm-dialog.servic
     ]
 })
 export class BillingIssueFromSalePageComponent implements OnInit {
+  private readonly captureSessionIntent = injectSessionIntent();
   readonly documentTypes = ELECTRONIC_DOCUMENT_TYPES;
   private readonly dateFormatter = new Intl.DateTimeFormat("es-PE", {
     day: "2-digit",
@@ -667,6 +669,7 @@ export class BillingIssueFromSalePageComponent implements OnInit {
       return;
     }
 
+    const ownsIntent = this.captureSessionIntent();
     const confirmed = await this.confirmDialogService.confirm({
       title: "Emitir comprobante",
       description: this.buildIssueConfirmationMessage(documentType),
@@ -675,7 +678,7 @@ export class BillingIssueFromSalePageComponent implements OnInit {
       variant: "info",
     });
 
-    if (!confirmed) {
+    if (!confirmed || !ownsIntent()) {
       this.submitting = false;
       this.changeDetector.markForCheck();
       return;

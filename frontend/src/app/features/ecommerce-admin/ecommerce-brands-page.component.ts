@@ -1,3 +1,4 @@
+import { injectSessionIntent } from "../../core/auth/session-intent";
 import { CommonModule } from "@angular/common";
 import { ChangeDetectorRef, inject, Component, OnInit } from "@angular/core";
 import { FormBuilder, ReactiveFormsModule, Validators } from "@angular/forms";
@@ -322,6 +323,7 @@ import { toHttpErrorMessage } from "./data/http-error-message";
     ]
 })
 export class EcommerceBrandsPageComponent implements OnInit {
+  private readonly captureSessionIntent = injectSessionIntent();
   readonly form = this.formBuilder.group({
     name: ["", [Validators.required, Validators.maxLength(140)]],
     slug: ["", [Validators.maxLength(180)]],
@@ -464,6 +466,7 @@ export class EcommerceBrandsPageComponent implements OnInit {
     }
 
     const nextStatus = !brand.active;
+    const ownsIntent = this.captureSessionIntent();
     const confirmed = await this.confirmDialogService.confirm({
       title: nextStatus ? "Activar marca" : "Desactivar marca",
       description: nextStatus
@@ -474,7 +477,7 @@ export class EcommerceBrandsPageComponent implements OnInit {
       variant: nextStatus ? "warning" : "danger",
     });
 
-    if (!confirmed) {
+    if (!confirmed || !ownsIntent()) {
       return;
     }
 

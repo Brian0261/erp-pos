@@ -22,6 +22,7 @@ import {
   OutboxEventStatus,
   OutboxEventType,
 } from "./data/outbox.models";
+import { OutboxReviewService } from "./data/outbox-review.service";
 import { OutboxService } from "./data/outbox.service";
 
 const PROFILE_TIMEOUT_MS = 15_000;
@@ -34,6 +35,7 @@ interface ActionIntent {
   readonly event: OutboxEventResponse;
   readonly snapshot: Readonly<OutboxEventResponse>;
   dispatched: boolean;
+  actorId: string | null;
 }
 
 @Component({
@@ -290,6 +292,7 @@ export class OutboxEventsPageComponent implements OnInit, OnDestroy {
   private viewContext: HttpContext | null = null;
   private readonly retired$ = new Subject<void>();
   private readonly uncertain = new Set<number>();
+  private readonly outcomeReview = inject(OutboxReviewService);
   private intent: ActionIntent | null = null;
   private read = new Subscription();
   private reading = false;
@@ -340,6 +343,7 @@ export class OutboxEventsPageComponent implements OnInit, OnDestroy {
           return;
         }
         this.checkingProfile = false;
+        for (const event of this.outcomeReview.eventsFor(user.id) ?? []) this.uncertain.add(event);
         this.canView = true;
         this.applyFilters();
       },
@@ -372,7 +376,7 @@ export class OutboxEventsPageComponent implements OnInit, OnDestroy {
 
   private captureView(): HttpContext | null {
     try {
-      const context = createBoundAuthContext(this.authService.getToken());
+      const context = createBoundAuthContext(this.authService.getSessionId());
       this.viewContext = context;
       return context;
     } catch {
@@ -383,9 +387,9 @@ export class OutboxEventsPageComponent implements OnInit, OnDestroy {
 
   @HostListener("window:storage", ["$event"])
   onStorageChange(event: StorageEvent): void {
-    const owner = this.viewContext?.get(BOUND_AUTH_CREDENTIALS)?.token;
+    const owner = this.viewContext?.get(BOUND_AUTH_CREDENTIALS)?.sessionId;
     if (owner && event.storageArea === localStorage
-      && (event.key === null || (event.key === "erp_pos_token" && event.newValue !== owner))) {
+      && (event.key === null || event.key === "erp_pos_token")) {
       this.retireView("La sesión cambió. Vuelve a abrir Outbox.");
     }
   }
@@ -399,7 +403,7 @@ export class OutboxEventsPageComponent implements OnInit, OnDestroy {
     const context = this.viewContext;
     if (!context) return false;
     try {
-      if (this.authService.getToken() === context.get(BOUND_AUTH_CREDENTIALS)?.token) return true;
+      if (this.authService.getSessionId() === context.get(BOUND_AUTH_CREDENTIALS)?.sessionId) return true;
     } catch {
       // An unreadable credential cannot establish ownership.
     }
@@ -492,7 +496,7 @@ export class OutboxEventsPageComponent implements OnInit, OnDestroy {
     if (!context || !this.ownsView() || !this.canView || this.loading || !event
       || !this.canActOn(event)) return;
 
-    const intent: ActionIntent = { action, event, snapshot: { ...event }, dispatched: false };
+    const intent: ActionIntent = { action, event, snapshot: { ...event }, dispatched: false, actorId: null };
     this.intent = intent;
     this.errorMessage = "";
     this.successMessage = "";
@@ -524,6 +528,7 @@ export class OutboxEventsPageComponent implements OnInit, OnDestroy {
           this.retireView("El permiso ADMIN ya no está vigente. Vuelve a abrir Outbox.");
           return EMPTY;
         }
+        intent.actorId = user.id;
         intent.dispatched = true;
         const request = intent.action === "retry"
           ? this.outboxService.retry(id, context)
@@ -558,6 +563,12 @@ export class OutboxEventsPageComponent implements OnInit, OnDestroy {
               this.errorMessage = toHttpErrorMessage(error, "El servidor rechazó la acción de Outbox.");
               return EMPTY;
             }
+            if (error instanceof HttpErrorResponse && (error.status === 0 || error.status >= 500)) {
+              if (intent.actorId) this.outcomeReview.record(intent.actorId, id);
+              this.uncertain.add(id);
+              this.errorMessage = "Resultado anterior no comprobado. Verifica la sesión y consulta el evento antes de actuar.";
+              return EMPTY;
+            }
             return this.reconcile(id, context);
           }),
         );
@@ -573,6 +584,7 @@ export class OutboxEventsPageComponent implements OnInit, OnDestroy {
       }),
       takeUntil(this.retired$),
       finalize(() => {
+        if (intent.dispatched && intent.actorId) this.outcomeReview.record(intent.actorId, id);
         if (this.intent === intent) {
           this.intent = null;
           this.changeDetector.markForCheck();

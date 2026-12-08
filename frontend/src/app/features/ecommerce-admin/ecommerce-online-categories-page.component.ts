@@ -1,3 +1,4 @@
+import { injectSessionIntent } from "../../core/auth/session-intent";
 import { CommonModule } from "@angular/common";
 import { ChangeDetectorRef, inject, Component, OnInit } from "@angular/core";
 import { FormBuilder, ReactiveFormsModule, Validators } from "@angular/forms";
@@ -337,6 +338,7 @@ import { toHttpErrorMessage } from "./data/http-error-message";
     ]
 })
 export class EcommerceOnlineCategoriesPageComponent implements OnInit {
+  private readonly captureSessionIntent = injectSessionIntent();
   readonly form = this.formBuilder.group({
     parentId: [null as number | null],
     name: ["", [Validators.required, Validators.maxLength(140)]],
@@ -491,6 +493,7 @@ export class EcommerceOnlineCategoriesPageComponent implements OnInit {
     }
 
     const nextStatus = !category.active;
+    const ownsIntent = this.captureSessionIntent();
     const confirmed = await this.confirmDialogService.confirm({
       title: nextStatus ? "Activar categoría online" : "Desactivar categoría online",
       description: nextStatus
@@ -501,7 +504,7 @@ export class EcommerceOnlineCategoriesPageComponent implements OnInit {
       variant: nextStatus ? "warning" : "danger",
     });
 
-    if (!confirmed) {
+    if (!confirmed || !ownsIntent()) {
       return;
     }
 
