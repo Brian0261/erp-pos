@@ -30,6 +30,13 @@ const paused = (path: string, method = "POST") => {
   };
 };
 
+// B4: a transport/5xx failure of a read leaves the screen unverified; the shell announces it and removes the owned view.
+async function expectUnverifiedRead(page: Page, view: ReturnType<Page["locator"]>) {
+  await expect(page.getByText("No se pudo verificar la conexión. Verifica la sesión para continuar.", { exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Verificar sesión", exact: true })).toBeVisible();
+  await expect(view).toHaveCount(0);
+}
+
 async function intercept(page: Page, handlers: Record<string, unknown>, origin: string) {
   await page.addInitScript(() => { localStorage.setItem("erp_pos_token", "synthetic-zoneless"); });
   await page.route("**/*", async route => {
@@ -628,7 +635,7 @@ for (const action of [
         await expect.soft(view.getByText(action.success, { exact: true })).toBeVisible({ timeout: 1200 });
         if (outcome === "refresh-error") {
           read.release({ status: 503, json: null });
-          await expect(view.getByText(/no se pudo refrescar el detalle/)).toBeVisible();
+          await expectUnverifiedRead(page, view);
         } else if (action.api === "price-override") {
           read.release({ json: { ...validation, publishable: false, errors: ["QA"] } });
           await expect(view.getByRole("heading", { name: "Perfil QA recargado", level: 1, exact: true })).toBeVisible();
@@ -637,7 +644,8 @@ for (const action of [
           await expect(view.getByRole("button", { name: "Despublicar", exact: true })).toBeEnabled();
         } else if (action.api === "unpublish") {
           read.release({ status: 503, json: null });
-          await expect(view.getByRole("button", { name: "Publicar", exact: true })).toBeDisabled();
+          await expectUnverifiedRead(page, view);
+          await expect(page.getByRole("button", { name: "Publicar", exact: true })).toHaveCount(0);
         } else {
           read.release({ json: { ...validation, publishable: false, errors: ["QA"] } });
           await expect(view.getByRole("button", { name: "Publicar", exact: true })).toBeDisabled();
@@ -818,7 +826,8 @@ for (const flow of [
     const authorization = new Promise<void>(resolve => { authorize = resolve; });
     await intercept(page, {
       "/auth/me": async (route: Route) => {
-        if (++profileReads > 2) await authorization;
+        // The shell verification is the only read before the page; hold the page own permission read.
+        if (++profileReads > 1) await authorization;
         await route.fulfill({ json: profile });
       },
       [flow.path]: listing.intercept,
@@ -848,7 +857,7 @@ for (const flow of [
     const authorization = new Promise<void>(resolve => { authorize = resolve; });
     await intercept(page, {
       "/auth/me": async (route: Route) => {
-        if (++profileReads > 2) await authorization;
+        if (++profileReads > 1) await authorization;
         await route.fulfill({ json: profile });
       },
       [flow.path]: report.intercept,

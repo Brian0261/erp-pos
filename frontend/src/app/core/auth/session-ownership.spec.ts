@@ -138,25 +138,123 @@ describe('Frontend session instance', () => {
     http.expectNone(endpoint);
   });
 
-  it.each([0, 503])('blocks new writes during reconnection after transport failure %i', async status => {
+  it('keeps the latest verified profile when a request from the same instance finishes out of order', async () => {
     const owner = await login('synthetic-a');
-    const capture = createBoundAuthContext(owner);
-    const result = firstValueFrom(client.post(endpoint, {}, { context: capture }));
+    const pending = firstValueFrom(auth.verifySession());
+    const older = http.expectOne('/api/v1/auth/me');
+    const current = firstValueFrom(auth.me(createBoundAuthContext(owner)));
+    const updated = { ...profile, roles: ['SUPERVISOR'] };
+    http.expectOne('/api/v1/auth/me').flush(updated);
+    expect(await current).toEqual(updated);
+
+    older.flush({ ...profile, roles: ['ADMIN'] });
+    expect(await pending).toEqual(updated);
+    expect(auth.verifiedProfile()).toEqual(updated);
+    expect(auth.getSessionId()).toBe(owner);
+  });
+
+  async function failWrite(status: number, owner: string | null) {
+    const result = firstValueFrom(client.post(endpoint, {}, { context: createBoundAuthContext(owner) }));
     const rejection = expect(result).rejects.toMatchObject({ status });
     const request = http.expectOne(endpoint);
     if (status === 0) request.error(new ProgressEvent('error'));
     else request.flush(null, { status, statusText: 'Synthetic failure' });
     await rejection;
-    expect(auth.session().phase).toBe('reconnecting');
+  }
+
+  it.each([0, 503])('blocks new writes during reconnection after transport failure %i', async status => {
+    const owner = await login('synthetic-a');
+    const capture = createBoundAuthContext(owner);
+    const generation = auth.session().generation;
+    await failWrite(status, owner);
+    // The same instance keeps its generation and profile for the view that owns the uncertain write,
+    // but nothing is admitted until the profile is verified again.
+    expect(auth.session()).toMatchObject({ phase: 'reconnecting', reason: 'uncertain', generation });
+    expect(auth.getSessionId()).toBe(owner);
     await expect(firstValueFrom(client.post(endpoint, {}))).rejects.toBeInstanceOf(BoundAuthSessionError);
+    await expect(firstValueFrom(client.get(endpoint, { context: capture }))).rejects.toBeInstanceOf(BoundAuthSessionError);
     http.expectNone(endpoint);
 
-    auth.requireVerification();
-    const verified = firstValueFrom(auth.verifySession());
+    http.expectNone('/api/v1/auth/me');
+    auth.resumeAfterUncertainWrite();
     http.expectOne('/api/v1/auth/me').flush(profile);
-    await verified;
-    await expect(firstValueFrom(client.post(endpoint, {}, { context: capture }))).rejects.toBeInstanceOf(BoundAuthSessionError);
-    expect(auth.session().phase).toBe('active');
+    await vi.waitFor(() => expect(auth.session().phase).toBe('active'));
+    expect(auth.session()).toMatchObject({ reason: undefined, generation });
+    expect(auth.getSessionId()).toBe(owner);
+    expect(auth.getVerifiedActorId()).toBe(profile.id);
+  });
+
+  it.each([0, 503])('retires an uncertain write whose verification is unreachable after %i', async status => {
+    const owner = await login('synthetic-a');
+    await failWrite(status, owner);
+    http.expectNone('/api/v1/auth/me');
+    auth.resumeAfterUncertainWrite();
+    http.expectOne('/api/v1/auth/me').error(new ProgressEvent('error'));
+    await vi.waitFor(() => expect(auth.getSessionId()).not.toBe(owner));
+    expect(auth.session()).toMatchObject({ phase: 'reconnecting', reason: 'uncertain' });
+    expect(auth.verifiedProfile()).toBeNull();
+    await expect(firstValueFrom(client.post(endpoint, {}, { context: createBoundAuthContext(owner) })))
+      .rejects.toBeInstanceOf(BoundAuthSessionError);
+    http.expectNone(endpoint);
+  });
+
+  it('requires a new verification when permissions changed after an uncertain write', async () => {
+    const owner = await login('synthetic-a');
+    await failWrite(503, owner);
+    http.expectNone('/api/v1/auth/me');
+    auth.resumeAfterUncertainWrite();
+    http.expectOne('/api/v1/auth/me').flush({ ...profile, roles: ['ADMIN'] });
+    await vi.waitFor(() => expect(auth.session()).toMatchObject({ phase: 'verifying', reason: 'permission' }));
+    expect(auth.getSessionId()).not.toBe(owner);
+    expect(auth.verifiedProfile()).toBeNull();
+  });
+
+  it('rejects every write while verification is pending and never replays one afterwards', async () => {
+    const owner = await login('synthetic-a');
+    const capture = createBoundAuthContext(owner);
+    await failWrite(0, owner);
+    const attempt = () => expect(firstValueFrom(client.post(endpoint, {}, { context: capture }))).rejects.toBeInstanceOf(BoundAuthSessionError);
+    await attempt();
+    await expect(firstValueFrom(client.post(endpoint, {}))).rejects.toBeInstanceOf(BoundAuthSessionError);
+    auth.resumeAfterUncertainWrite();
+    const verification = http.expectOne('/api/v1/auth/me');
+    await attempt();
+    verification.flush(profile);
+    await vi.waitFor(() => expect(auth.session().phase).toBe('active'));
+    // Reopening admission queues, resends and replays nothing.
+    http.expectNone(endpoint);
+    http.expectNone(request => request.method !== 'GET');
+  });
+
+  it('ignores a late failure and a pending verification from the original instance after B takes over', async () => {
+    const owner = await login('synthetic-a');
+    const slow = firstValueFrom(client.post(endpoint, {}, { context: createBoundAuthContext(owner) })).then(() => 'ok', () => 'ended');
+    const late = http.expectOne(endpoint);
+    await failWrite(503, owner);
+    auth.resumeAfterUncertainWrite();
+    const verification = http.expectOne('/api/v1/auth/me');
+    localStorage.setItem(key, 'synthetic-b');
+    window.dispatchEvent(new StorageEvent('storage', { key }));
+    expect(verification.cancelled).toBe(true);
+    const current = auth.session();
+    expect(current.phase).toBe('verifying');
+    expect(auth.getSessionId()).not.toBe(owner);
+
+    late.flush(null, { status: 503, statusText: 'Synthetic late failure' });
+    expect(await slow).toBe('ended');
+    expect(auth.session()).toBe(current);
+    expect(auth.verifiedProfile()).toBeNull();
+    http.expectNone('/api/v1/auth/me');
+  });
+
+  it('ends the session when the verification after an uncertain write is rejected as unauthenticated', async () => {
+    const owner = await login('synthetic-a');
+    await failWrite(0, owner);
+    auth.resumeAfterUncertainWrite();
+    http.expectOne('/api/v1/auth/me').flush(null, { status: 401, statusText: 'Synthetic expired' });
+    await vi.waitFor(() => expect(auth.session()).toMatchObject({ phase: 'signed-out', reason: 'ended' }));
+    expect(auth.getToken()).toBeNull();
+    expect(auth.verifiedProfile()).toBeNull();
     http.expectNone(endpoint);
   });
 });

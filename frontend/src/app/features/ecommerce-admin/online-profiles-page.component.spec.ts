@@ -136,7 +136,7 @@ describe('OnlineProfilesPageComponent read ownership', () => {
     expect(reads).toHaveLength(1);
     bound(reads[0]).flush(actor(a));
     harness.detectChanges();
-    bound(h.get(me)).flush(actor(a));
+    h.none(me);
     bound(h.get(brands)).flush([]);
     bound(h.get(onlineCategories)).flush([]);
     const old = bound(h.get(profiles));

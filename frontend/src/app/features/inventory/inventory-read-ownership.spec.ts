@@ -160,7 +160,7 @@ describe('Inventory read ownership', () => {
     expect(profiles).toHaveLength(1);
     bound(profiles[0]).flush(actor(a));
     router.detectChanges();
-    bound(h.get(me)).flush(actor(a));
+    h.none(me);
     const previous = bound(h.get(kardex));
     bound(h.get(warehouses)).flush([warehouse]);
     replace(b);

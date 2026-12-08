@@ -44,13 +44,16 @@ export class AuthService {
   private storageBlocked = false;
   private activeLogin?: LoginAttempt;
   private verification?: Observable<UserProfile | null>;
-  private profile: UserProfile | null = null;
+  private readonly profile = signal<UserProfile | null>(null);
+  private profileReadSequence = 0;
+  private publishedProfileSequence = 0;
   private checkingPermissions = false;
   private readonly pendingRemovals = new Set<string | null | undefined>();
   private disconnect = false;
   private readonly localId = crypto.randomUUID();
 
   readonly session = this.state.asReadonly();
+  readonly verifiedProfile = this.profile.asReadonly();
   readonly credentialChanges$ = this.credentialChanged.asObservable();
 
   constructor() {
@@ -126,10 +129,16 @@ export class AuthService {
   me(context?: HttpContext): Observable<UserProfile> {
     return defer(() => {
       const owner = this.getSessionId();
+      const read = ++this.profileReadSequence;
       return this.http.get<UserProfile>(`${environment.apiUrl}/auth/me`, { context }).pipe(map(profile => {
-        if (owner && this.getSessionId() === owner && this.validProfile(profile)) {
-          this.profile = profile;
-          this.state.set(Object.freeze({ ...this.state(), phase: 'active' }));
+        if (!owner || this.getSessionId() !== owner) return profile;
+        if (read < this.publishedProfileSequence) return this.profile() ?? profile;
+        if (!this.validProfile(profile)) return profile;
+        this.publishedProfileSequence = read;
+        this.profile.set(profile);
+        if (this.state().phase !== 'active') {
+          const reason = this.state().reason === 'uncertain' ? undefined : this.state().reason;
+          this.state.set(Object.freeze({ ...this.state(), phase: 'active', reason }));
         }
         return profile;
       }));
@@ -178,7 +187,7 @@ export class AuthService {
   }
 
   getVerifiedActorId(): string | null {
-    return this.getSessionId() && this.state().phase === 'active' ? this.profile?.id ?? null : null;
+    return this.getSessionId() && this.state().phase === 'active' ? this.profile()?.id ?? null : null;
   }
 
   requestCredential(forVerification: boolean): { owner: string; token: string } | null {
@@ -197,23 +206,39 @@ export class AuthService {
     } else if (status === 403 && !verification) {
       this.checkPermissions(owner);
     } else if (verification) {
-      this.retire('reconnecting', undefined, this.record);
+      // An unreachable verification keeps the uncertainty of a preceding lost write visible.
+      const reason = this.state().reason === 'uncertain' ? 'uncertain' as const : undefined;
+      this.retire('reconnecting', reason, this.record);
     } else if (status === 0 || status >= 500) {
-      // Stop admission immediately. Let the owner of this failure record the uncertain
-      // outcome synchronously before retiring the view and its outstanding requests.
-      const reason = mutation ? 'uncertain' as const : undefined;
-      const reconnecting = Object.freeze({ ...this.state(), phase: 'reconnecting' as const, reason });
+      if (mutation) {
+        // A lost write response is not proof of revocation or rejection. Stop admission now but keep
+        // the same instance and generation, so the owner that already recorded the uncertain outcome
+        // retains its view and identity. The shell then reopens admission only through
+        // resumeAfterUncertainWrite(); an unverifiable session retires through the failure above.
+        this.state.set(Object.freeze({ ...this.state(), phase: 'reconnecting' as const, reason: 'uncertain' as const }));
+        return;
+      }
+      // Stop admission immediately, then retire the view and its outstanding reads.
+      const reconnecting = Object.freeze({ ...this.state(), phase: 'reconnecting' as const, reason: undefined });
       this.state.set(reconnecting);
       queueMicrotask(() => {
-        if (this.state() === reconnecting) this.retire('reconnecting', reason, this.record);
+        if (this.state() === reconnecting) this.retire('reconnecting', undefined, this.record);
       });
     }
+  }
+
+  /** Verifies the current instance after a lost write; admission reopens only for the same verified roles. */
+  resumeAfterUncertainWrite(): void {
+    const { phase, reason } = this.state();
+    const owner = this.getSessionId();
+    // A retired instance has no verified profile; it needs the explicit verification action instead.
+    if (owner && phase === 'reconnecting' && reason === 'uncertain' && this.record && this.profile()) this.checkPermissions(owner);
   }
 
   private checkPermissions(owner: string): void {
     if (this.checkingPermissions) return;
     this.checkingPermissions = true;
-    const roles = this.profile?.roles;
+    const roles = this.profile()?.roles;
     this.verifySession().pipe(finalize(() => { this.checkingPermissions = false; })).subscribe(profile => {
       if (!profile || this.getSessionId() !== owner) return;
       if (!roles || profile.roles.length !== roles.length || profile.roles.some(role => !roles.includes(role))) {
@@ -351,7 +376,7 @@ export class AuthService {
   private install(phase: SessionPhase, reason: SessionReason | undefined, record: StoredSession | null): void {
     this.record = record;
     this.verification = undefined;
-    this.profile = null;
+    this.profile.set(null);
     this.state.set(Object.freeze({
       phase, reason, instanceId: record?.instanceId ?? null, generation: this.state().generation + 1,
     }));
