@@ -6,6 +6,7 @@ import { TestBed } from "@angular/core/testing";
 import { provideRouter } from "@angular/router";
 import { EMPTY, of, Subject, throwError } from "rxjs";
 import { AuthService } from "../../core/auth/auth.service";
+import { createAuthDouble } from "../../core/auth/testing/auth-double";
 import { BOUND_AUTH_CREDENTIALS } from "../../core/auth/bound-auth-context";
 import { jwtInterceptor } from "../../core/interceptors/jwt.interceptor";
 import { ConfirmDialogService } from "../../shared/dialogs/confirm-dialog.service";
@@ -90,7 +91,7 @@ describe("RV cart verification", () => {
     operations = createOperationDouble();
     await TestBed.configureTestingModule({ imports: [PosPageComponent], providers: [
       provideZonelessChangeDetection(), provideRouter([]), provideHttpClient(), provideHttpClientTesting(),
-      { provide: AuthService, useValue: { credentialChanges$: EMPTY, getSessionId: () => "synthetic-session", me: () => of({ id: "qa-checkout", roles: ["CAJERO"] }) } },
+      { provide: AuthService, useValue: createAuthDouble({ credentialChanges$: EMPTY, getSessionId: () => "synthetic-session", me: () => of({ id: "qa-checkout", username: "qa", email: "qa-checkout@example.invalid", roles: ["CAJERO"] }) }) },
       { provide: WarehouseService, useValue: { list: () => of([{ id: 1, code: "QA", name: "Synthetic", active: true }]) } },
       { provide: CashRegisterService, useValue: { current: () => of({ id: 7, status: "OPEN" }) } },
       { provide: PosService, useValue: pos }, { provide: SalesService, useValue: sales },

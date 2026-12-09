@@ -15,6 +15,7 @@ import { QuoteService } from "./data/quote.service";
 import { QuoteResponse } from "./data/quotes.models";
 import { QuoteConvertPageComponent } from "./quote-convert-page.component";
 import { AuthService } from "../../core/auth/auth.service";
+import { createAuthDouble } from "../../core/auth/testing/auth-double";
 import { SaleOperationsService } from "../sales/data/sale-operations.service";
 import { createOperationDouble, preparedOperation } from "../sales/testing/sale-operation-double";
 
@@ -61,7 +62,7 @@ describe("P1-B quote confirmation and recovery", () => {
       { provide: CashRegisterService, useValue: { current: () => of({ id: 7, status: "OPEN" }) } },
       { provide: ConfirmDialogService, useValue: confirm },
       { provide: SaleOperationsService, useValue: operations },
-      { provide: AuthService, useValue: { credentialChanges$: EMPTY, getSessionId: () => "synthetic-quote-token", me: () => of({ id: "quote-owner", roles: ["CAJERO"] }) } },
+      { provide: AuthService, useValue: createAuthDouble({ credentialChanges$: EMPTY, getSessionId: () => "synthetic-quote-token", me: () => of({ id: "quote-owner", username: "synthetic", email: "quote-owner@example.invalid", roles: ["CAJERO"] }) }) },
     ] }).compileComponents();
     http = TestBed.inject(HttpTestingController); fixture = TestBed.createComponent(QuoteConvertPageComponent); page = fixture.componentInstance;
     await settle(); page.form.controls.warehouseId.setValue(1); page.setPaymentAmount(0, "10");

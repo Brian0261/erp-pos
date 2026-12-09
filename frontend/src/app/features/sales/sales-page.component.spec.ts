@@ -5,6 +5,7 @@ import { provideRouter, Router } from "@angular/router";
 import { RouterTestingHarness } from "@angular/router/testing";
 import { EMPTY, of, Subject, throwError } from "rxjs";
 import { AuthService } from "../../core/auth/auth.service";
+import { createAuthDouble } from "../../core/auth/testing/auth-double";
 import { BOUND_AUTH_CREDENTIALS } from "../../core/auth/bound-auth-context";
 import { SalesService } from "./data/sales.service";
 import { SalesListItem, SalesListPage, SalesListQuery } from "./data/sales.models";
@@ -39,7 +40,7 @@ describe("Sales list query and trusted document presentation", () => {
     await TestBed.configureTestingModule({ providers: [
       provideZonelessChangeDetection(), provideRouter([{ path: "ventas", component: SalesPageComponent }]),
       { provide: SalesService, useValue: sales },
-      { provide: AuthService, useValue: { credentialChanges$: EMPTY, getSessionId: () => token, me: () => of({ id: "qa", username: "synthetic", roles }) } },
+      { provide: AuthService, useValue: createAuthDouble({ credentialChanges$: EMPTY, getSessionId: () => token, me: () => of({ id: "qa", username: "synthetic", email: "qa@example.invalid", roles }) }) },
     ] }).compileComponents();
     harness = await RouterTestingHarness.create();
   });

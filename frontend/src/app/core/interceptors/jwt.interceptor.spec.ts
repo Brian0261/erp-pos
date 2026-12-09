@@ -3,6 +3,7 @@ import { HttpClient, HttpContext, provideHttpClient, withInterceptors } from '@a
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { AuthService } from '../auth/auth.service';
+import { createAuthDouble } from '../auth/testing/auth-double';
 import { BOUND_AUTH_CREDENTIALS, BoundAuthSessionError, createBoundAuthContext } from '../auth/bound-auth-context';
 import { jwtInterceptor } from './jwt.interceptor';
 
@@ -17,10 +18,10 @@ describe('JWT request-bound credentials', () => {
     readToken = vi.fn<AuthService['getToken']>().mockReturnValue(original);
     TestBed.configureTestingModule({ providers: [
       provideHttpClient(withInterceptors([jwtInterceptor])), provideHttpClientTesting(),
-      { provide: AuthService, useValue: { getSessionId: readToken, requestCredential: () => {
+      { provide: AuthService, useValue: createAuthDouble({ getSessionId: readToken, requestCredential: () => {
         const token = readToken();
         return token ? { owner: token, token } : null;
-      } } },
+      } }) },
     ] });
     client = TestBed.inject(HttpClient); http = TestBed.inject(HttpTestingController);
   });

@@ -7,6 +7,7 @@ import { provideRouter } from "@angular/router";
 import { EMPTY, of } from "rxjs";
 
 import { AuthService } from "../../core/auth/auth.service";
+import { createAuthDouble } from "../../core/auth/testing/auth-double";
 import { ConfirmDialogService } from "../../shared/dialogs/confirm-dialog.service";
 import { BillingSeriesService } from "../billing/data/billing-series.service";
 import { ElectronicDocumentService } from "../billing/data/electronic-document.service";
@@ -46,8 +47,8 @@ describe("MONEY-QA-0 POS decimal precision reproduction", () => {
       imports: [PosPageComponent],
       providers: [
         provideZonelessChangeDetection(), provideRouter([]), provideHttpClient(), provideHttpClientTesting(),
-        { provide: AuthService, useValue: { credentialChanges$: EMPTY, getSessionId: () => "synthetic-money-precision-credential",
-          me: () => of({ id: "qa-money-precision", roles: ["CAJERO"] }) } },
+        { provide: AuthService, useValue: createAuthDouble({ credentialChanges$: EMPTY, getSessionId: () => "synthetic-money-precision-credential",
+          me: () => of({ id: "qa-money-precision", username: "qa", email: "qa-money@example.invalid", roles: ["CAJERO"] }) }) },
         { provide: WarehouseService, useValue: { list: () => of([
           { id: 1, code: "QA", name: "Synthetic warehouse", type: "STORE", active: true },
         ]) } },

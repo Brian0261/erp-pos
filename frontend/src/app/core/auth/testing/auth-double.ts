@@ -1,0 +1,92 @@
+import { signal, type Signal } from "@angular/core";
+import { EMPTY, of } from "rxjs";
+import { vi, type Mock } from "vitest";
+
+import { AuthService } from "../auth.service";
+import { UserProfile } from "../auth.models";
+
+/**
+ * Public surface of AuthService. `keyof` drops private members, so a mapped type over it is the contract
+ * a test double has to satisfy without depending on the class' private state.
+ */
+type AuthApi = { [K in keyof AuthService]: AuthService[K] };
+
+/** The double exposes the real member types: signals, observables and plain methods. */
+export type AuthDouble = AuthApi;
+
+/** Same surface with every method as a vitest mock, for specs that script or inspect calls. */
+export type MockedAuthDouble = {
+  [K in keyof AuthApi]: AuthApi[K] extends Signal<unknown> ? AuthApi[K]
+    : AuthApi[K] extends (...args: infer Args) => infer Result ? Mock<(...args: Args) => Result> : AuthApi[K];
+};
+
+/** Overrides use the real member types, so a stale override fails `tsc` just like a stale double. */
+export type AuthOverrides = Partial<AuthApi>;
+
+const DEFAULT_SESSION_ID = "synthetic-session";
+const defaultProfile = (): UserProfile => ({
+  id: "synthetic-user",
+  username: "synthetic",
+  email: "synthetic@example.invalid",
+  roles: ["CAJERO"],
+});
+
+/**
+ * Builds an independent AuthService double: an active session with a verified profile and inert side effects.
+ * Pass overrides for inactive sessions, unverified profiles, failures or any behaviour a spec needs.
+ *
+ * The returned object literal is checked against `AuthDouble`, so adding, removing or retyping a public member of
+ * AuthService breaks compilation here, in one file, instead of surfacing as runtime failures in each consumer spec.
+ * Credential-derived members follow an overridden `getSessionId`, which keeps a spec's mutable token consistent.
+ * Nothing is shared between calls: every double owns its signals and state.
+ *
+ * Methods are plain functions on purpose: a spec that calls `vi.spyOn(TestBed.inject(AuthService), ...)` must start
+ * counting calls when it creates the spy, exactly as it would with a hand-written object. Use `createMockedAuthDouble`
+ * when the spec needs the mock API on the double itself.
+ */
+export function createAuthDouble(overrides: AuthOverrides = {}): AuthDouble {
+  const profile = defaultProfile();
+  const getSessionId = overrides.getSessionId ?? (() => DEFAULT_SESSION_ID);
+  return {
+    session: overrides.session ?? signal({ phase: "active" as const, generation: 1, instanceId: "synthetic-instance" }).asReadonly(),
+    verifiedProfile: overrides.verifiedProfile ?? signal<UserProfile | null>(profile).asReadonly(),
+    credentialChanges$: overrides.credentialChanges$ ?? EMPTY,
+    login: overrides.login ?? (() => EMPTY),
+    me: overrides.me ?? (() => of(profile)),
+    verifySession: overrides.verifySession ?? (() => of(profile)),
+    getSessionId,
+    getToken: overrides.getToken ?? (() => getSessionId()),
+    isAuthenticated: overrides.isAuthenticated ?? (() => getSessionId() !== null),
+    getVerifiedActorId: overrides.getVerifiedActorId ?? (() => profile.id),
+    requestCredential: overrides.requestCredential ?? (() => {
+      const owner = getSessionId();
+      return owner === null ? null : { owner, token: owner };
+    }),
+    handleRequestFailure: overrides.handleRequestFailure ?? (() => undefined),
+    resumeAfterUncertainWrite: overrides.resumeAfterUncertainWrite ?? (() => undefined),
+    requireVerification: overrides.requireVerification ?? (() => undefined),
+    logout: overrides.logout ?? (() => undefined),
+  };
+}
+
+/** `createAuthDouble` with every method wrapped in `vi.fn`, so calls can be scripted (`mockReturnValue`) and counted. */
+export function createMockedAuthDouble(overrides: AuthOverrides = {}): MockedAuthDouble {
+  const base = createAuthDouble(overrides);
+  return {
+    session: base.session,
+    verifiedProfile: base.verifiedProfile,
+    credentialChanges$: base.credentialChanges$,
+    login: vi.fn(base.login),
+    me: vi.fn(base.me),
+    verifySession: vi.fn(base.verifySession),
+    getSessionId: vi.fn(base.getSessionId),
+    getToken: vi.fn(base.getToken),
+    isAuthenticated: vi.fn(base.isAuthenticated),
+    getVerifiedActorId: vi.fn(base.getVerifiedActorId),
+    requestCredential: vi.fn(base.requestCredential),
+    handleRequestFailure: vi.fn(base.handleRequestFailure),
+    resumeAfterUncertainWrite: vi.fn(base.resumeAfterUncertainWrite),
+    requireVerification: vi.fn(base.requireVerification),
+    logout: vi.fn(base.logout),
+  };
+}

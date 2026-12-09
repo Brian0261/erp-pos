@@ -8,6 +8,7 @@ import { provideRouter } from "@angular/router";
 import { RouterTestingHarness } from "@angular/router/testing";
 import { EMPTY, Subject, of, throwError } from "rxjs";
 import { AuthService } from "../../../core/auth/auth.service";
+import { createAuthDouble } from "../../../core/auth/testing/auth-double";
 import { BOUND_AUTH_CREDENTIALS } from "../../../core/auth/bound-auth-context";
 import { SalesService } from "../data/sales.service";
 import { SaleResponse } from "../data/sales.models";
@@ -129,7 +130,7 @@ describe("Internal note isolated session", () => {
   function createSession(): void {
     token = "synthetic-session-one"; sales = { getById: vi.fn<SalesService["getById"]>() }; sales.getById.mockReturnValue(of(noteSale()));
     generate = vi.fn<typeof generateNote>().mockImplementation(() => Promise.resolve(new Blob(["%PDF-synthetic"],{type:"application/pdf"})));
-    TestBed.configureTestingModule({ providers: [NoteSession,{provide:SalesService,useValue:sales},{provide:AuthService,useValue:{getSessionId:()=>token}},{provide:NOTE_GENERATOR,useValue:generate}] });
+    TestBed.configureTestingModule({ providers: [NoteSession,{provide:SalesService,useValue:sales},{provide:AuthService,useValue:createAuthDouble({getSessionId:()=>token})},{provide:NOTE_GENERATOR,useValue:generate}] });
     vi.spyOn(URL, "createObjectURL").mockReturnValue(undefined!).mockReturnValueOnce("blob:one").mockReturnValueOnce("blob:two").mockReturnValueOnce("blob:three");
     vi.spyOn(URL, "revokeObjectURL").mockReturnValue(undefined);
     session = TestBed.inject(NoteSession);
@@ -243,7 +244,7 @@ describe("Internal note route invalidation", () => {
         { path: "ventas/:id/nota", component: InternalNotePageComponent },
         { path: "missing", component: InternalNotePageComponent },
       ]),
-      { provide: SalesService, useValue: sales }, { provide: AuthService, useValue: { credentialChanges$: EMPTY, getSessionId: () => token } },
+      { provide: SalesService, useValue: sales }, { provide: AuthService, useValue: createAuthDouble({ credentialChanges$: EMPTY, getSessionId: () => token }) },
       { provide: NOTE_GENERATOR, useValue: generate },
     ] }).compileComponents();
     harness = await RouterTestingHarness.create();
@@ -396,7 +397,7 @@ describe("Internal note HTTP cancellation", () => {
       generate = vi.fn<typeof generateNote>().mockResolvedValue(new Blob(["%PDF-synthetic"]));
       TestBed.configureTestingModule({ providers: [
         provideZonelessChangeDetection(), provideHttpClient(), provideHttpClientTesting(),
-        { provide: AuthService, useValue: { credentialChanges$: EMPTY, getSessionId: () => token } },
+        { provide: AuthService, useValue: createAuthDouble({ credentialChanges$: EMPTY, getSessionId: () => token }) },
         { provide: NOTE_GENERATOR, useValue: generate },
       ] });
       http = TestBed.inject(HttpTestingController);

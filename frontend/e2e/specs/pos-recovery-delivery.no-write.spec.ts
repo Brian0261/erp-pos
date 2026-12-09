@@ -14,9 +14,16 @@ const products=[
   {productId:3,name:"Agotado sintético",sku:"SYN-ZERO",barcode:"SYN-003",salePrice:1.8,stockAvailable:0,quantityPolicy:"WHOLE"},
 ];
 async function setup(page:Page) {
-  const state={historical:"COMPLETED",operationsError:false,operationsErrorStatus:503,documentErrorStatus:503,allowCheckout:false,electronic:false,creationLost:false,document:"DRAFT",noteError:false,checkoutLost:false,cash:'open',receiptState:'NOT_REQUIRED',receiptType:'TICKET' as string|null,operationDocumentId:null as number|null,operationDocumentStatus:null as string|null,operationsEmpty:false,operationDetailError:false,manyProducts:false};
+  const state={historical:"COMPLETED",operationsError:false,operationsErrorStatus:503,documentErrorStatus:503,allowCheckout:false,electronic:false,creationLost:false,holdIssuanceUntilNote:false,noteAfterLostDocument:false,document:"DRAFT",noteError:false,checkoutLost:false,cash:'open',receiptState:'NOT_REQUIRED',receiptType:'TICKET' as string|null,operationDocumentId:null as number|null,operationDocumentStatus:null as string|null,operationsEmpty:false,operationDetailError:false,manyProducts:false};
   const catalog=()=>state.manyProducts?[...products,...Array.from({length:11},(_,i)=>({productId:i+4,name:'Producto sintético '+(i+4),sku:'SYN-'+(i+4),barcode:i===0?'SYN-4':'BAR-'+(i+4),salePrice:1+i/10,stockAvailable:50,quantityPolicy:'WHOLE'}))]:products;
   const reads:string[]=[];
+  // P1 only (holdIssuanceUntilNote): the document service answers after the sale read was served, the order of a screen at normal speed. When the 504 lands first,
+  // the lost write closes admission until the session is verified (B4) and the note read is refused with its retry alert: safe and recoverable, but not what P1 asserts.
+  let noteServed!:()=>void;const noteRead=new Promise<void>(resolve=>noteServed=resolve);
+  // Inverse order (noteAfterLostDocument): once the sale is confirmed the page holds its renders (see renderGate), so the lost document response is handled and the app's follow-up
+  // identity verification (the first /auth/me after that response) starts before any note read is dispatched. It stays pending until the test releases it.
+  let verificationArmed=false;let verificationStarted!:()=>void;const verificationRequested=new Promise<void>(resolve=>verificationStarted=resolve);
+  let verificationRelease!:()=>void;const verificationHeld=new Promise<void>(resolve=>verificationRelease=resolve);
   const writes:string[]=[],unexpected:string[]=[],errors:string[]=[];let preparation:any=null;
   let sessionReplaced=false;
   const fixtureSale=noteSale(2);fixtureSale.id=81;
@@ -54,17 +61,18 @@ async function setup(page:Page) {
               productNameSnapshot:product.name,skuSnapshot:product.sku,quantity:line.quantity,quantityText:String(line.quantity),
               unitPrice:line.confirmedUnitPrice,discountAmount:line.discountAmount,lineTotal:index===0?11:3.13};}),
           payments:command.payments.map((payment:any,index:number)=>({...payment,id:index+1,createdAt:"2026-11-01T02:00:00Z"}))});
+        if(state.noteAfterLostDocument)await page.evaluate(()=>(window as any).__renderGate.hold());
         return route.fulfill(state.checkoutLost?{status:504,json:{message:"Synthetic lost checkout response"}}:{status:201,json:fixtureSale});
       }
       if(state.allowCheckout&&state.electronic&&request.method()==="POST"&&p.endsWith("/billing/documents/from-sale/81")){
         expect(preparation.completed).toBe(true);expect(request.postDataJSON()).toEqual(preparation.receiptIntent.payload);
-        if(state.creationLost)return route.fulfill({status:504,json:{message:"Synthetic unknown document creation"}});
+        if(state.creationLost){if(state.holdIssuanceUntilNote)await noteRead;if(state.noteAfterLostDocument)verificationArmed=true;return route.fulfill({status:504,json:{message:"Synthetic unknown document creation"}});}
         preparation.documentId=901;return route.fulfill({status:201,json:document()});
       }
       unexpected.push(request.method()+" "+p);return route.abort();
     }
     reads.push(p+url.search);
-    if(p.endsWith("/auth/me"))return route.fulfill({json:{id:"synthetic-owner",username:"qa.pos",email:"qa@example.invalid",roles:["CAJERO"]}});
+    if(p.endsWith("/auth/me")){if(verificationArmed){verificationStarted();await verificationHeld;}return route.fulfill({json:{id:"synthetic-owner",username:"qa.pos",email:"qa@example.invalid",roles:["CAJERO"]}});}
     if(p.endsWith("/warehouses"))return route.fulfill({json:[{id:1,code:"SYN",name:"Tienda sintética",active:true,type:"STORE"}]});
     if(p.endsWith("/cash-registers/current"))return route.fulfill(state.cash==='closed'?{status:404,json:{message:'No OPEN cash register session for current user'}}:state.cash==='error'?{status:503,json:{message:'Synthetic offline'}}:{json:{id:7,status:"OPEN",openedByUserId:"synthetic-owner",openedAt:"2026-11-01T01:00:00Z"}});
     if(p.endsWith("/billing/series"))return route.fulfill({json:[{id:21,version:0,documentType:"INVOICE",series:"F-SYN",currentNumber:1,environment:"BETA",active:true},{id:22,version:0,documentType:"RECEIPT",series:"B-SYN",currentNumber:1,environment:"BETA",active:true}]});
@@ -78,13 +86,21 @@ async function setup(page:Page) {
     }
     if(p.endsWith("/sales/operations/"+operationId))return route.fulfill(state.operationDetailError?{status:403,json:{message:'Synthetic denied operation metadata'}}:{json:historical()});
     if(preparation&&p.endsWith("/sales/operations/"+preparation.operationId))return route.fulfill({json:active()});
-    if(p.endsWith("/sales/81"))return route.fulfill(state.noteError?{status:403,json:{message:"Synthetic denied note"}}:{json:fixtureSale});
+    if(p.endsWith("/sales/81")){await route.fulfill(state.noteError?{status:403,json:{message:"Synthetic denied note"}}:{json:fixtureSale});noteServed();return;}
     if(p.endsWith("/billing/documents"))return route.fulfill(state.document==="error"?{status:state.documentErrorStatus,json:{message:"Synthetic document read failure"}}:
       {json:state.document==="pending"?[]:state.electronic?[document()]:[]});
     unexpected.push(p);return route.abort();
   });
-  return {state,writes,unexpected,errors,reads,replaceSession: () => { sessionReplaced = true; }};
+  return {state,writes,unexpected,errors,reads,verification:{requested:verificationRequested,release:verificationRelease},replaceSession: () => { sessionReplaced = true; }};
 }
+/* Holds the page's render scheduling (rAF and zero-delay timers) between hold() and release(). Promise and network callbacks keep running, so a response is handled
+ * while nothing is rendered. Nothing is dropped: release() runs every held callback. Used only by the inverse-order P1 scenario. */
+const renderGate=()=>{
+  const timer=window.setTimeout.bind(window),frame=window.requestAnimationFrame.bind(window);const held:Array<()=>void>=[];let holding=false;
+  (window as any).setTimeout=(callback:TimerHandler,delay?:number,...args:any[])=>holding&&(delay??0)<=1?(held.push(()=>timer(callback,0,...args)),0):timer(callback,delay,...args);
+  (window as any).requestAnimationFrame=(callback:FrameRequestCallback)=>holding?(held.push(()=>frame(callback)),0):frame(callback);
+  (window as any).__renderGate={hold:()=>{holding=true;},release:()=>{holding=false;for(const run of held.splice(0))run();}};
+};
 async function capture(page:Page,name:string){await mkdir(evidence,{recursive:true});
   if(await page.locator('[aria-modal="true"]').count())await page.screenshot({path:path.join(evidence,name+'.png')});
   else await page.locator('app-pos-page').screenshot({path:path.join(evidence,name+'.png')});}
@@ -119,9 +135,24 @@ for (const width of [1440,390,320]) test('PR11 P2-B recovered result stays visib
   await expect(result).toHaveCount(0);expect(await draft(page)).toEqual(before);
   expect(s.writes).toEqual(['POST /api/v1/sales/operations','POST /api/v1/sales']);clean(s);
 });
+/**
+* The POS keeps initialising after the load event: the verified user, the warehouses and the cash session arrive from separate reads, and the
+* sale is (re)initialised, auto-selecting the warehouse and discarding in-flight searches, only once all of them have. "Nueva venta" also resets the cart
+* asynchronously. Typing before either settles races that reset, so wait for the state a user would see first: the warehouse selected and no line in the cart.
+*/
+async function posSettled(page:Page){
+  await expect(page.getByRole('combobox',{name:'Almacén de salida',exact:true}).locator('option:checked')).not.toHaveText('Selecciona almacén');
+  await expect(cart(page).locator('app-pos-cart-item')).toHaveCount(0);
+}
+/** Closing the delivery hands focus back to the search field on the next task; text typed before that lands on no field, so wait for it. */
+async function searchFocused(page:Page){await expect(page.getByLabel('Buscar producto por nombre, SKU o código',{exact:true})).toBeFocused();}
 async function purchaseB(page:Page){
+  await posSettled(page);
   const search=page.getByLabel('Buscar producto por nombre, SKU o código',{exact:true});await search.fill('sintético');await search.press('Enter');
   const adds=page.locator('app-pos-search-results').getByRole('button',{name:'Agregar',exact:true});await adds.first().click();await adds.nth(1).click();
+  // Edit only after both lines are rendered, as a user does. An input event that reaches the first line between the second add and its
+  // render leaves that line without a layout box (reproduced separately, see the QA-REGRESSION-1 report); this scenario does not test that interleaving.
+  const lines=cart(page).locator('app-pos-cart-item article');await expect(lines).toHaveCount(2);await expect(lines.first()).toBeVisible();await expect(lines.nth(1)).toBeVisible();
   await cart(page).getByLabel('Cantidad del producto',{exact:true}).first().fill('2');
   await cart(page).getByLabel('Cantidad del producto',{exact:true}).nth(1).fill('1.25');
   await cart(page).getByLabel('Descuento del producto',{exact:true}).first().fill('1');
@@ -150,7 +181,7 @@ async function paymentShot(page:Page,name:string){
 }
 for(const width of [1440,390])test('PAY-01 current field errors, mixed payments and close/reopen '+width,async({page})=>{
   await page.setViewportSize({width,height:width===1440?900:844});const s=await setup(page);await page.goto('/pos?ngsw-bypass=true');
-  const search=page.getByLabel('Buscar producto por nombre, SKU o código',{exact:true});await search.fill('sintético');await search.press('Enter');
+  await posSettled(page);const search=page.getByLabel('Buscar producto por nombre, SKU o código',{exact:true});await search.fill('sintético');await search.press('Enter');
   await page.locator('app-pos-search-results').getByRole('button',{name:'Agregar',exact:true}).first().click();
   await page.getByRole('button',{name:'COBRAR',exact:true}).click();const modal=page.getByRole('dialog',{name:'Cobrar venta',exact:true});
   const amount=modal.getByLabel('Monto *',{exact:true}).first(),confirm=modal.getByRole('button',{name:'Confirmar venta',exact:true});
@@ -271,7 +302,7 @@ test('P1 uncertain checkout keeps its UUID, blocks another recovery, and never o
 });
 
 test('P1 document error, pending and rejected states never become fiscal acceptance or repeat checkout',async({page})=>{
-  const s=await setup(page);s.state.allowCheckout=true;s.state.electronic=true;s.state.creationLost=true;await page.goto('/pos');await purchaseB(page);await completeCheckout(page,true);
+  const s=await setup(page);s.state.holdIssuanceUntilNote=true;s.state.allowCheckout=true;s.state.electronic=true;s.state.creationLost=true;await page.goto('/pos');await purchaseB(page);await completeCheckout(page,true);
   const delivery=page.getByRole('dialog',{name:'Venta #81 · Registrada',exact:true});await expect(delivery).toBeVisible();await expect(delivery).toContainText('Estado documental no verificado');
   s.state.documentErrorStatus=422;s.state.document='error';await delivery.getByRole('button',{name:'Actualizar estado documental',exact:true}).click();await expect(delivery.getByRole('alert')).toContainText('no pudo verificarse');await capture(page,'document-error');
   s.state.document='pending';await delivery.getByRole('button',{name:'Actualizar estado documental',exact:true}).click();await expect(delivery).toContainText('documento pendiente');
@@ -280,6 +311,23 @@ test('P1 document error, pending and rejected states never become fiscal accepta
   s.state.noteError=true;await delivery.getByRole('button',{name:'Descargar PDF',exact:true}).click();await expect(delivery).toContainText('No tienes permiso');
   s.state.noteError=false;await delivery.getByRole('button',{name:'Reintentar nota',exact:true}).click();await expect(delivery.getByRole('button',{name:'Descargar PDF',exact:true})).toBeEnabled();
   await delivery.getByRole('button',{name:'Nueva venta',exact:true}).click();await expect(page.getByRole('button',{name:'CONSULTAR COMPROBANTE',exact:true})).toBeVisible();
+  expect(s.writes).toEqual(['POST /api/v1/sales/operations','POST /api/v1/sales','POST /api/v1/billing/documents/from-sale/81']);clean(s);
+});
+
+test('P1 inverse order: a lost document response handled before the note read leaves a recoverable note, the confirmed sale and no second checkout',async({page})=>{
+  const s=await setup(page);s.state.noteAfterLostDocument=true;s.state.allowCheckout=true;s.state.electronic=true;s.state.creationLost=true;
+  await page.addInitScript(renderGate);await page.goto('/pos');await purchaseB(page);await completeCheckout(page,true);
+  // The lost document response was handled and the session is being verified; no render, hence no note read, has happened yet.
+  await s.verification.requested;expect(s.reads.filter(p=>p.endsWith('/sales/81'))).toEqual([]);
+  await page.evaluate(()=>(window as any).__renderGate.release());
+  const delivery=page.getByRole('dialog',{name:'Venta #81 · Registrada',exact:true});await expect(delivery).toBeVisible();
+  await expect(delivery.getByRole('alert').filter({hasText:'No se pudo preparar la nota'})).toBeVisible();await expect(delivery.getByRole('button',{name:'Reintentar nota',exact:true})).toBeVisible();
+  expect(s.reads.filter(p=>p.endsWith('/sales/81'))).toEqual([]);
+  for(const text of ['SUNAT','CDR','Aceptado'])await expect(delivery).not.toContainText(text);
+  s.verification.release();
+  await delivery.getByRole('button',{name:'Reintentar nota',exact:true}).click();await expect(delivery.getByRole('button',{name:'Descargar PDF',exact:true})).toBeEnabled();
+  expect(s.reads.filter(p=>p.endsWith('/sales/81'))).toHaveLength(1);
+  for(const text of ['SUNAT','CDR','Aceptado'])await expect(delivery).not.toContainText(text);
   expect(s.writes).toEqual(['POST /api/v1/sales/operations','POST /api/v1/sales','POST /api/v1/billing/documents/from-sale/81']);clean(s);
 });
 
@@ -554,7 +602,7 @@ const checkoutViewports=[{width:1440,height:900,theme:'dark'},{width:768,height:
 for(const viewport of checkoutViewports){
  test('C-01 compact full cart, identifiers, decimal editing and scroll '+viewport.width,async({page})=>{
   await page.setViewportSize(viewport);const s=await setup(page);s.state.manyProducts=true;await page.addInitScript(t=>localStorage.setItem('erp_pos_theme',t),viewport.theme);await page.goto('/pos');
-  const search=page.getByLabel('Buscar producto por nombre, SKU o código',{exact:true});await search.fill('sintético');await search.press('Enter');const adds=page.locator('app-pos-search-results').getByRole('button',{name:'Agregar',exact:true});for(let i=0;i<12;i++)await adds.nth(i).click();
+  await posSettled(page);const search=page.getByLabel('Buscar producto por nombre, SKU o código',{exact:true});await search.fill('sintético');await search.press('Enter');const adds=page.locator('app-pos-search-results').getByRole('button',{name:'Agregar',exact:true});for(let i=0;i<12;i++)await adds.nth(i).click();
   const launcher=page.getByRole('button',{name:'Ver carrito completo',exact:true});await launcher.click();const modal=page.getByRole('dialog',{name:'Carrito completo',exact:true});await expect(modal.locator('.full-cart-row')).toHaveCount(12);await cBounds(modal.locator('.full-cart-modal'),viewport.width);
   await expect(modal).not.toContainText('Sin código');const duplicate=modal.locator('.full-cart-row').filter({hasText:'Producto sintético 4'});expect((await duplicate.locator('.full-cart-product-meta-row').innerText()).match(/SYN-4/g)?.length).toBe(1);
   const quantity=modal.getByLabel('Cantidad del producto',{exact:true}).nth(1);await quantity.fill('1.25');await expect(quantity).toBeFocused();await expect(quantity).toHaveValue('1.25');
@@ -588,7 +636,7 @@ test('C-03 payment validity, single confirmation, blocked processing and optiona
  for(const format of ['a4','ticket58','ticket80']){await delivery.getByLabel('Formato de nota',{exact:true}).selectOption(format);await expect(delivery.getByRole('button',{name:'Descargar PDF',exact:true})).toBeEnabled();}
  const downloadPromise=page.waitForEvent('download');await delivery.getByRole('button',{name:'Descargar PDF',exact:true}).click();const download=await downloadPromise;expect(download.suggestedFilename()).toMatch(/\.pdf$/);await download.saveAs(path.join(checkoutEvidence,'synthetic-ticket80.pdf'));
  await page.evaluate(()=>window.open=()=>null);await delivery.getByRole('button',{name:'Imprimir',exact:true}).click();await expect(delivery).toContainText('Ventana bloqueada');await checkoutShot(page,'print-blocked','C-03 impresión bloqueada, venta conservada');
- const writes=[...s.writes];await delivery.getByRole('button',{name:'Nueva venta',exact:true}).click();await purchaseB(page);const before=await draft(page);await page.reload();await expect(cart(page).locator('app-pos-cart-item')).toHaveCount(2);expect(await draft(page)).toEqual(before);await expect(page.locator('app-pos-sale-note [role="dialog"]')).toHaveCount(0);expect(s.writes).toEqual(writes);expect(requests).toEqual(['/api/v1/sales/operations','/api/v1/sales']);clean(s);
+ const writes=[...s.writes];await delivery.getByRole('button',{name:'Nueva venta',exact:true}).click();await searchFocused(page);await purchaseB(page);const before=await draft(page);await page.reload();await expect(cart(page).locator('app-pos-cart-item')).toHaveCount(2);expect(await draft(page)).toEqual(before);await expect(page.locator('app-pos-sale-note [role="dialog"]')).toHaveCount(0);expect(s.writes).toEqual(writes);expect(requests).toEqual(['/api/v1/sales/operations','/api/v1/sales']);clean(s);
  await writeFile(path.join(checkoutEvidence,'C-03.json'),JSON.stringify({requests,writes:s.writes,posteriorPurchase:before,afterRefresh:await draft(page)},null,2));
 });
 
@@ -605,7 +653,7 @@ test('C-05 uncertain result keeps its UUID through refresh and only recovers by 
 
 test('C-06 closing delivery while PDF is late never reopens it or clears the next purchase',async({page})=>{
  const s=await setup(page);s.state.allowCheckout=true;let release!:()=>void,started!:()=>void;const gate=new Promise<void>(r=>release=r),entered=new Promise<void>(r=>started=r);
- await page.route('**/api/v1/sales/81',async route=>{started();await gate;await route.fallback();});await page.goto('/pos');await purchaseB(page);await completeCheckout(page);await entered;const delivery=page.getByRole('dialog',{name:'Venta #81 · Registrada',exact:true});await delivery.getByRole('button',{name:'Cerrar entrega de nota',exact:true}).click();await purchaseB(page);const before=await draft(page);const response=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/sales/81'));release();await (await response).finished();await page.waitForLoadState('networkidle');await expect(page.locator('app-pos-sale-note [role="dialog"]')).toHaveCount(0);expect(await draft(page)).toEqual(before);expect(s.writes).toEqual(['POST /api/v1/sales/operations','POST /api/v1/sales']);clean(s);
+ await page.route('**/api/v1/sales/81',async route=>{started();await gate;await route.fallback();});await page.goto('/pos');await purchaseB(page);await completeCheckout(page);await entered;const delivery=page.getByRole('dialog',{name:'Venta #81 · Registrada',exact:true});await delivery.getByRole('button',{name:'Cerrar entrega de nota',exact:true}).click();await searchFocused(page);await purchaseB(page);const before=await draft(page);const response=page.waitForResponse(r=>new URL(r.url()).pathname.endsWith('/sales/81'));release();await (await response).finished();await page.waitForLoadState('networkidle');await expect(page.locator('app-pos-sale-note [role="dialog"]')).toHaveCount(0);expect(await draft(page)).toEqual(before);expect(s.writes).toEqual(['POST /api/v1/sales/operations','POST /api/v1/sales']);clean(s);
 });
 
 for(const viewport of checkoutViewports.filter(v=>v.width!==1440))test('C-07 responsive post-sale note, formats and safe dismissal '+viewport.width,async({page})=>{

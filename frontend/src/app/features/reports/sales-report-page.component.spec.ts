@@ -3,6 +3,7 @@ import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { EMPTY, of, Subject, throwError } from 'rxjs';
 import { AuthService } from '../../core/auth/auth.service';
+import { createAuthDouble } from '../../core/auth/testing/auth-double';
 import { ReportsService } from './data/reports.service';
 import type { SalesReportResponse } from './data/reports.models';
 import { SalesReportPageComponent } from './sales-report-page.component';
@@ -21,7 +22,7 @@ describe('Sales report commercial dates and session', () => {
     await TestBed.configureTestingModule({
       providers: [
         provideZonelessChangeDetection(),
-        { provide: AuthService, useValue: { credentialChanges$: EMPTY, getSessionId: () => token, me: () => of({ roles: ['ADMIN'] }) } },
+        { provide: AuthService, useValue: createAuthDouble({ credentialChanges$: EMPTY, getSessionId: () => token, me: () => of({ id: 'synthetic-admin', username: 'synthetic', email: 'admin@example.invalid', roles: ['ADMIN'] }) }) },
         { provide: ReportsService, useValue: reports },
       ],
     }).compileComponents();

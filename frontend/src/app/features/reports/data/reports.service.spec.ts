@@ -3,6 +3,7 @@ import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { AuthService } from '../../../core/auth/auth.service';
+import { createAuthDouble } from '../../../core/auth/testing/auth-double';
 import { BOUND_AUTH_CREDENTIALS, createBoundAuthContext } from '../../../core/auth/bound-auth-context';
 import { jwtInterceptor } from '../../../core/interceptors/jwt.interceptor';
 import { ReportsService } from './reports.service';
@@ -12,7 +13,7 @@ describe('Commercial report bound reads', () => {
     providers: [
       provideHttpClient(withInterceptors([jwtInterceptor])),
       provideHttpClientTesting(),
-      { provide: AuthService, useValue: { getSessionId: () => 'synthetic-report-context', requestCredential: () => ({ owner: 'synthetic-report-context', token: 'synthetic-report-context' }) } },
+      { provide: AuthService, useValue: createAuthDouble({ getSessionId: () => 'synthetic-report-context', requestCredential: () => ({ owner: 'synthetic-report-context', token: 'synthetic-report-context' }) }) },
     ],
   }));
 
@@ -48,7 +49,7 @@ describe('Stock bajo transport compatibility', () => {
       providers: [
         provideHttpClient(withInterceptors([jwtInterceptor])),
         provideHttpClientTesting(),
-        { provide: AuthService, useValue: { getSessionId: () => 'synthetic-service-owner', requestCredential: () => ({ owner: 'synthetic-service-owner', token: 'synthetic-service-owner' }) } },
+        { provide: AuthService, useValue: createAuthDouble({ getSessionId: () => 'synthetic-service-owner', requestCredential: () => ({ owner: 'synthetic-service-owner', token: 'synthetic-service-owner' }) }) },
       ],
     });
     const service = TestBed.inject(ReportsService);
@@ -80,7 +81,7 @@ describe('Cash report transport compatibility', () => {
       providers: [
         provideHttpClient(withInterceptors([jwtInterceptor])),
         provideHttpClientTesting(),
-        { provide: AuthService, useValue: { getSessionId: () => 'synthetic-cash-report-owner', requestCredential: () => ({ owner: 'synthetic-cash-report-owner', token: 'synthetic-cash-report-owner' }) } },
+        { provide: AuthService, useValue: createAuthDouble({ getSessionId: () => 'synthetic-cash-report-owner', requestCredential: () => ({ owner: 'synthetic-cash-report-owner', token: 'synthetic-cash-report-owner' }) }) },
       ],
     });
     const service = TestBed.inject(ReportsService);

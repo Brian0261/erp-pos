@@ -3,6 +3,7 @@ import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { AuthService } from '../../../core/auth/auth.service';
+import { createAuthDouble } from '../../../core/auth/testing/auth-double';
 import { createBoundAuthContext } from '../../../core/auth/bound-auth-context';
 import { jwtInterceptor } from '../../../core/interceptors/jwt.interceptor';
 import { ElectronicDocumentService } from './electronic-document.service';
@@ -24,7 +25,7 @@ describe('ElectronicDocumentService optional bound HTTP context', () => {
       providers: [
         provideHttpClient(withInterceptors([jwtInterceptor])),
         provideHttpClientTesting(),
-        { provide: AuthService, useValue: { getSessionId: () => token, requestCredential: () => ({ owner: token, token: token }) } },
+        { provide: AuthService, useValue: createAuthDouble({ getSessionId: () => token, requestCredential: () => ({ owner: token, token: token }) }) },
       ],
     });
     service = TestBed.inject(ElectronicDocumentService);
