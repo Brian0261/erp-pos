@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-import { CRITICAL_SCENARIOS, FOCAL_SPECS, TITLE_SEPARATOR, scenarioKey } from './focal-scenarios.mjs';
+import { CRITICAL_SCENARIOS, FOCAL_SCENARIOS, FOCAL_SPECS, TITLE_SEPARATOR, scenarioKey } from './focal-scenarios.mjs';
 
 /** A rejected report. `code` is the machine-readable category; `details` lists scenario identities only. */
 export class FocalReportError extends Error {
@@ -49,16 +49,46 @@ const passedOnce = test => test?.status === 'expected' && test.expectedStatus ==
 
 const missing = (required, observed) => required.filter(key => !observed.has(key));
 
+const isRow = row => Array.isArray(row) && row.length === 2 && row.every(part => typeof part === 'string' && part.length > 0);
+const duplicated = keys => keys.filter((key, index) => keys.indexOf(key) !== index);
+
+/**
+ * The expected inventory must itself be sound before a report is compared with it: a broken inventory would turn the
+ * gate into a comparison against nothing. Codes: EMPTY (no specs, scenarios or critical identities), DUPLICATE (a
+ * repeated spec file or identity) and INCONSISTENT (malformed rows, a scenario of a file outside `specs`, a spec file
+ * without scenarios, or a critical identity absent from the full inventory).
+ */
+export function validateInventory({ specs, scenarios, critical }) {
+  assert(Array.isArray(specs) && Array.isArray(scenarios) && Array.isArray(critical), 'QA_FOCAL_INVENTORY_INCONSISTENT');
+  assert(specs.length > 0 && scenarios.length > 0 && critical.length > 0, 'QA_FOCAL_INVENTORY_EMPTY');
+  assert(specs.every(file => typeof file === 'string' && file.length > 0) && scenarios.every(isRow) && critical.every(isRow), 'QA_FOCAL_INVENTORY_INCONSISTENT');
+  const fullKeys = scenarios.map(([file, title]) => scenarioKey(file, title));
+  const criticalKeys = critical.map(([file, title]) => scenarioKey(file, title));
+  assert(new Set(specs).size === specs.length, 'QA_FOCAL_INVENTORY_DUPLICATE', duplicated(specs));
+  assert(new Set(fullKeys).size === fullKeys.length, 'QA_FOCAL_INVENTORY_DUPLICATE', duplicated(fullKeys));
+  assert(new Set(criticalKeys).size === criticalKeys.length, 'QA_FOCAL_INVENTORY_DUPLICATE', duplicated(criticalKeys));
+  const scenarioFiles = new Set(scenarios.map(([file]) => scenarioKey(file, '').slice(0, -2)));
+  assert([...scenarioFiles].every(file => specs.includes(file)), 'QA_FOCAL_INVENTORY_INCONSISTENT', [...scenarioFiles].filter(file => !specs.includes(file)));
+  assert(specs.every(file => scenarioFiles.has(file)), 'QA_FOCAL_INVENTORY_INCONSISTENT', specs.filter(file => !scenarioFiles.has(file)));
+  const absent = missing(criticalKeys, new Set(fullKeys));
+  assert(absent.length === 0, 'QA_FOCAL_INVENTORY_INCONSISTENT', absent);
+  return { scenarios: fullKeys, critical: criticalKeys };
+}
+
 /**
  * Pure and exported, so the negative cases are tested without a browser, a build or a server.
  *
  * `critical`: the report holds exactly the critical identities.
- * `full`: the report holds every focal spec file and nothing else, plus every critical identity.
+ * `full`: the report holds exactly the identities of the full inventory (`FOCAL_SCENARIOS`, a superset of the critical
+ * ones) and only the focal spec files: a missing, renamed, substituted or extra identity fails even when its file keeps
+ * other scenarios.
  * In both modes each test passed on its first and only attempt: no failure, skip, flake, retry or interruption.
- * Totals are never compared against a fixed number; identity is the inventory.
+ * Totals are never compared against a fixed number; identity is the inventory. The inventories are validated first and
+ * are never derived from the report being checked.
  */
-export function validateFocalReport(report, { exitCode, selection = 'critical', specs = FOCAL_SPECS, critical = CRITICAL_SCENARIOS } = {}) {
+export function validateFocalReport(report, { exitCode, selection = 'critical', specs = FOCAL_SPECS, critical = CRITICAL_SCENARIOS, scenarios: inventory = FOCAL_SCENARIOS } = {}) {
   assert(selection === 'critical' || selection === 'full', 'QA_FOCAL_INVALID_SELECTION');
+  const expected = validateInventory({ specs, scenarios: inventory, critical });
   assert(exitCode === 0, 'QA_FOCAL_EXIT_CODE_NOT_ZERO');
   assert(report && Array.isArray(report.suites) && Array.isArray(report.errors) && report.errors.length === 0 && report.stats && typeof report.stats === 'object',
     'QA_FOCAL_INVALID_REPORT');
@@ -69,16 +99,20 @@ export function validateFocalReport(report, { exitCode, selection = 'critical', 
   const observed = new Set(keys);
   assert(observed.size === keys.length, 'QA_FOCAL_DUPLICATE_SCENARIO', keys.filter((key, index) => keys.indexOf(key) !== index));
 
-  const required = critical.map(([file, title]) => scenarioKey(file, title));
-  assert(new Set(required).size === required.length, 'QA_FOCAL_INVENTORY_DUPLICATE');
+  const required = expected.critical;
   assert(missing(required, observed).length === 0, 'QA_FOCAL_REQUIRED_SCENARIOS_MISSING', missing(required, observed));
   if (selection === 'critical') {
-    const expected = new Set(required);
-    assert([...observed].every(key => expected.has(key)), 'QA_FOCAL_UNEXPECTED_SCENARIO', [...observed].filter(key => !expected.has(key)));
+    const exact = new Set(required);
+    assert([...observed].every(key => exact.has(key)), 'QA_FOCAL_UNEXPECTED_SCENARIO', [...observed].filter(key => !exact.has(key)));
   } else {
     const files = new Set(scenarios.map(({ file }) => file));
     assert(specs.every(file => files.has(file)), 'QA_FOCAL_SPEC_MISSING', specs.filter(file => !files.has(file)));
     assert([...files].every(file => specs.includes(file)), 'QA_FOCAL_SPEC_UNEXPECTED', [...files].filter(file => !specs.includes(file)));
+    // Identity by identity: the critical subset was checked above; the rest of the inventory must be present too.
+    const absent = missing(expected.scenarios, observed);
+    assert(absent.length === 0, 'QA_FOCAL_REQUIRED_SCENARIOS_MISSING', absent);
+    const inventorySet = new Set(expected.scenarios);
+    assert([...observed].every(key => inventorySet.has(key)), 'QA_FOCAL_UNEXPECTED_SCENARIO', [...observed].filter(key => !inventorySet.has(key)));
   }
 
   const notPassed = scenarios.filter(({ test }) => !passedOnce(test)).map(({ key }) => key);
