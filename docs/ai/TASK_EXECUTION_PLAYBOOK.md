@@ -8,7 +8,7 @@ Esta plantilla define el pre-flight y post-flight operativo para agentes AI que 
 
 Aplica a tareas documentales, frontend, backend, DB/Flyway, RBAC, Docker/runtime, contratos API, QA regression y hotfixes urgentes.
 
-Este documento no autoriza commits, cambios funcionales, cambios de infraestructura ni uso de datos reales por si mismo. Siempre prevalecen el alcance solicitado, `docs/ai/AI_AGENT_INSTRUCTIONS.md`, `docs/ai/CHANGE_CONTROL.md` y la confirmacion humana cuando aplique.
+Este documento no autoriza commits, cambios funcionales, cambios de infraestructura ni uso de datos reales por si mismo. Siempre prevalecen el alcance solicitado, `AGENTS.md`, `docs/ai/AI_AGENT_INSTRUCTIONS.md`, `docs/ai/CHANGE_CONTROL.md` y la confirmacion humana cuando aplique.
 
 ## Reglas de oro
 
@@ -25,7 +25,7 @@ Este documento no autoriza commits, cambios funcionales, cambios de infraestruct
 
 ## Flujo GitHub Flow — fuente normativa
 
-Esta sección es la fuente normativa del flujo de ramas, PR, CI, revisión y cierre. `AGENTS.md` y `docs/ai/AI_AGENT_INSTRUCTIONS.md` resumen guardrails y enlazan aquí; no mantienen protocolos paralelos.
+Esta sección es la fuente normativa del flujo de ramas, PR, CI, revisión y cierre. `AGENTS.md` es la fuente principal de reglas permanentes compartidas y `docs/ai/AI_AGENT_INSTRUCTIONS.md` es complementario; ambos enlazan aquí y no mantienen protocolos paralelos.
 
 ### Política de ramas y alcance
 
@@ -36,15 +36,15 @@ Esta sección es la fuente normativa del flujo de ramas, PR, CI, revisión y cie
 
 ### Secuencia por tarea
 
-1. **Preflight:** verificar rama, HEAD, sincronización con remoto, working tree, tags relevantes, instrucciones aplicables y CI. Si hay cambios ajenos, divergencia material o estado inesperado, detenerse y reportar `BLOCKED`; no ocultar ni reubicar cambios.
+1. **Preflight:** verificar rama, HEAD, sincronización con remoto, working tree, tags relevantes, instrucciones aplicables y CI. Leer el estado con `git status --porcelain=v1 -z`: el byte NUL separa registros, y en renombres el origen sigue al destino; las rutas nuevas aparecen como no rastreadas. Si hay cambios ajenos, divergencia material o estado inesperado, detenerse y reportar `BLOCKED`; no ocultar ni reubicar cambios.
 2. **Plan:** ante incertidumbre, riesgos de seguridad/datos, arquitectura, migraciones, contratos o producción, inspeccionar y presentar plan/criterios antes de Build.
 3. **Alcance:** definir archivos, comportamiento, exclusiones, criterios de aceptación y QA proporcional. Una fase no autoriza iniciar otra.
 4. **Build:** implementar solo el alcance aprobado en la rama temporal autorizada. Mantener cambios pequeños y revisar el diff.
 5. **QA y documentación:** ejecutar checks pertinentes; no repetir suites costosas si existe evidencia válida para el mismo SHA y entorno. Actualizar documentación de la tarea en la misma rama/PR cuando corresponda, sin anticipar resultados que todavía no ocurrieron.
 6. **Commit/push/PR:** son tres autorizaciones distintas. Solo realizar cada operación cuando el usuario la autorice expresamente. Publicar únicamente la rama temporal autorizada; no hacer push directo a `master` como flujo habitual.
-7. **CI y revisión:** confirmar que CI corresponde al SHA/PR exacto, revisar los cambios y atender conversaciones requeridas. CI verde es requisito de calidad, nunca aprobación ni permiso de merge.
-8. **Merge:** requiere autorización humana explícita e independiente. Preferir squash merge para mantener un commit coherente por tarea en `master`; no auto-merge.
-9. **Post-merge:** verificar el SHA de `master`, CI posterior al merge y sincronización local/remota. Cerrar con evidencia en el PR y/o registro de fase. Eliminar la rama temporal solo con autorización explícita.
+7. **CI y revisión:** confirmar que CI corresponde al SHA/PR exacto, revisar los cambios y atender conversaciones requeridas. Resolver conversaciones de PR requiere autorización explícita independiente y evidencia suficiente (commit o respuesta que las atienda). Si el repositorio aplica Qodana, preservar su verificación en el SHA exacto. CI verde es requisito de calidad, nunca aprobación ni permiso de merge.
+8. **Merge:** requiere autorización humana explícita e independiente. Antes del squash, revisar el SHA exacto del PR y su padre; tras integrar, comprobar que el árbol resultante es equivalente al del PR. Preferir squash merge para mantener un commit coherente por tarea en `master`; no auto-merge.
+9. **Post-merge:** verificar el SHA de `master`, CI posterior al merge (sobre el SHA integrado) y sincronización local/remota. Cerrar con evidencia en el PR y/o registro de fase. Eliminar la rama temporal solo con autorización explícita.
 
 Secuencia de referencia para una tarea documental; sustituir `<id>`/`<resumen>` y ejecutar cada escritura solo con su autorización:
 
