@@ -86,6 +86,19 @@ async function setup(page:Page, roles=["ADMIN"], theme="dark", count=1, listDocu
     }};
 }
 async function verifyNoWrites(state:Awaited<ReturnType<typeof setup>>) { expect(state.writes).toEqual([]);expect(state.errors).toEqual([]);expect(state.unexpected).toEqual([]); }
+// SEC-SESSION-1B: a changed credential retires the owned view until the shell verifies the current identity, and a read that cannot
+// be verified (5xx or transport failure) leaves the screen unverified. Neither is rendered as an in-screen alert, empty state or retry.
+const UNVERIFIED="No se pudo verificar la conexión. Verifica la sesión para continuar.";
+function holdVerification(page:Page){
+  let release!:()=>void;const held=new Promise<void>(resolve=>release=resolve);
+  const registered=page.context().route("**/auth/me",async route=>{await held;await route.fallback();});
+  return {release,registered};
+}
+const changeCredential=(page:Page)=>page.evaluate(()=>{
+  localStorage.setItem("erp_pos_token","synthetic-second-actor");
+  window.dispatchEvent(new StorageEvent("storage",{key:"erp_pos_token"}));
+});
+const sessionChanged=(page:Page)=>page.getByRole("status").filter({hasText:"La sesión cambió. Verificando la identidad actual."});
 async function verifyTextContrast(target: Locator) {
   const ratio = await target.evaluate(element => {
     const style = getComputedStyle(element);
@@ -299,23 +312,41 @@ for (const viewport of [{width:1440,height:1000}, {width:1024,height:768}, {widt
   }
 }
 
-test("void dialog focus falls back to the heading when the session changes", async ({page}) => {
+test("a session change withdraws the void view and its dialog, verifies the new identity and returns to the dashboard without writes", async ({page}) => {
   const state = await setup(page);
+  // After the session changes, the shell leaves the previous owner's resource for the dashboard of the verified identity.
+  // That dashboard is outside this fixture, so its reads are answered empty to keep the strict no-unexpected-request check.
+  const dashboardReads = ["/sales", "/sales/today", "/cash-registers/current", "/reports/low-stock", "/reports/top-products", "/quotes", "/inventory/stocks", "/products"].map(suffix => "/api/v1" + suffix);
+  await page.context().route(url => dashboardReads.includes(url.pathname), route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/cash-registers/current")) return route.fulfill({status:404, json:{message:"No current session"}});
+    if (path.endsWith("/sales/today")) return route.fulfill({json:{businessDate:"2026-10-27", timeZone:"America/Lima", referenceInstant:"2026-10-27T15:00:00Z", nextDayStartsAt:"2026-10-28T05:00:00Z", sales:[]}});
+    if (path.endsWith("/inventory/stocks") || path.endsWith("/products")) return route.fulfill({json:{content:[], items:[], totalElements:0, totalItems:0, totalPages:0, page:0, size:1}});
+    return route.fulfill({json:[]});
+  });
   await page.goto("/ventas/81/anular?ngsw-bypass=true");
   const trigger = page.getByRole("button", {name:"Confirmar anulación", exact:true});
   const dialog = page.getByRole("alertdialog", {name:"Anular venta"});
   await page.getByLabel("Motivo *").fill("Motivo sintético");
   await trigger.click();
   await expect(dialog.getByRole("button", {name:"Cancelar", exact:true})).toBeFocused();
-  await page.evaluate(() => {
-    localStorage.setItem("erp_pos_token", "synthetic-second-actor");
-    window.dispatchEvent(new StorageEvent("storage", {key:"erp_pos_token"}));
-  });
-  await expect(page.getByRole("alert")).toContainText("La sesión cambió");
-  await expect(trigger).toHaveCount(0);
-  await page.keyboard.press("Escape");
+  const verification = holdVerification(page);
+  await verification.registered;
+  await changeCredential(page);
+  // SEC-SESSION-1B: the whole view, including the open confirmation, is withdrawn while the new identity is verified.
+  await expect(sessionChanged(page)).toBeVisible();
+  // The change is announced through the shell's status region and no modal semantics outlive the withdrawn view. Focus is not asserted: it ends on <body>
+  // (measured before and after the redirect), so the former "focus returns to the heading" guarantee is gone; that gap is tracked as SEC-SESSION-UX-1, not accepted here.
   await expect(dialog).toHaveCount(0);
-  await expect(page.getByRole("heading", {name:"Anular venta", exact:true})).toBeFocused();
+  await expect(page.locator('[aria-modal="true"]')).toHaveCount(0);
+  await expect(trigger).toHaveCount(0);
+  await expect(page.getByLabel("Motivo *")).toHaveCount(0);
+  verification.release();
+  // The previous owner's resource is not shown to the verified identity: the shell returns to the dashboard.
+  await expect(page).toHaveURL(/\/dashboard$/);
+  await expect(page.getByRole("heading", {name:"Anular venta", exact:true})).toHaveCount(0);
+  await expect(dialog).toHaveCount(0);
+  await expect(trigger).toHaveCount(0);
   await verifyNoWrites(state);
 });
 
@@ -348,11 +379,12 @@ test("document failure is not absence; retry and fiscal states keep conservative
   await expect(page.getByText("Consultando documento electrónico…",{exact:true})).toBeVisible();
   await expect(page.getByText("Sin comprobante electrónico registrado",{exact:true})).toHaveCount(0);
   release();
-  await expect(page.getByText("No se pudo verificar el estado documental. Reintenta la consulta.",{exact:true})).toBeVisible();
+  await expect(page.getByText(UNVERIFIED,{exact:true})).toBeVisible();
+  await expect(page.getByText("Sin comprobante electrónico registrado",{exact:true})).toHaveCount(0);
   await expect(page.getByRole("link",{name:"Crear documento electrónico",exact:true})).toHaveCount(0);
-  await expect(page.getByRole("button",{name:"Anular venta",exact:true})).toBeDisabled();
-  await mkdir(evidence,{recursive:true});await page.locator('#sale-documents').screenshot({path:path.join(evidence,"detail-document-error.png")});
-  state.documents([fiscalDocument()]);await page.getByRole("button",{name:"Reintentar consulta documental",exact:true}).click();
+  await expect(page.getByRole("button",{name:"Anular venta",exact:true})).toHaveCount(0);
+  await mkdir(evidence,{recursive:true});await page.screenshot({path:path.join(evidence,"detail-document-error.png")});
+  state.documents([fiscalDocument()]);await page.getByRole("button",{name:"Verificar sesión",exact:true}).click();
   await expect(page.getByText("Borrador · no emitido",{exact:true})).toBeVisible();
   await expect(page.getByRole("link",{name:"Ver documento electrónico",exact:true})).toBeVisible();
   await expect(page.getByRole("button",{name:"Anular venta",exact:true})).toBeDisabled();
@@ -458,13 +490,14 @@ test("quick dates use Lima and late rows are withdrawn on credential change", as
   const held = state.holdList();
   await page.getByRole("button", { name: "Actualizar resultados" }).click();
   await held.ready;
-  await page.evaluate(() => {
-    localStorage.setItem("erp_pos_token", "synthetic-second-actor");
-    window.dispatchEvent(new Event("storage"));
-  });
+  const verification = holdVerification(page);
+  await verification.registered;
+  await changeCredential(page);
+  await expect(sessionChanged(page)).toBeVisible();
   held.release();
-  await expect(page.getByRole("alert")).toContainText("La sesión cambió");
   await expect(page.getByRole("table")).toHaveCount(0);
   await expect(page.getByText("V-SYN-0081", { exact: true })).toHaveCount(0);
+  verification.release();
+  await expect(page.getByText("V-SYN-0081", { exact: true })).toBeVisible();
   await verifyNoWrites(state);
 });

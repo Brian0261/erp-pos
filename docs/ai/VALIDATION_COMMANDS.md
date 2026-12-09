@@ -17,10 +17,42 @@ En Linux y WSL usa `./mvnw clean test` o `./mvnw clean verify`. Consulta [el REA
 
 ## Validacion frontend
 
+Desde `frontend`, con Node 22.23.4 y pnpm 12.19.0 (ver [`frontend/TESTING.md`](../../frontend/TESTING.md)). La
+[matriz por impacto](TASK_EXECUTION_PLAYBOOK.md#matriz-de-validacion-por-impacto) indica cuales aplican a cada cambio.
+
 ```powershell
 cd frontend
 pnpm run build
+pnpm test
+pnpm test --include=src/app/<ruta>/<suite>.spec.ts
+pnpm exec tsc -p tsconfig.spec.json --noEmit
 ```
+
+Gates E2E de transporte interceptado (sin backend ni base de datos; requieren Chromium: `pnpm run e2e:install`):
+
+```powershell
+pnpm run e2e:focal:critical
+pnpm run e2e:focal
+pnpm run e2e:billing-series:ci
+pnpm run e2e:internal-note:ci
+```
+
+Autopruebas de los verificadores QA (sin Docker):
+
+```powershell
+pnpm run qa:selftest
+```
+
+Gates de integracion real con PostgreSQL efimero (Docker; usan la ruta absoluta del pnpm verificado):
+
+```powershell
+node e2e/qa/qa-toolchain.mjs launch auth "<ruta-absoluta-a-pnpm>"
+node e2e/qa/qa-toolchain.mjs launch recovery "<ruta-absoluta-a-pnpm>"
+```
+
+`e2e:focal:critical` y `e2e:focal` compilan la aplicacion en un directorio propio, la sirven por loopback y verifican el
+reporte por identidad de prueba; deben ejecutarse con red del host. Ningun gate se reintenta a ciegas ni se excluye para
+obtener verde. Los fallos de `e2e:focal` en escenarios no criticos se reportan con su causa raiz.
 
 ## Validacion Docker
 

@@ -16,7 +16,8 @@ export default defineConfig({
   testDir: "./e2e/specs",
   fullyParallel: false,
   forbidOnly: !!process.env.CI,
-  retries: process.env.CI ? 1 : 0,
+  // No retries anywhere: an intermittent failure must stay visible (billing-series and internal-note run through this config).
+  retries: 0,
   workers: process.env.CI ? 1 : undefined,
   timeout: 30_000,
   expect: {

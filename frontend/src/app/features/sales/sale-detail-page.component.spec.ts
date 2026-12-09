@@ -5,6 +5,7 @@ import { provideRouter } from "@angular/router";
 import { RouterTestingHarness } from "@angular/router/testing";
 import { EMPTY, of, Subject, throwError } from "rxjs";
 import { AuthService } from "../../core/auth/auth.service";
+import { createAuthDouble } from "../../core/auth/testing/auth-double";
 import { ElectronicDocumentResponse } from "../billing/data/billing.models";
 import { ElectronicDocumentService } from "../billing/data/electronic-document.service";
 import { SalesService } from "./data/sales.service";
@@ -37,7 +38,7 @@ describe("Sale detail consultation and conservative actions", () => {
     documents.listBySaleId.mockReturnValue(pending);
     await TestBed.configureTestingModule({ providers: [provideZonelessChangeDetection(), provideRouter([{path:"ventas/:id",component:SaleDetailPageComponent}]),
       {provide:SalesService,useValue:sales},{provide:ElectronicDocumentService,useValue:documents},
-      {provide:AuthService,useValue:{credentialChanges$:EMPTY,getSessionId:()=>token,me:()=>of({id:"qa",username:"synthetic",email:"qa@example.invalid",roles})}}] }).compileComponents();
+      {provide:AuthService,useValue:createAuthDouble({credentialChanges$:EMPTY,getSessionId:()=>token,me:()=>of({id:"qa",username:"synthetic",email:"qa@example.invalid",roles})})}] }).compileComponents();
     harness=await RouterTestingHarness.create(); page=await harness.navigateByUrl("/ventas/81?salesStatus=COMPLETED",SaleDetailPageComponent); harness.detectChanges();
   });
   afterEach(() => {

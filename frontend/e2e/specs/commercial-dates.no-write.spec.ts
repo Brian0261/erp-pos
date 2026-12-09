@@ -59,14 +59,18 @@ for(const zone of ['UTC','America/Lima','Asia/Tokyo']) test.describe(zone,()=>{
     await expect(page.getByText('Venta S-HISTORICAL',{exact:true})).toBeVisible();
     expect(queries.filter(u=>u.pathname==='/api/v1/sales')).toHaveLength(1);expect(todayReads).toBe(1);
     todayFailure=true;await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
-    await expect(kpi).toContainText('Ventas de hoy no verificadas');await expect(kpi.locator('.kpi-value')).toHaveText('--');
-    todayFailure=false;serverDay='2026-11-01';await kpi.getByRole('button',{name:'Reintentar ventas de hoy',exact:true}).click();
+    // SEC-SESSION-1B: an unverifiable read of today's sales leaves the screen unverified; the shell removes the dashboard
+    // (no stale or partial KPI) and offers explicit session verification instead of an in-card retry.
+    await expect(page.getByText('No se pudo verificar la conexión. Verifica la sesión para continuar.',{exact:true})).toBeVisible();await expect(kpi).toHaveCount(0);
+    todayFailure=false;serverDay='2026-11-01';await page.getByRole('button',{name:'Verificar sesión',exact:true}).click();
     await expect(kpi).toContainText('01/11/2026');expect(todayReads).toBe(3);
+    // The verified dashboard is a new instance and reads the history once; refreshing today never repeats that read.
+    await expect(page.getByText('Venta S-HISTORICAL',{exact:true})).toBeVisible();const salesReads=queries.filter(u=>u.pathname==='/api/v1/sales').length;expect(salesReads).toBe(2);
     await page.evaluate(()=>{Object.defineProperty(document,'visibilityState',{configurable:true,value:'hidden'});document.dispatchEvent(new Event('visibilitychange'));});
     await expect(kpi.locator('.kpi-value')).toHaveText('--');
     await page.evaluate(()=>{Object.defineProperty(document,'visibilityState',{configurable:true,value:'visible'});document.dispatchEvent(new Event('visibilitychange'));window.dispatchEvent(new Event('focus'));});
     await expect(kpi).toContainText('01/11/2026');await expect(kpi.locator('.kpi-value')).toContainText('21.00');expect(todayReads).toBe(4);
-    await expect(page.getByText('Venta S-HISTORICAL',{exact:true})).toBeVisible();expect(queries.filter(u=>u.pathname==='/api/v1/sales')).toHaveLength(1);
+    await expect(page.getByText('Venta S-HISTORICAL',{exact:true})).toBeVisible();expect(queries.filter(u=>u.pathname==='/api/v1/sales')).toHaveLength(salesReads);
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth+1)).toBe(true);
     const evidence=path.join(os.tmpdir(),'inktoy-fase3','server-today','visual');await mkdir(evidence,{recursive:true});
     await page.screenshot({path:path.join(evidence,zone.replace('/','-')+'-'+width+'.png'),fullPage:true});

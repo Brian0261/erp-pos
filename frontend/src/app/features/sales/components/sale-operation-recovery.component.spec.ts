@@ -6,6 +6,7 @@ import { TestBed } from "@angular/core/testing";
 import { provideRouter } from "@angular/router";
 import { EMPTY, of, Subject, throwError } from "rxjs";
 import { AuthService } from "../../../core/auth/auth.service";
+import { createMockedAuthDouble, type MockedAuthDouble } from "../../../core/auth/testing/auth-double";
 import { SaleOperation, SaleOperationPage, SaleOperationsService } from "../data/sale-operations.service";
 import { createOperationDouble, preparedOperation } from "../testing/sale-operation-double";
 import { SaleOperationRecoveryComponent } from "./sale-operation-recovery.component";
@@ -13,7 +14,7 @@ import { SaleOperationRecoveryComponent } from "./sale-operation-recovery.compon
 describe("A owner operation discovery", () => {
   let fixture: ReturnType<typeof TestBed.createComponent<SaleOperationRecoveryComponent>>, panel: SaleOperationRecoveryComponent;
   let operations: ReturnType<typeof createOperationDouble>;
-  let auth: Mocked<Pick<AuthService, "getSessionId" | "me">>;
+  let auth: MockedAuthDouble;
   let http: HttpTestingController;
   let token: string;
   const row = (id = "00000000-0000-4000-8000-000000000001"): SaleOperation => preparedOperation({ protocolVersion: 1, origin: "POS", operationId: id,
@@ -23,13 +24,13 @@ describe("A owner operation discovery", () => {
   beforeEach(async () => {
     token = "synthetic-token";
     operations = createOperationDouble();
-    auth = {
-      getSessionId: vi.fn<AuthService["getSessionId"]>(() => token),
-      me: vi.fn<AuthService["me"]>().mockReturnValue(of({ id: "owner", username: "qa", email: "qa@example.test", roles: ["CAJERO"] })),
-    };
+    auth = createMockedAuthDouble({
+      getSessionId: () => token,
+      me: () => of({ id: "owner", username: "qa", email: "qa@example.test", roles: ["CAJERO"] }),
+    });
     await TestBed.configureTestingModule({ imports: [SaleOperationRecoveryComponent], providers: [provideZonelessChangeDetection(), provideRouter([]), provideHttpClient(), provideHttpClientTesting(),
       { provide: SaleOperationsService, useValue: operations },
-      { provide: AuthService, useValue: { ...auth, credentialChanges$: EMPTY } }] }).compileComponents();
+      { provide: AuthService, useValue: auth }] }).compileComponents();
     fixture = TestBed.createComponent(SaleOperationRecoveryComponent); panel = fixture.componentInstance; http = TestBed.inject(HttpTestingController); await settle();
   });
   afterEach(() => {

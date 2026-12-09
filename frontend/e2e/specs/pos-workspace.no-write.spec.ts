@@ -39,6 +39,10 @@ async function setup(page:Page,theme="dark") {
 }
 async function shot(page:Page,name:string){await mkdir(evidence,{recursive:true});await page.screenshot({path:path.join(evidence,name+".png"),fullPage:await page.locator('[aria-modal="true"]').count()===0});}
 function clean(s:Awaited<ReturnType<typeof setup>>){expect(s.writes).toEqual([]);expect(s.errors).toEqual([]);expect(s.unexpected).toEqual([]);}
+// SEC-SESSION-1B: a read that cannot be verified (5xx or transport failure) leaves the screen unverified. The shell removes the
+// POS and offers explicit session verification instead of rendering an in-screen error, an empty result or a retry control.
+async function expectUnverified(page:Page){await expect(page.getByText("No se pudo verificar la conexión. Verifica la sesión para continuar.",{exact:true})).toBeVisible();await expect(page.locator("app-pos-page")).toHaveCount(0);}
+const verifyAgain=(page:Page)=>page.getByRole("button",{name:"Verificar sesión",exact:true}).click();
 for(const v of [{width:1440,height:900},{width:1024,height:768},{width:768,height:1024},{width:390,height:844},{width:320,height:844}]) {
  test("no-write workspace keyboard, cart, mixed payments and confirmation "+v.width,async({page})=>{
   await page.setViewportSize(v);const s=await setup(page);await page.goto("/pos");
@@ -97,12 +101,12 @@ test("owner operations panel, completed history remains separate from the next c
  expect(after).toEqual(before);await expect(page.locator('app-pos-sale-note [role="dialog"]')).toHaveCount(0);await shot(page,'historical-next-cart');clean(s);
 });
 test("cash error, retry, certified closure, search error and empty results",async({page})=>{
- const s=await setup(page);s.state.cash="error";await page.goto("/pos");await expect(page.locator('.pos-context > [data-state="error"]')).toBeVisible();await expect(page.getByRole("button",{name:"COBRAR",exact:true})).toBeDisabled();await shot(page,"cash-error");
- s.state.cash="closed";await page.locator('.pos-cash-details > summary').click();await page.getByRole("button",{name:"Reintentar caja",exact:true}).click();await page.locator('.pos-cash-details > summary').press('Escape');await expect(page.locator('.pos-context > [data-state="closed"]')).toBeVisible();
- s.state.search="error";const search=page.getByLabel("Buscar producto por nombre, SKU o código",{exact:true});await search.fill("sintético");await search.press("Enter");await expect(page.getByText("No se pudo consultar",{exact:true})).toBeVisible();await shot(page,"search-error");
- s.state.search="empty";await search.press("Enter");await expect(page.getByText("Sin coincidencias para la búsqueda",{exact:true})).toBeVisible();
+ const s=await setup(page);s.state.cash="error";await page.goto("/pos");await expectUnverified(page);await shot(page,"cash-error");
+ s.state.cash="closed";await verifyAgain(page);await expect(page.locator('.pos-context > [data-state="closed"]')).toBeVisible();await expect(page.getByRole("button",{name:"COBRAR",exact:true})).toBeDisabled();
+ s.state.search="error";const search=page.getByLabel("Buscar producto por nombre, SKU o código",{exact:true});await search.fill("sintético");await search.press("Enter");await expectUnverified(page);await shot(page,"search-error");
+ s.state.search="empty";await verifyAgain(page);await expect(page.locator('.pos-context > [data-state="closed"]')).toBeVisible();await search.fill("sintético");await search.press("Enter");await expect(page.getByText("Sin coincidencias para la búsqueda",{exact:true})).toBeVisible();
  await page.getByRole("button",{name:/^Pendientes/}).click();const panel=page.getByRole("dialog",{name:"Operaciones",exact:true});await panel.getByRole("button",{name:"Actualizar",exact:true}).click();await expect(panel).toContainText('No se encontraron operaciones por atender');s.state.operations="error";
- await panel.getByRole("button",{name:"Actualizar",exact:true}).click();await expect(panel.getByRole("alert")).toBeVisible();await expect(page.locator("app-sale-operation-recovery > button")).toContainText("Sin comprobar");await shot(page,"operations-error");clean(s);
+ await panel.getByRole("button",{name:"Actualizar",exact:true}).click();await expectUnverified(page);await expect(page.locator("body")).not.toContainText("No se encontraron operaciones por atender");await shot(page,"operations-error");clean(s);
 });
 test("prepared operation remains visible after closing its panel without resending checkout",async({page})=>{
  const s=await setup(page);s.state.operationState="PREPARED";await page.goto("/pos");await page.getByRole("button",{name:/^Pendientes/}).click();

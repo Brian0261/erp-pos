@@ -48,6 +48,13 @@ async function values(page:Page){return page.evaluate(()=>{const d=JSON.parse(se
 const review=(page:Page)=>page.getByRole('dialog',{name:'Se actualizaron condiciones de tu compra',exact:true});
 const cart=(page:Page)=>page.locator('app-pos-cart-panel');
 const checkout=(page:Page)=>page.getByRole('dialog',{name:'Cobrar venta',exact:true});
+const UNVERIFIED='No se pudo verificar la conexión. Verifica la sesión para continuar.';
+// SEC-SESSION-1B: a read that cannot be verified (5xx or transport failure) leaves the screen unverified. The shell removes the
+// owned view and offers explicit session verification; the persisted draft is untouched and no checkout is reachable.
+async function expectUnverified(page:Page,before:Awaited<ReturnType<typeof values>>){
+ await expect(page.getByText(UNVERIFIED,{exact:true})).toBeVisible();await expect(page.locator('app-pos-page')).toHaveCount(0);await expect(checkout(page)).toHaveCount(0);expect(await values(page)).toEqual(before);
+}
+const verifyAgain=(page:Page)=>page.getByRole('button',{name:'Verificar sesión',exact:true}).click();
 for (const width of [1440, 390, 320]) test('PR11 P2-A invalid preserved payment can review prices and return to checkout '+width, async ({page}) => {
   await page.setViewportSize({width,height:width===1440?900:844});
   const s=await setup(page); await page.goto('/pos'); await ready(page);
@@ -103,9 +110,9 @@ test('RV-08/09/15/17 review before checkout, keep or apply only the matching pro
  await shot(page,[8,15,17],'final','applied-checkout');await checkout(page).getByRole('button',{name:'Cerrar',exact:true}).click();clean(s);
 });
 test('RV-10/16 failed verification preserves B and retry is a read, not a checkout',async({page})=>{
- const s=await setup(page,'error');await page.goto('/pos');const before=await values(page);await expect(page.getByRole('alert')).toContainText('No pudimos verificar tu compra');
- await shot(page,[10,16],'initial','network-error');await page.getByRole('button',{name:'Reintentar verificación',exact:true}).last().click();await expect(checkout(page)).toHaveCount(0);expect(await values(page)).toEqual(before);
- s.state.mode='same';await page.getByRole('button',{name:'Reintentar verificación',exact:true}).last().click();await expect(checkout(page)).toBeVisible();expect(await values(page)).toEqual(before);await shot(page,[10,16],'final','retry-checkout');clean(s);
+ const s=await setup(page,'error');await page.goto('/pos');const before=await values(page);await expectUnverified(page,before);
+ await shot(page,[10,16],'initial','network-error');await verifyAgain(page);await expect.poll(()=>s.state.snapshots).toBe(2);await expectUnverified(page,before);
+ s.state.mode='same';await verifyAgain(page);await ready(page);await page.getByRole('button',{name:'COBRAR',exact:true}).click();await expect(checkout(page)).toBeVisible();expect(await values(page)).toEqual(before);await shot(page,[10,16],'final','retry-checkout');clean(s);
 });
 test('RV-11 real read timeout and late response never apply; retry can verify',async({page})=>{
  await page.clock.install();const s=await setup(page);s.state.hold=true;await page.goto('/pos');await expect.poll(()=>s.gates.length).toBe(1);const before=await values(page);
@@ -119,9 +126,16 @@ test('RV-12/13 edited B and newer read reject the first response',async({page})=
 });
 test('RV-18 changed credential or actor invalidates an open proposal without applying',async({page})=>{
  const s=await setup(page,'price');await page.goto('/pos');await expect(review(page)).toBeVisible();const before=await values(page);await shot(page,[18],'initial','session-proposal');
- s.state.actor='different-owner';await page.evaluate(()=>localStorage.setItem('erp_pos_token','synthetic-changed'));
- await expect(review(page)).toHaveCount(0);await expect(page.getByRole('region',{name:'Condiciones de la compra',exact:true})).toContainText('sesión');
- expect(await values(page)).toEqual(before);await page.getByRole('button',{name:'Verificar compra',exact:true}).click();await expect(checkout(page)).toHaveCount(0);await shot(page,[18],'final','session-invalid');clean(s);
+ // The shell verifies the new credential before any view is owned again: hold that verification to observe the transition.
+ let release!:()=>void;const held=new Promise<void>(resolve=>release=resolve);await page.context().route('**/auth/me',async route=>{await held;await route.fallback();});
+ s.state.actor='different-owner';await page.evaluate(()=>{localStorage.setItem('erp_pos_token','synthetic-changed');window.dispatchEvent(new StorageEvent('storage',{key:'erp_pos_token'}));});
+ await expect(page.getByRole('status').filter({hasText:'La sesión cambió. Verificando la identidad actual.'})).toBeVisible();
+ await expect(review(page)).toHaveCount(0);await expect(page.locator('app-pos-page')).toHaveCount(0);await expect(checkout(page)).toHaveCount(0);expect(await values(page)).toEqual(before);
+ release();await expect(page.locator('app-pos-page')).toBeVisible();await shot(page,[18],'final','session-invalid');
+ // The proposal and the draft belong to the previous owner: the new owner neither sees nor applies them and cannot reach checkout.
+ await expect(page.getByRole('combobox',{name:'Almacén de salida',exact:true}).locator('option:checked')).not.toHaveText('Selecciona almacén');
+ await expect(cart(page).locator('app-pos-cart-item')).toHaveCount(0);await expect(review(page)).toHaveCount(0);await expect(page.getByRole('button',{name:'COBRAR',exact:true})).toBeDisabled();await expect(checkout(page)).toHaveCount(0);expect(await values(page)).toEqual(before);
+ clean(s);
 });
 test('RV-19/22 new warehouse inside checkout explains the block and preserves payments',async({page})=>{
  const s=await setup(page);await page.goto('/pos');await ready(page);await page.getByRole('button',{name:'COBRAR',exact:true}).click();await expect(checkout(page)).toBeVisible();const before=await values(page);await shot(page,[19,22],'initial','checkout-valid');
@@ -158,8 +172,8 @@ for(const width of [768,390,320])test('responsive main verification states '+wid
  expect(measured.height).toBeGreaterThanOrEqual(24);expect(measured.width).toBeGreaterThanOrEqual(24);await writeFile(path.join(qa,'contrast-'+width+'.json'),JSON.stringify(measured,null,2));
  await expect(r.getByRole('button',{name:'Actualizar carrito con condiciones vigentes',exact:true})).toHaveClass(/ui-button--primary/);await page.keyboard.press('Shift+Tab');await page.keyboard.press('Tab');await expect.poll(()=>r.evaluate(el=>el.contains(document.activeElement))).toBe(true);
  expect(await r.evaluate(el=>{const b=el.getBoundingClientRect();return b.left>=0&&b.right<=innerWidth&&b.top>=0&&b.bottom<=innerHeight;})).toBe(true);await shot(page,[],'intervention','compact-differences-'+width);
- await page.keyboard.press('Escape');await expect(r).toHaveCount(0);await shot(page,[],'final','compact-kept-'+width);s.state.mode='error';await page.getByRole('button',{name:'Revisar cambios',exact:true}).last().click();await expect(page.getByRole('alert')).toContainText('No pudimos verificar');await shot(page,[],'intervention','compact-error-'+width);
- s.state.mode='blocked';await page.getByRole('button',{name:'Reintentar verificación',exact:true}).last().click();await expect(page.getByRole('alert')).toContainText('stock disponible 0');await shot(page,[],'intervention','compact-blocked-'+width);
+ await page.keyboard.press('Escape');await expect(r).toHaveCount(0);await shot(page,[],'final','compact-kept-'+width);const kept=await values(page);s.state.mode='error';await page.getByRole('button',{name:'Revisar cambios',exact:true}).last().click();await expectUnverified(page,kept);await shot(page,[],'intervention','compact-error-'+width);
+ s.state.mode='blocked';await verifyAgain(page);await expect(page.getByRole('alert')).toContainText('stock disponible 0');await shot(page,[],'intervention','compact-blocked-'+width);
  s.state.mode='same';await page.getByRole('button',{name:'Revisar carrito',exact:true}).click();await expect(checkout(page)).toBeVisible();await shot(page,[],'final','compact-enabled-'+width);await page.keyboard.press('Escape');await ready(page);expect(await page.locator('body').evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);await shot(page,[],'final','compact-normal-'+width);clean(s);
 });
 
@@ -223,8 +237,9 @@ for(const width of [1440,768,390,320])test('T-03 transient fix: held verificatio
 });
 test('T-04 transient fix: visible 503 error and safe retry, no duplicated warning or checkout',async({page})=>{
  const methods=await installTransientProbe(page),s=await setup(page);s.state.hold=true;await page.goto('/pos');await expect.poll(()=>s.gates.length).toBe(1);const before=await values(page),during=await transientGeometry(page);
- s.state.hold=false;s.state.mode='error';s.gates[0].release('error');await expect(page.locator('.cart-verification [role="alert"]')).toHaveCount(1);await expect(page.locator('.cart-verification [role="alert"]')).toContainText('No pudimos verificar');
- await expect(page.locator('.pos-verification-status')).toHaveText('');await expect(page.getByRole('dialog')).toHaveCount(0);await page.getByRole('button',{name:'Reintentar verificación',exact:true}).last().click();await expect.poll(()=>s.state.snapshots).toBe(2);await expect(page.getByRole('dialog')).toHaveCount(0);expect(await values(page)).toEqual(before);
+ s.state.hold=false;s.state.mode='error';s.gates[0].release('error');await expectUnverified(page,before);await expect(page.getByRole('dialog')).toHaveCount(0);
+ await verifyAgain(page);await expect.poll(()=>s.state.snapshots).toBe(2);await expectUnverified(page,before);await expect(page.getByRole('dialog')).toHaveCount(0);
+ s.state.mode='same';await verifyAgain(page);await ready(page);await expect(page.getByRole('dialog')).toHaveCount(0);expect(await values(page)).toEqual(before);
  await transientRecord(page,'T-04',before,during,methods,s);
 });
 test('T-difference transient fix: preserves the legitimate commercial review',async({page})=>{

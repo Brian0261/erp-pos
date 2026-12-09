@@ -11,6 +11,7 @@ import { EMPTY, of, throwError } from "rxjs";
 
 import { AuthService } from "../../core/auth/auth.service";
 import { UserProfile } from "../../core/auth/auth.models";
+import { createMockedAuthDouble } from "../../core/auth/testing/auth-double";
 import { BOUND_AUTH_CREDENTIALS } from "../../core/auth/bound-auth-context";
 import { ConfirmDialogService } from "../../shared/dialogs/confirm-dialog.service";
 import { BillingSeriesService } from "../billing/data/billing-series.service";
@@ -29,22 +30,19 @@ import { createOperationDouble } from "./testing/sale-operation-double";
 
 const SPEC_CREDENTIAL = "synthetic-pos-component-credential";
 
-function createAuthDouble(user: UserProfile): Mocked<Pick<AuthService, "me" | "getSessionId">> & Pick<AuthService, "credentialChanges$"> {
-  const auth = {
-    credentialChanges$: EMPTY,
-    me: vi.fn<AuthService["me"]>(),
-    getSessionId: vi.fn<AuthService["getSessionId"]>(),
-  };
-  auth.getSessionId.mockReturnValue(SPEC_CREDENTIAL);
-  auth.me.mockImplementation((context?: HttpContext) => {
-    if (context !== undefined && (!(context instanceof HttpContext)
-        || !context.has(BOUND_AUTH_CREDENTIALS)
-        || context.get(BOUND_AUTH_CREDENTIALS)?.sessionId !== SPEC_CREDENTIAL)) {
-      return throwError(() => new Error("Expected the component's bound verification context"));
-    }
-    return of(user);
+/** Bound-context verification double: the shared AuthService double with a profile read that checks the supplied context. */
+function createBoundAuthDouble(user: UserProfile) {
+  return createMockedAuthDouble({
+    getSessionId: () => SPEC_CREDENTIAL,
+    me: (context?: HttpContext) => {
+      if (context !== undefined && (!(context instanceof HttpContext)
+          || !context.has(BOUND_AUTH_CREDENTIALS)
+          || context.get(BOUND_AUTH_CREDENTIALS)?.sessionId !== SPEC_CREDENTIAL)) {
+        return throwError(() => new Error("Expected the component's bound verification context"));
+      }
+      return of(user);
+    },
   });
-  return auth;
 }
 
 function expectVerifiedContext(auth: Mocked<Pick<AuthService, "me" | "getSessionId">>, sales: Mocked<Pick<SalesService, "create">>): HttpContext {
@@ -75,7 +73,7 @@ describe("PosPageComponent cash and electronic payment policy", () => {
     ({ paymentMethod, amount, reference: `QA-${paymentMethod}` });
 
   beforeEach(async () => {
-    auth = createAuthDouble({ id: "qa-money", username: "qa", email: "qa@example.test", roles: ["CAJERO"] });
+    auth = createBoundAuthDouble({ id: "qa-money", username: "qa", email: "qa@example.test", roles: ["CAJERO"] });
     sales = {
       create: vi.fn<SalesService["create"]>(),
     };
@@ -263,7 +261,7 @@ describe("PosPageComponent monetary reconciliation", () => {
         provideRouter([]),
         provideHttpClient(),
         provideHttpClientTesting(),
-        { provide: AuthService, useValue: createAuthDouble(user) },
+        { provide: AuthService, useValue: createBoundAuthDouble(user) },
         { provide: WarehouseService, useValue: { list: () => of([warehouse]) } },
         { provide: CashRegisterService, useValue: cash },
         { provide: PosService, useValue: pos },
@@ -453,7 +451,7 @@ describe("PosPageComponent controlled discount correction", () => {
   };
 
   beforeEach(async () => {
-    auth = createAuthDouble(user);
+    auth = createBoundAuthDouble(user);
     fixture = undefined;
     draft = null;
     allowedMockSalesCalls = 0;

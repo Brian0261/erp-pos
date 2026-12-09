@@ -623,20 +623,71 @@ mvn clean test
 - Introducir regresion colateral por refactor apresurado.
 - Saltarse validaciones por urgencia.
 
-## Matriz rapida de validacion
+## Matriz de validacion por impacto
 
-| Tipo de cambio | Comandos minimos | Validacion manual minima | Documentacion a actualizar |
+Sustituye a la antigua matriz rapida. Es **acumulativa**: un cambio que toca varias categorias ejecuta la union de sus
+filas, y lo "Obligatorio" de una fila no se convierte en opcional por existir otra fila mas ligera. Los comandos se
+ejecutan desde `frontend` (Node 22.23.4, pnpm 12.19.0) o `backend` (Maven Wrapper, Java 17); su detalle esta en
+[`VALIDATION_COMMANDS.md`](VALIDATION_COMMANDS.md) y en [`frontend/TESTING.md`](../../frontend/TESTING.md).
+
+### Niveles de validacion
+
+| Nivel | Cuando | Que es | Evidencia |
 | --- | --- | --- | --- |
-| docs-only | `git status`, `git diff --stat` | Revisar diff y coherencia con fuentes de verdad | `docs/ai` o documento objetivo; `docs/qa` solo si cambia protocolo QA |
-| frontend-only | `cd frontend`, `pnpm run build` | Ruta objetivo, consola, network, roles si aplica | `docs/qa/REGRESSION_CHECKLIST.md` si cambia UX/flujo/permisos |
-| backend-only sin DB | `cd backend`, `mvn clean test` | Endpoint/regla afectada si hay runtime disponible | `MATRIX_API_ENDPOINTS` o findings si cambia contrato/comportamiento |
-| backend con DB/Flyway | `cd backend`, `mvn clean verify`, `docker compose config`, `docker compose up --build -d`, `docker compose ps` | Flyway OK, health, smoke modulo, consistencia SQL si aplica | `BACKEND_QA_FINDINGS`, `REGRESSION_CHECKLIST`, `MVP_STABILIZATION_REPORT` |
-| RBAC/rutas protegidas | `mvn clean test`, `pnpm run build` | `401/403/200` API y ruta forzada por rol en UI | `MATRIX_ROLES_PERMISSIONS`, `MATRIX_SCREENS_ENDPOINTS` |
-| Docker/runtime | `docker compose config`, `docker compose up --build -d`, `docker compose ps` | Logs backend/frontend, health, proxy `/api` | `REGRESSION_CHECKLIST`, `MVP_STABILIZATION_REPORT` si cambia protocolo/runtime |
-| UI/layout/theme/sidebar | `cd frontend`, `pnpm run build` | Desktop/mobile, tema, scroll, logout, roles, anti-cache | `REGRESSION_CHECKLIST`, `FRONTEND_QA_FINDINGS` si hay hallazgo |
-| API contract | `cd backend`, `mvn clean verify` | JSON esperado, codigos HTTP, compatibilidad `v1/v2` | `MATRIX_API_ENDPOINTS`, `MATRIX_SCREENS_ENDPOINTS`, README si aplica |
-| QA regression | `git status`, `git diff --stat` mas comandos proporcionales | Flujos criticos y roles definidos por alcance | `REGRESSION_CHECKLIST`, `BUG_REPORT`, findings correspondientes |
-| hotfix urgente | `git status`, `git diff --stat`, build/test proporcional | Repro/fix del fallo y smoke del flujo afectado | `docs/qa` si bug relevante o cambio observable |
+| T1 focal | Mientras se implementa | Pruebas del area tocada: `pnpm test --include=<spec>`, `pnpm exec tsc -p tsconfig.spec.json --noEmit`, `pnpm run e2e:focal:critical`, `pnpm run qa:selftest`, `.\mvnw.cmd -Dtest=<Clase> test` | Salida y codigo de salida de cada comando |
+| T2 integracion temprana | Antes de congelar el candidato | Gates reales con PostgreSQL efimero: `node e2e/qa/qa-toolchain.mjs launch auth\|recovery "<ruta-absoluta-a-pnpm>"` | Reporte del runner (evidencia del Comercial validada por el propio runner) |
+| T3 candidato congelado | Una sola vez, con blobs verificados antes y despues | Suite unitaria completa + `verify-unit-report.mjs`, `tsc` de app y specs, `pnpm run build`, `pnpm run e2e:focal`, billing-series, Auth y Comercial segun la matriz; `.\mvnw.cmd clean verify` si hay cambios de backend | Informe, identidades de pruebas y manifiesto SHA-256 |
+| T4 CI remoto | PR y post-merge | Workflow oficial sobre el SHA o el merge exacto | Checks del PR; CI verde es evidencia, nunca permiso de merge |
+
+Reglas transversales:
+
+- **Mock transporte vs integracion real.** `e2e:focal`, `e2e:focal:critical`, billing-series e internal-note interceptan
+  todo `/api` en el navegador: acreditan comportamiento de la interfaz, no el contrato HTTP real ni la base de datos.
+  Si el cambio puede afectar el contrato real, la fila exige ademas un gate de integracion (backend con PostgreSQL,
+  Auth o Comercial).
+- **QA no-write vs controlada.** `launch auth` es no-write. `launch recovery` (Comercial) escribe solo datos sinteticos en
+  un PostgreSQL efimero, aislado y verificado por el runner, sin envios fiscales externos. Ninguna QA escribe en datos reales.
+- **Evidencia local vs remota.** La evidencia local no sustituye al CI del SHA exacto; el CI no sustituye la evidencia
+  local de los gates que aun no ejecuta (hoy `e2e:focal`, `e2e:focal:critical` y `qa:selftest`).
+- **Focal vs integral.** T1 detecta pronto; no acredita el candidato. T3 se ejecuta sobre el candidato congelado; si
+  cambian los blobs, la evidencia anterior no se atribuye al nuevo contenido, y se reutiliza solo la de modulos intactos
+  con el mismo SHA y entorno.
+- **Omision legitima vs indebida.** Es legitima la que la propia fila declara (por ejemplo, un cambio solo de
+  documentacion no compila). Es indebida omitir un "Obligatorio", reducir la seleccion, excluir o poner en cuarentena una
+  prueba, anadir reintentos, debilitar una asercion o reutilizar evidencia de otros blobs. Un fallo se agrupa por causa raiz
+  y se corrige; no se reintenta a ciegas ni se acepta una justificacion escrita como sustituto de la prueba.
+- **Comercial, transaccional y seguridad.** Si el cambio puede afectar cobro, venta, stock, caja, comprobantes, sesion,
+  JWT, permisos o aislamiento, sus validaciones no son opcionales aunque el cambio parezca pequeno.
+- **Ambiente.** El gate focal necesita red del host: con `--network none` no se emiten los eventos `offline`/`online` y
+  `session-ownership` falla por el entorno, no por el producto.
+
+### Matriz por categoria
+
+| Categoria (disparador por ruta) | Obligatorio | Condicional | Omitible justificadamente | Documentacion a actualizar |
+| --- | --- | --- | --- | --- |
+| Solo documentacion (`docs/**/*.md`, `README.md`) | `git status`, `git diff --stat`; revisar diff y coherencia con las fuentes de verdad | Cualquier archivo fuera de `README.md` y `docs/*.md`, o una alta/baja/renombre, corre el CI completo: aplicar tambien la fila del archivo | Build, unitarias y E2E (el CI clasifica `docs_only`) | `docs/ai` o el documento objetivo; `docs/qa` solo si cambia el protocolo QA |
+| UX/UI de presentacion (plantillas, estilos, `features/**` sin logica de estado) | `pnpm exec tsc -p tsconfig.spec.json --noEmit`, `pnpm run build`, unitaria del componente; verificacion visual real en navegador (desktop/mobile, tema, scroll, teclado, foco, roles) | `pnpm run e2e:focal` si toca POS o layout | Auth y Comercial; backend | `REGRESSION_CHECKLIST`, `FRONTEND_QA_FINDINGS` si hay hallazgo |
+| Estado y persistencia del frontend (servicios, signals, `effect`, borradores, almacenamiento) | Unitarias de los dependientes (`--include` por simbolo), `pnpm run e2e:focal:critical`, `tsc` de specs | `pnpm run e2e:focal` si hay HTTP diferido (Zoneless); T2 Comercial si toca borrador o recuperacion del POS | Backend | `REGRESSION_CHECKLIST` si cambia UX/flujo |
+| Auth, JWT, sesion y permisos (`core/auth/**`, interceptores, guards, `shared/layout/**`, `e2e/helpers/recovery-commercial.ts`, `backend/**/security/**`) | Unitarias de `core/auth`, `interceptors`, `guards` y `layout`; `pnpm run e2e:focal:critical`; T2 `launch auth`; ABA/mismo bearer, dos pestanas, 401/403/red/5xx, cambio de roles en la misma sesion y respuesta tardia de otro propietario | T2 `launch recovery` si cambia el formato de almacenamiento, la politica de fallos o el helper; backend `JwtAccount*`, `AuthRbacCors*`, `SecurityConfigTest` | Cambios de UX no relacionados | `MATRIX_ROLES_PERMISSIONS`, `MATRIX_SCREENS_ENDPOINTS` |
+| Contrato HTTP (DTO, controladores, servicios `data/*`) | Prueba de integracion backend del endpoint, unitaria del servicio consumidor, compatibilidad `v1/v2`, codigos HTTP | Auth o Comercial si el runner usa el contrato (los mocks no lo acreditan) | E2E de modulos ajenos | `MATRIX_API_ENDPOINTS`, `MATRIX_SCREENS_ENDPOINTS`, README si aplica |
+| POS, checkout, caja y pagos (`features/sales/**`, `backend/**/sales\|cash\|checkout`) | Unitarias de `sales`, `pnpm run e2e:focal`, T2 `launch recovery` (todos los escenarios obligatorios, sin POST duplicados) | Pruebas `PosMoney*` y `CheckoutConfirmation*` del backend | Auth si no toca la sesion | `REGRESSION_CHECKLIST`, `MVP_STABILIZATION_REPORT` |
+| Stock e inventario | Unitarias de `inventory`; integracion backend `Inventory*` y `Warehouse*` | Comercial si afecta el descuento de stock en una venta | Auth, Zoneless | `BACKEND_QA_FINDINGS`, `REGRESSION_CHECKLIST` |
+| Comprobantes y facturacion (`billing`, `Fiscal*`) | Unitarias de `billing`; `pnpm run e2e:billing-series:ci`; backend `Fiscal*` de integracion | Comercial (boleta y factura en borrador); DRAFT no equivale a aceptacion fiscal; ningun envio fiscal externo | Auth | `BACKEND_QA_FINDINGS`, `REGRESSION_CHECKLIST` |
+| PostgreSQL, transacciones, migraciones y concurrencia | `.\mvnw.cmd clean verify`; prueba de migracion con PostgreSQL real; concurrencia con barreras (nunca `sleep`); Flyway aditivo | Comercial; dos instancias cuando aplique | Frontend | `BACKEND_QA_FINDINGS`, `REGRESSION_CHECKLIST`, `MVP_STABILIZATION_REPORT` |
+| Backend sin DB | `.\mvnw.cmd clean test`; regla o endpoint afectado si hay runtime | `-Dtest=<Clase>` en T1 | Frontend | `MATRIX_API_ENDPOINTS` o findings si cambia contrato o comportamiento |
+| Docker y runtime | `docker compose config`, `docker compose up --build -d`, `docker compose ps`; logs de backend y frontend, health y proxy `/api` | Auth o Comercial si cambia la imagen QA | Unitarias si no toca codigo | `REGRESSION_CHECKLIST`, `MVP_STABILIZATION_REPORT` |
+| Dependencias, configuracion, QA, infraestructura y CI (`package.json`, `pnpm-lock.yaml`, `Dockerfile`, `ci.yml`, `e2e/qa/**`, `playwright*.ts`, `vitest.config.cjs`) | T3 completo; `pnpm run qa:selftest`; `pnpm run e2e:focal:critical` | CI del PR sobre el SHA exacto; los cambios de workflow o de proteccion de `master` requieren autorizacion propia | - | `docs/ai`, `frontend/TESTING.md` |
+| Regresion QA | `git status`, `git diff --stat` y los comandos de las filas afectadas | Flujos criticos y roles definidos por el alcance | - | `REGRESSION_CHECKLIST`, `BUG_REPORT`, findings |
+| Hotfix urgente | `git status`, `git diff --stat`; reproducir y corregir el fallo; smoke del flujo; la fila de la categoria tocada | - | Las filas de categorias no tocadas; nunca lo obligatorio de la categoria afectada | `docs/qa` si el bug es relevante o cambia lo observable |
+
+El gate focal y sus limites:
+
+- `pnpm run e2e:focal:critical` ejecuta los escenarios criticos del inventario `e2e/qa/focal-scenarios.mjs` y exige
+  cero fallos, omitidos, flaky y reintentos; es el gate focal de referencia.
+- `pnpm run e2e:focal` ejecuta todos los specs del inventario. Cada escenario critico debe pasar. Los fallos de los
+  escenarios no criticos se tratan como hallazgos con causa raiz; no se excluyen ni se reintentan para obtener verde.
+- Ambos compilan la aplicacion en un directorio propio, la sirven solo por loopback y verifican el reporte por identidad de
+  prueba, no por totales.
 
 ## Cierre operativo obligatorio
 

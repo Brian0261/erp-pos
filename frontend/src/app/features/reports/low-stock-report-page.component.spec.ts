@@ -9,6 +9,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { EMPTY, Subject, finalize, firstValueFrom, share } from 'rxjs';
 import { UserProfile } from '../../core/auth/auth.models';
 import { AuthService } from '../../core/auth/auth.service';
+import { createAuthDouble } from '../../core/auth/testing/auth-double';
 import { LowStockItemResponse } from './data/reports.models';
 import { LowStockReportPageComponent } from './low-stock-report-page.component';
 
@@ -42,7 +43,7 @@ describe('LowStockReportPageComponent', () => {
         provideZonelessChangeDetection(),
         provideHttpClient(),
         provideHttpClientTesting(),
-        { provide: AuthService, useValue: { credentialChanges$: EMPTY, getSessionId: () => 'synthetic-existing-reports-owner', me: () => profile.asObservable() } },
+        { provide: AuthService, useValue: createAuthDouble({ credentialChanges$: EMPTY, getSessionId: () => 'synthetic-existing-reports-owner', me: () => profile.asObservable() }) },
       ],
     });
     http = TestBed.inject(HttpTestingController);

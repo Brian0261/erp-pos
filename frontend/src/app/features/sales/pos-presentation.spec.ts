@@ -6,6 +6,7 @@ import { TestBed } from "@angular/core/testing";
 import { provideRouter } from "@angular/router";
 import { EMPTY, of, Subject, throwError } from "rxjs";
 import { AuthService } from "../../core/auth/auth.service";
+import { createAuthDouble } from "../../core/auth/testing/auth-double";
 import { ConfirmDialogService } from "../../shared/dialogs/confirm-dialog.service";
 import { WarehouseService } from "../inventory/data/warehouse.service";
 import { BillingSeriesService } from "../billing/data/billing-series.service";
@@ -45,7 +46,7 @@ describe("UX POS workspace presentation", () => {
     };
     confirm = { confirm: vi.fn<ConfirmDialogService["confirm"]>().mockResolvedValue(false) };
     await TestBed.configureTestingModule({imports:[PosPageComponent],providers:[provideZonelessChangeDetection(),provideRouter([]),provideHttpClient(),provideHttpClientTesting(),
-      {provide:AuthService,useValue:{credentialChanges$: EMPTY, getSessionId:()=>token,me:()=>of({id:"synthetic-owner",roles:["CAJERO"]})}},
+      {provide:AuthService,useValue:createAuthDouble({credentialChanges$: EMPTY, getSessionId:()=>token,me:()=>of({id:"synthetic-owner",username:"qa",email:"synthetic-owner@example.invalid",roles:["CAJERO"]})})},
       {provide:WarehouseService,useValue:{list:()=>of([{id:1,code:"SYN",name:"Synthetic store",active:true}])}},
       {provide:CashRegisterService,useValue:cash},{provide:PosService,useValue:pos},{provide:ConfirmDialogService,useValue:confirm},
       {provide:SalesService,useValue:{ create: vi.fn<SalesService["create"]>() }},
@@ -253,7 +254,7 @@ describe("UX POS event-bound delivery",()=>{
     };
     documents = { listBySaleId: vi.fn<ElectronicDocumentService["listBySaleId"]>().mockReturnValue(of([])) };
     await TestBed.configureTestingModule({imports:[PosSaleNoteComponent],providers:[provideZonelessChangeDetection(),provideRouter([]),
-      {provide:AuthService,useValue:{credentialChanges$: EMPTY, getSessionId:()=>token}},{provide:ElectronicDocumentService,useValue:documents}]})
+      {provide:AuthService,useValue:createAuthDouble({credentialChanges$: EMPTY, getSessionId:()=>token})},{provide:ElectronicDocumentService,useValue:documents}]})
       .overrideComponent(PosSaleNoteComponent,{set:{providers:[{provide:NoteSession,useValue:session}]}}).compileComponents();
     fixture=TestBed.createComponent(PosSaleNoteComponent);component=fixture.componentInstance;await settle();
   });

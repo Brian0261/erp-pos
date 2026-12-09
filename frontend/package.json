@@ -19,8 +19,11 @@
     "build": "ng build",
     "test": "ng test --watch=false",
     "e2e:install": "playwright install chromium",
-    "e2e:billing-series:ci": "playwright test e2e/specs/billing-series-concurrency.spec.ts --workers=1",
+    "e2e:billing-series:ci": "playwright test e2e/specs/billing-series-concurrency.spec.ts --workers=1 --retries=0",
     "e2e:internal-note:ci": "playwright test e2e/specs/internal-note.no-write.spec.ts --project=chromium --workers=1 --retries=0 --grep @internal-note-ci --reporter=line",
+    "e2e:focal": "node e2e/qa/run-focal.mjs --full",
+    "e2e:focal:critical": "node e2e/qa/run-focal.mjs --critical",
+    "qa:selftest": "node --test \"e2e/qa/*.test.mjs\" \"../.github/scripts/*.test.mjs\"",
     "e2e:report": "playwright show-report e2e/playwright-report"
   },
   "dependencies": {

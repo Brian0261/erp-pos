@@ -5,6 +5,7 @@ import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { EMPTY, Observable, of, throwError } from "rxjs";
 
 import { AuthService } from "../../core/auth/auth.service";
+import { createAuthDouble } from "../../core/auth/testing/auth-double";
 import { jwtInterceptor } from "../../core/interceptors/jwt.interceptor";
 import { ConfirmDialogService } from "../../shared/dialogs/confirm-dialog.service";
 import { BillingSeriesPageComponent } from "./billing-series-page.component";
@@ -13,23 +14,6 @@ import {
   BillingSeriesResponse,
 } from "./data/billing.models";
 import { BillingSeriesService } from "./data/billing-series.service";
-
-class FakeAuthService {
-  readonly credentialChanges$ = EMPTY;
-  getSessionId() {
-    return "synthetic-series-admin";
-  }
-  session() { return { phase: 'active' }; }
-
-  me() {
-    return of({
-      id: "1",
-      username: "admin",
-      email: "admin@example.test",
-      roles: ["ADMIN"],
-    });
-  }
-}
 
 class FakeConfirmDialogService {
   confirmCount = 0;
@@ -126,7 +110,14 @@ describe("BillingSeriesPageComponent concurrency failures", () => {
     await TestBed.configureTestingModule({
       imports: [BillingSeriesPageComponent],
       providers: [
-        { provide: AuthService, useValue: new FakeAuthService() },
+        {
+          provide: AuthService,
+          useValue: createAuthDouble({
+            credentialChanges$: EMPTY,
+            getSessionId: () => "synthetic-series-admin",
+            me: () => of({ id: "1", username: "admin", email: "admin@example.test", roles: ["ADMIN"] }),
+          }),
+        },
         { provide: BillingSeriesService, useValue: seriesService },
         {
           provide: ConfirmDialogService,

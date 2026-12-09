@@ -9,6 +9,7 @@ import { provideRouter } from '@angular/router';
 import { EMPTY, Subject, finalize, firstValueFrom, share } from 'rxjs';
 import { UserProfile } from '../../core/auth/auth.models';
 import { AuthService } from '../../core/auth/auth.service';
+import { createAuthDouble } from '../../core/auth/testing/auth-double';
 import { ReportsDashboardPageComponent } from './reports-dashboard-page.component';
 
 describe('ReportsDashboardPageComponent', () => {
@@ -33,7 +34,7 @@ describe('ReportsDashboardPageComponent', () => {
       providers: [
         provideZonelessChangeDetection(),
         provideRouter([]),
-        { provide: AuthService, useValue: { credentialChanges$: EMPTY, getSessionId: () => 'synthetic-existing-reports-owner', me: () => profile.asObservable() } },
+        { provide: AuthService, useValue: createAuthDouble({ credentialChanges$: EMPTY, getSessionId: () => 'synthetic-existing-reports-owner', me: () => profile.asObservable() }) },
       ],
     });
     fixture = TestBed.createComponent(ReportsDashboardPageComponent);

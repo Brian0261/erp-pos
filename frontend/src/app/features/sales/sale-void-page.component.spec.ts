@@ -6,6 +6,7 @@ import { provideRouter, Router } from "@angular/router";
 import { RouterTestingHarness } from "@angular/router/testing";
 import { EMPTY, finalize, of, Subject, throwError, TimeoutError } from "rxjs";
 import { AuthService } from "../../core/auth/auth.service";
+import { createAuthDouble } from "../../core/auth/testing/auth-double";
 import { BOUND_AUTH_CREDENTIALS } from "../../core/auth/bound-auth-context";
 import { ConfirmDialogService } from "../../shared/dialogs/confirm-dialog.service";
 import { ElectronicDocumentService } from "../billing/data/electronic-document.service";
@@ -37,7 +38,7 @@ describe("Sale void verification and recovery", () => {
       provideRouter([{ path: "ventas/:id/anular", component: SaleVoidPageComponent }, { path: "ventas/:id", children: [] }]),
       { provide: SalesService, useValue: sales }, { provide: CashRegisterService, useValue: cash },
       { provide: ElectronicDocumentService, useValue: documents }, { provide: ConfirmDialogService, useValue: dialog },
-      { provide: AuthService, useValue: { credentialChanges$: EMPTY, getSessionId: () => token, me: () => of({ id: actorId, username: sale.createdBy, roles }) } },
+      { provide: AuthService, useValue: createAuthDouble({ credentialChanges$: EMPTY, getSessionId: () => token, me: () => of({ id: actorId, username: sale.createdBy, email: "qa@example.invalid", roles }) }) },
     ] }).compileComponents();
     harness = await RouterTestingHarness.create();
   });

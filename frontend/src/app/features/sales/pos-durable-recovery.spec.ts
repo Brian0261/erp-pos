@@ -6,6 +6,7 @@ import { TestBed } from "@angular/core/testing";
 import { provideRouter } from "@angular/router";
 import { EMPTY, of, Subject, throwError } from "rxjs";
 import { AuthService } from "../../core/auth/auth.service";
+import { createMockedAuthDouble, type MockedAuthDouble } from "../../core/auth/testing/auth-double";
 import { BOUND_AUTH_CREDENTIALS } from "../../core/auth/bound-auth-context";
 import { ConfirmDialogService } from "../../shared/dialogs/confirm-dialog.service";
 import { BillingSeriesService } from "../billing/data/billing-series.service";
@@ -24,7 +25,7 @@ describe("A durable POS recovery", () => {
   let fixture: ReturnType<typeof TestBed.createComponent<PosPageComponent>>, page: PosPageComponent;
   let operations: ReturnType<typeof createOperationDouble>;
   let sales: Mocked<Pick<SalesService, "create" | "getById">>;
-  let auth: Mocked<Pick<AuthService, "me" | "getSessionId">>;
+  let auth: MockedAuthDouble;
   let documents: Mocked<Pick<ElectronicDocumentService, "createFromSale" | "listBySaleId" | "generateXml" | "sign" | "send">>;
   let confirm: Mocked<Pick<ConfirmDialogService, "confirm">>;
   let http: HttpTestingController;
@@ -44,10 +45,10 @@ describe("A durable POS recovery", () => {
     receiptIntent: { receiptType: "TICKET", payload: null } }), state, saleId: state === "COMPLETED" ? 77 : null });
   beforeEach(async () => {
     sessionStorage.clear(); token = "synthetic-owner-token";
-    auth = {
-      getSessionId: vi.fn<AuthService["getSessionId"]>(() => token),
-      me: vi.fn<AuthService["me"]>().mockReturnValue(of(owner)),
-    };
+    auth = createMockedAuthDouble({
+      getSessionId: () => token,
+      me: () => of(owner),
+    });
     operations = createOperationDouble();
     sales = {
       create: vi.fn<SalesService["create"]>().mockReturnValue(of(result())),
@@ -62,7 +63,7 @@ describe("A durable POS recovery", () => {
     };
     confirm = { confirm: vi.fn<ConfirmDialogService["confirm"]>().mockReturnValue(Promise.resolve(true)) };
     await TestBed.configureTestingModule({ imports: [PosPageComponent], providers: [provideZonelessChangeDetection(), provideRouter([]), provideHttpClient(), provideHttpClientTesting(),
-      { provide: AuthService, useValue: { ...auth, credentialChanges$: EMPTY } },
+      { provide: AuthService, useValue: auth },
       { provide: SaleOperationsService, useValue: operations }, { provide: SalesService, useValue: sales },
       { provide: WarehouseService, useValue: { list: () => of([{ id: 1, active: true, name: "Synthetic", code: "QA" }]) } },
       { provide: CashRegisterService, useValue: { current: () => of({ id: 7, status: "OPEN" }) } },

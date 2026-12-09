@@ -97,13 +97,54 @@ pnpm run build
 pnpm run e2e:install
 pnpm run e2e:billing-series:ci
 pnpm run e2e:internal-note:ci
+pnpm run e2e:focal:critical
+pnpm run e2e:focal
+pnpm run qa:selftest
 node e2e/qa/qa-toolchain.mjs launch auth "<absolute-path-to-pnpm>"
 node e2e/qa/qa-toolchain.mjs launch recovery "<absolute-path-to-pnpm>"
 ```
 
-`e2e:billing-series:ci` is fully simulated through Playwright routing.
+`e2e:billing-series:ci` is fully simulated through Playwright routing and runs
+without retries, so an intermittent failure stays visible.
 The controlled Auth gate creates its own disposable fixtures and fails when a
 required case is skipped.
+
+### Focal gate
+
+`pnpm run e2e:focal:critical` and `pnpm run e2e:focal` run the mock-transport
+specs listed in [`e2e/qa/focal-scenarios.mjs`](e2e/qa/focal-scenarios.mjs):
+every `/api` call is intercepted in the browser, so they prove interface
+behaviour (session ownership, uncertain writes, Zoneless notifications), not the
+real HTTP contract or the database. Use the Auth and commercial gates above for those.
+
+- The runner builds the production bundle into a directory it owns, serves
+  exactly that build on a loopback port chosen by the operating system
+  (`e2e/qa/static-serve.mjs`: GET and HEAD only, nothing outside the build, every
+  `/api` request that reaches it is rejected and listed) and removes everything
+  when it ends. It never reuses an earlier build, server or report.
+- The configuration is [`playwright.focal.config.ts`](playwright.focal.config.ts):
+  one worker, no retries, `forbidOnly`, a 30 s test and 5 s expectation budget.
+  It refuses to run outside the runner.
+- `e2e/qa/verify-playwright-report.mjs` accepts the report only if it holds the
+  expected scenario identities (spec file plus full title) and every one passed on
+  its first attempt: any missing, duplicated, extra, failed, skipped, flaky or
+  retried scenario, a non-zero exit code or an empty selection is rejected.
+  Totals are not compared against fixed numbers.
+- `e2e:focal:critical` runs the critical identities and is the reference gate.
+  `e2e:focal` runs every focal spec; each critical identity must pass.
+- Run it on a host with network access. In a container with `--network none` the
+  browser never emits `offline`/`online` events and the session-ownership
+  reconnect scenario fails for the environment, not for the product.
+- The conditions of back/forward cache scenarios are kept: the specs configure
+  their own browser launch and the build is static.
+
+`pnpm run qa:selftest` runs the self-tests of the QA verifiers (toolchain,
+Maven diagnostics, recovery denials, APT observer, static server and report
+verifier) with `node --test`. It needs neither Docker nor a browser.
+
+The focal gate and the self-tests are not run by GitHub Actions yet: running them
+before opening a pull request is part of the
+[impact matrix](../docs/ai/TASK_EXECUTION_PLAYBOOK.md#matriz-de-validacion-por-impacto).
 
 ## CI order
 
