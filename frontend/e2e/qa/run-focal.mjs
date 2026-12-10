@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+import { buildFocalEvidence, writeFocalEvidence } from './focal-evidence.mjs';
 import { FOCAL_SPECS, criticalFiles, criticalGrep } from './focal-scenarios.mjs';
 import { QA_NODE_VERSION, parseQaFlags } from './qa-toolchain.mjs';
 import { startStaticServer } from './static-serve.mjs';
@@ -28,6 +29,10 @@ function run(args, { stdio }) {
  * `--critical` or `--full`. Always builds the application first into a directory this process owns, serves exactly that
  * build on an operating-system assigned loopback port, runs Playwright against it and verifies the report by identity.
  * Nothing is reused between runs: no previous build, no previous server, no previous report.
+ *
+ * When `INKTOY_FOCAL_EVIDENCE_DIR` names an absolute directory, a compact sanitized summary (`focal-evidence.json`) is
+ * written there on every outcome after the workspace exists, failures included. It only records the verdict of the
+ * verifier: writing it can neither turn a failure into a pass nor a pass into a failure.
  */
 export async function runFocal(argv) {
   const flags = parseQaFlags(argv, ['--critical', '--full']);
@@ -36,6 +41,11 @@ export async function runFocal(argv) {
   if (process.version !== QA_NODE_VERSION) throw new Error('QA_NODE_VERSION_REQUIRED_22_23_4');
 
   const workspace = await mkdtemp(join(tmpdir(), 'inktoy-focal-'));
+  const started = Date.now();
+  const evidenceDirectory = process.env.INKTOY_FOCAL_EVIDENCE_DIR;
+  const recorded = { exitCode: undefined, report: undefined, buildMs: undefined, testsMs: undefined };
+  // Overwritten by the catch below on any failure and by the verifier's acceptance on success.
+  let verification = { passed: false };
   let server;
   let child;
   let interrupted;
@@ -45,7 +55,6 @@ export async function runFocal(argv) {
   process.once('SIGINT', onInt);
   process.once('SIGTERM', onTerm);
   try {
-    const started = Date.now();
     log(`selection=${selection}; building the production bundle into a runner-owned directory`);
     const build = await run({
       command: [join(FRONTEND, 'node_modules/@angular/cli/bin/ng.js'), 'build', '--configuration=production', '--output-path', join(workspace, 'dist')],
@@ -58,8 +67,9 @@ export async function runFocal(argv) {
       console.error(build.output.split('\n').slice(-15).join('\n'));
       throw new Error('QA_FOCAL_BUILD_FAILED');
     }
+    recorded.buildMs = Date.now() - started;
     server = await startStaticServer({ root: join(workspace, 'dist', 'browser') });
-    log(`build ready in ${Math.round((Date.now() - started) / 1000)}s; serving it on ${server.origin} (loopback, GET/HEAD, no proxy)`);
+    log(`build ready in ${Math.round(recorded.buildMs / 1000)}s; serving it on ${server.origin} (loopback, GET/HEAD, no proxy)`);
 
     const report = join(workspace, 'report.json');
     const files = selection === 'critical' ? criticalFiles() : [...FOCAL_SPECS];
@@ -71,18 +81,40 @@ export async function runFocal(argv) {
       onChild: spawned => { child = spawned; },
     }, { stdio: 'inherit' });
     child = undefined;
+    recorded.exitCode = test.code;
+    recorded.testsMs = Date.now() - started - recorded.buildMs;
     if (interrupted) throw new Error('QA_FOCAL_INTERRUPTED');
 
-    const result = validateFocalReport(JSON.parse(await readFile(report, 'utf8').catch(() => 'null')), { exitCode: test.code, selection });
+    recorded.report = JSON.parse(await readFile(report, 'utf8').catch(() => 'null'));
+    const result = validateFocalReport(recorded.report, { exitCode: test.code, selection });
+    verification = { passed: true };
     if (server.rejected.length) log(`API requests that reached the server and were rejected (the spec did not intercept them): ${[...new Set(server.rejected)].join(', ')}`);
     log(`PASS ${selection}: ${result.scenarios} scenarios in ${result.files} files, ${Math.round((Date.now() - started) / 1000)}s total`);
     return 0;
+  } catch (error) {
+    verification = { passed: false, error };
+    throw error;
   } finally {
     process.off('SIGINT', onInt);
     process.off('SIGTERM', onTerm);
     child?.kill('SIGTERM');
     await server?.close();
     await rm(workspace, { recursive: true, force: true, maxRetries: 3 });
+    if (evidenceDirectory) await recordEvidence(evidenceDirectory, { selection, recorded, verification, totalMs: Date.now() - started });
+  }
+}
+
+/** Never throws and never changes the verdict: an evidence problem is logged and the gate result stays as the verifier set it. */
+async function recordEvidence(directory, { selection, recorded, verification, totalMs }) {
+  try {
+    const evidence = buildFocalEvidence({
+      selection, env: process.env, nodeVersion: process.version, exitCode: recorded.exitCode, report: recorded.report, verification,
+      timings: { buildMs: recorded.buildMs, testsMs: recorded.testsMs, totalMs },
+    });
+    await writeFocalEvidence(directory, evidence);
+    log(`evidence written: result=${evidence.result}, ${evidence.scenarios.length} scenarios recorded`);
+  } catch (error) {
+    log(`evidence not written (${/^QA_[A-Z0-9_]+$/.test(error?.message ?? '') ? error.message : 'QA_FOCAL_EVIDENCE_FAILED'}); the gate result is unchanged`);
   }
 }
 

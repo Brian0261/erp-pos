@@ -235,7 +235,7 @@ jobs:
               run_verified_pnpm run test --reporters=json --output-file="$report" --reporters=default || exit $?
               node e2e/qa/verify-unit-report.mjs "$report"
               ;;
-            build|e2e:billing-series:ci|e2e:internal-note:ci) run_verified_pnpm run "$INKTOY_FRONTEND_TASK" ;;
+            build|e2e:billing-series:ci|e2e:internal-note:ci|qa:selftest|e2e:focal:critical) run_verified_pnpm run "$INKTOY_FRONTEND_TASK" ;;
             chromium)
               test -x node_modules/.bin/playwright
               playwright_version="$(run_verified_pnpm exec playwright --version)"
@@ -325,6 +325,44 @@ jobs:
           INKTOY_BOOTSTRAP_PNPM: *frontend_pnpm_bin
           INKTOY_FRONTEND_TASK: e2e:internal-note:ci
         run: *run_verified_frontend_pnpm
+
+      # QA-REGRESSION-1-B. Both gates are required parts of this required check: no continue-on-error, and they are
+      # skipped only when the classifier above verified a documentation-only change (the same condition as every step).
+      # Step timeouts only bound a hang; a failing scenario fails the step through the runner's exit code.
+      - name: Run QA verifier self-tests
+        id: qa_selftest
+        if: needs.changes.outputs.mode == 'full'
+        timeout-minutes: 5
+        shell: bash
+        env:
+          INKTOY_BOOTSTRAP_PNPM: *frontend_pnpm_bin
+          INKTOY_FRONTEND_TASK: qa:selftest
+        run: *run_verified_frontend_pnpm
+
+      # Mock-transport critical scenarios: it builds its own production bundle and verifies the report by identity
+      # (see frontend/TESTING.md). The runner writes a compact sanitized summary into INKTOY_FOCAL_EVIDENCE_DIR.
+      - name: Run critical focal E2E gate
+        id: focal_critical
+        if: needs.changes.outputs.mode == 'full'
+        timeout-minutes: 20
+        shell: bash
+        env:
+          INKTOY_BOOTSTRAP_PNPM: *frontend_pnpm_bin
+          INKTOY_FRONTEND_TASK: e2e:focal:critical
+          INKTOY_FOCAL_EVIDENCE_DIR: ${{ runner.temp }}/inktoy-focal-evidence
+        run: *run_verified_frontend_pnpm
+
+      # Archiving is evidence, not a gate: it runs after a pass or a failure of the gate and never changes the result.
+      - name: Archive focal evidence
+        if: ${{ !cancelled() && needs.changes.outputs.mode == 'full' && steps.focal_critical.outcome != 'skipped' }}
+        continue-on-error: true
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: focal-critical-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/inktoy-focal-evidence/focal-evidence.json
+          retention-days: 7
+          if-no-files-found: warn
+          include-hidden-files: false
 
   e2e-auth:
     needs: changes
