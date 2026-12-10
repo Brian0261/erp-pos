@@ -31,7 +31,7 @@ export const scenarioKey = (file, title) => file.replaceAll('\\', '/').split('/'
 // Update procedure: `playwright test --list` over FOCAL_SPECS shows the current identities; edit the row, then run
 // `pnpm run qa:selftest` (inventory consistency) and `pnpm run e2e:focal`.
 export const FOCAL_SCENARIOS = Object.freeze([
-  // pos-recovery-delivery.no-write.spec.ts (54)
+  // pos-recovery-delivery.no-write.spec.ts (65)
   ["pos-recovery-delivery.no-write.spec.ts", "PR11 P2-B recovered result stays visible and closing preserves the next purchase 1440"],
   ["pos-recovery-delivery.no-write.spec.ts", "PR11 P2-B recovered result stays visible and closing preserves the next purchase 390"],
   ["pos-recovery-delivery.no-write.spec.ts", "PR11 P2-B recovered result stays visible and closing preserves the next purchase 320"],
@@ -86,6 +86,18 @@ export const FOCAL_SCENARIOS = Object.freeze([
   ["pos-recovery-delivery.no-write.spec.ts", "C-07 responsive post-sale note, formats and safe dismissal 390"],
   ["pos-recovery-delivery.no-write.spec.ts", "C-07 responsive post-sale note, formats and safe dismissal 320"],
   ["pos-recovery-delivery.no-write.spec.ts", "Zoneless: rechazo diferido al cancelar una preparación verificada"],
+  // Added by POS-CART-RENDER-1: the cart panel keeps every line laid out (the render gate lands a second add and an action on the first line in one render pass).
+  ["pos-recovery-delivery.no-write.spec.ts", "POS-CART-RENDER-1 quantity edit while another line render is pending keeps every line laid out, accessible and operable 1440"],
+  ["pos-recovery-delivery.no-write.spec.ts", "POS-CART-RENDER-1 increment button while another line render is pending keeps every line laid out, accessible and operable 1440"],
+  ["pos-recovery-delivery.no-write.spec.ts", "POS-CART-RENDER-1 re-scan while another line render is pending keeps every line laid out, accessible and operable 1440"],
+  ["pos-recovery-delivery.no-write.spec.ts", "POS-CART-RENDER-1 quantity edit while another line render is pending keeps every line laid out, accessible and operable 390"],
+  ["pos-recovery-delivery.no-write.spec.ts", "POS-CART-RENDER-1 increment button while another line render is pending keeps every line laid out, accessible and operable 390"],
+  ["pos-recovery-delivery.no-write.spec.ts", "POS-CART-RENDER-1 re-scan while another line render is pending keeps every line laid out, accessible and operable 390"],
+  ["pos-recovery-delivery.no-write.spec.ts", "POS-CART-RENDER-1 quantity edit while another line render is pending keeps every line laid out, accessible and operable 320"],
+  ["pos-recovery-delivery.no-write.spec.ts", "POS-CART-RENDER-1 increment button while another line render is pending keeps every line laid out, accessible and operable 320"],
+  ["pos-recovery-delivery.no-write.spec.ts", "POS-CART-RENDER-1 re-scan while another line render is pending keeps every line laid out, accessible and operable 320"],
+  ["pos-recovery-delivery.no-write.spec.ts", "POS-CART-RENDER-1 the shared cart container keeps the 380 px and 260 px responsive thresholds"],
+  ["pos-recovery-delivery.no-write.spec.ts", "POS-CART-RENDER-1 blocked editing keeps lines laid out and the next purchase stays laid out after the lock lifts"],
   // zoneless-mutation-notifications.no-write.spec.ts (83)
   ["zoneless-mutation-notifications.no-write.spec.ts", "compra approve: procesamiento y success tras HTTP diferido"],
   ["zoneless-mutation-notifications.no-write.spec.ts", "compra approve: procesamiento y error tras HTTP diferido"],
@@ -277,6 +289,18 @@ export const CRITICAL_SCENARIOS = Object.freeze([
   // Added after QA-REGRESSION-1-A: the opposite arrival order of the lost document response and the note read (both are legitimate); the render gate makes it deterministic.
   ["pos-recovery-delivery.no-write.spec.ts", "P1 inverse order: a lost document response handled before the note read leaves a recoverable note, the confirmed sale and no second checkout"],
   ["pos-recovery-delivery.no-write.spec.ts", "P1 failed operations read is unknown and changing session closes delivery without late reopening"],
+  // Added by POS-CART-RENDER-1: a cart line that exists in the commercial state must keep a layout box, its accessibility node and its controls (HIGH, blocks POS readiness).
+  ["pos-recovery-delivery.no-write.spec.ts", "POS-CART-RENDER-1 quantity edit while another line render is pending keeps every line laid out, accessible and operable 1440"],
+  ["pos-recovery-delivery.no-write.spec.ts", "POS-CART-RENDER-1 increment button while another line render is pending keeps every line laid out, accessible and operable 1440"],
+  ["pos-recovery-delivery.no-write.spec.ts", "POS-CART-RENDER-1 re-scan while another line render is pending keeps every line laid out, accessible and operable 1440"],
+  ["pos-recovery-delivery.no-write.spec.ts", "POS-CART-RENDER-1 quantity edit while another line render is pending keeps every line laid out, accessible and operable 390"],
+  ["pos-recovery-delivery.no-write.spec.ts", "POS-CART-RENDER-1 increment button while another line render is pending keeps every line laid out, accessible and operable 390"],
+  ["pos-recovery-delivery.no-write.spec.ts", "POS-CART-RENDER-1 re-scan while another line render is pending keeps every line laid out, accessible and operable 390"],
+  ["pos-recovery-delivery.no-write.spec.ts", "POS-CART-RENDER-1 quantity edit while another line render is pending keeps every line laid out, accessible and operable 320"],
+  ["pos-recovery-delivery.no-write.spec.ts", "POS-CART-RENDER-1 increment button while another line render is pending keeps every line laid out, accessible and operable 320"],
+  ["pos-recovery-delivery.no-write.spec.ts", "POS-CART-RENDER-1 re-scan while another line render is pending keeps every line laid out, accessible and operable 320"],
+  ["pos-recovery-delivery.no-write.spec.ts", "POS-CART-RENDER-1 the shared cart container keeps the 380 px and 260 px responsive thresholds"],
+  ["pos-recovery-delivery.no-write.spec.ts", "POS-CART-RENDER-1 blocked editing keeps lines laid out and the next purchase stays laid out after the lock lifts"],
   ["zoneless-mutation-notifications.no-write.spec.ts", "C2 perfil online price-override: refresh-error diferido"],
   ["zoneless-mutation-notifications.no-write.spec.ts", "C2 perfil online unpublish: error diferido"],
   // Zoneless: deferred HTTP outcomes are notified, and the page read stays behind the shell verification

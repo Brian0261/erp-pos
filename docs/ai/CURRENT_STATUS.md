@@ -4,13 +4,22 @@
 
 Proyecto en estado pre-piloto con MVP funcional, estabilizado y con validaciones tecnicas/QA documentadas.
 
-### QA-REGRESSION-1 — Lotes A y B CLOSED, Lote C ADMIN_APPLIED (2026-12-09)
+### POS-CART-RENDER-1 — corrección local pendiente de gates Git (2026-12-10)
+
+- Estado: `READY_FOR_COMMIT` local en la rama `fix/pos-cart-render-1` (base `4277ca0`), sin commit, push ni PR. No está CLOSED; no se afirma POS listo para producción.
+- Defecto: en el carrito del POS, al insertar una línea mientras otra cambia el `value` de su `input` en la misma pasada de render, una línea existente podía quedar con caja 0×0, fuera del árbol de accesibilidad y sin foco, mientras seguía en el estado comercial y en el total y `COBRAR` seguía habilitado. Severidad HIGH (riesgo de cobrar líneas que el cajero no ve). El estado comercial (borrador, importes, total, modal de carrito completo) permaneció íntegro; solo la capa visual falló.
+- Patrón asociado: `container-type: inline-size` repetido en cada `app-pos-cart-item`. La reproducción mínima sin Angular fallaba 20/20 en Chromium 149 y 159.0.8154.6 y 0/20 en Firefox 151 y WebKit 26.5; con un único contenedor ancestro, 0/20. Es un patrón de Blink asociado al fallo; el mecanismo interno exacto no se conoce y no consta confirmación del equipo de Chromium.
+- Corrección: solo CSS. El contenedor pasa a ser uno compartido (`fieldset.cart-edit-group`, `container: pos-cart-lines / inline-size`) y las dos consultas `@container` de la línea (380 px y 260 px) se nombran `pos-cart-lines`. Sin cambios en lógica comercial, persistencia del carrito, `pos-page.component.ts`, backend, contratos ni dependencias. El contenedor con nombre funciona con la encapsulación emulada de Angular; no hizo falta alternativa anónima.
+- Pruebas: 11 identidades nuevas `POS-CART-RENDER-1 …` (tres disparadores × 1440/390/320, umbrales 259/260/261 y 379/380/381 px, y edición bloqueada con recuperación tras liberar el bloqueo), añadidas a los inventarios focal completo (232 = 221 + 11) y crítico (37 = 26 + 11). Con los estilos del baseline, los 9 disparadores y la prueba de bloqueo fallan por «la línea 1 no es visible»; con el candidato pasan 11/11. Matriz de disparadores sin líneas ocultas en el candidato y geometría idéntica al baseline en 8 anchos. Unitarias 1125/56 archivos, `tsc` app y specs, build, `qa:selftest` 101/101, `e2e:focal:critical` 37/37 y `e2e:focal` 232/232. Chromium 159.0.8154.6 sobre la app completa: candidato sin fallos y baseline con fallos. Gates oficiales con PostgreSQL efímero sobre copia de raíz corta con blobs verificados antes y después: Auth 3 PASS / 0 FAIL / 0 SKIPPED (setup 1, seguridad 12) y Comercial 10/10 PASS con envío fiscal denegado y limpieza propia. Backend no ejecutado.
+- Límites de la evidencia: la reproducción es determinista con `renderGate`, que fuerza la coincidencia de render; no se midió la frecuencia en uso real. Las capturas y comparaciones se hicieron en Chromium 149 (QA Linux) y 159 (host). No se verificó en dispositivos físicos. Los patrones equivalentes de contenedor repetido por elemento de lista con inserciones dinámicas deben evaluarse caso por caso; no se establece una regla general de arquitectura.
+- Pendiente (T4, PR futuro): clasificación `full`; cuatro required checks efectivos (`backend`, `frontend`, `e2e-auth`, `e2e-commercial`; app 15368); `e2e-commercial` reconocido como requerido mediante `CheckRun.isRequired(pullRequestNumber)` de GraphQL o equivalente, sin inferirlo de `mergeStateStatus`; estado pendiente observado si es posible; el gate ejecutado y exitoso, ligado al SHA evaluado, con los otros tres checks preservados; y CI posmerge verde.
+
+### QA-REGRESSION-1 — Lotes A y B CLOSED, Lote C ADMIN_AND_DOCS_COMPLETE (2026-12-10)
 
 - Lote A: CLOSED, PR [#87](https://github.com/Brian0261/erp-pos/pull/87), SHA integrado `b1c78659964c10b1f14cab48f34053b0c1ff7ef5`.
 - Lote B: CLOSED, PR [#88](https://github.com/Brian0261/erp-pos/pull/88), SHA integrado `961e45b09c6a8211c11a7248ec3ee975977fbc08`. Integra autopruebas QA y el gate focal crítico en CI, con evidencia focal esquema 2 (26/26 escenarios críticos aprobados).
-- Lote C: ADMIN_APPLIED. La protección de `master` pasa a cuatro required checks (`backend`, `frontend`, `e2e-auth`, `e2e-commercial`; app 15368). Detalle en el playbook, D-024 y CHANGE_CONTROL.
-- Pendiente: comprobación operativa de `e2e-commercial` como requerido en un PR `full` real, y validación `docs_only` del PR documental de este lote.
-- Este PR documental no contiene cambios funcionales. QA-REGRESSION-1 no está CLOSED y no se afirma POS listo para producción.
+- Lote C: ADMIN_AND_DOCS_COMPLETE. La protección de `master` tiene cuatro required checks (`backend`, `frontend`, `e2e-auth`, `e2e-commercial`; app 15368). La validación operativa `docs_only` pasó con el PR documental [#89](https://github.com/Brian0261/erp-pos/pull/89), integrado como `4277ca0`. Detalle en el playbook, D-024 y CHANGE_CONTROL.
+- Pendiente: validación operativa `full` de los cuatro checks, que depende del PR funcional de POS-CART-RENDER-1 (criterios T4 arriba). QA-REGRESSION-1 no está CLOSED y no se afirma POS listo para producción.
 
 ### VENTAS-RD-1 — CLOSED técnico (2026-11-07)
 
