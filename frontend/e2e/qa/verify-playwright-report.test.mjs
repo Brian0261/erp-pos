@@ -87,7 +87,8 @@ describe('focal report verifier', () => {
   });
 
   it('does not depend on a fixed number of tests', () => {
-    const fewer = fullEntries().filter(entry => entry.file !== 'pos-workspace.no-write.spec.ts');
+    // A spec without critical identities: removing one that has some is caught earlier, by the missing critical identities.
+    const fewer = fullEntries().filter(entry => entry.file !== 'pos-cart-revalidation.no-write.spec.ts');
     assert.ok(fewer.length < fullEntries().length);
     // A whole spec file absent is rejected by the file check, not by a total.
     rejects(buildReport(fewer), 'QA_FOCAL_SPEC_MISSING', FULL);

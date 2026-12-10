@@ -1,7 +1,7 @@
 import { page as browserPage } from 'vitest/browser';
 import { HttpClient, provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { Component, NgZone, provideZonelessChangeDetection } from '@angular/core';
+import { Component, NgZone, afterNextRender, provideZonelessChangeDetection, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { NavigationEnd, provideRouter, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
@@ -18,6 +18,14 @@ import { LayoutComponent } from './layout.component';
 
 @Component({ template: '<p>Hijo sintético</p>' })
 class Child {}
+
+@Component({ template: '@if (shown()) { <button type="button" id="screen-action">Acción sintética</button> }' })
+class FocusChild { readonly shown = signal(true); }
+
+@Component({ template: '<button type="button" id="screen-own-focus">Foco propio</button>' })
+class SelfFocusChild {
+  constructor() { afterNextRender(() => document.getElementById('screen-own-focus')?.focus()); }
+}
 
 const shell = routes.find(route => route.component === LayoutComponent)!;
 const login = routes.find(route => route.path === 'login')!;
@@ -57,6 +65,7 @@ describe('Layout profile session ownership', () => {
       provideZonelessChangeDetection(),
       provideRouter([login, { ...shell, children: [
         { path: 'dashboard', component: Child }, { path: 'child', component: Child }, lowStock,
+        { path: 'focus', component: FocusChild }, { path: 'focus-own', component: SelfFocusChild },
         { ...pos, component: Child }, { ...createOrder, component: Child },
       ] }]),
       provideHttpClient(withInterceptors([
@@ -468,5 +477,138 @@ describe('Layout profile session ownership', () => {
     expect(harness.routeNativeElement?.querySelector('app-low-stock-report-page')).not.toBeNull();
     http.expectNone(me);
     expect(cleanup).not.toHaveBeenCalled();
+  });
+
+  describe('focus recovery when a session transition withdraws the focused view', () => {
+    const statusText = () => harness.routeNativeElement?.querySelector<HTMLElement>('main.content > p[role="status"]') ?? null;
+    const mainRegion = () => harness.routeNativeElement!.querySelector<HTMLElement>('main.content')!;
+    const withdraw = async () => { auth.requireVerification(); await harness.fixture.whenStable(); };
+    const focusScreenAction = () => {
+      const action = harness.routeNativeElement!.querySelector<HTMLButtonElement>('#screen-action')!;
+      action.focus();
+      expect(document.activeElement).toBe(action);
+      return action;
+    };
+    async function authorized(path = '/focus') {
+      await enter(path);
+      request(a).flush(profile(a, 'ADMIN'));
+      await harness.fixture.whenStable();
+    }
+    const failVerification = async () => {
+      request(a).flush(null, { status: 503, statusText: 'Synthetic offline' });
+      await harness.fixture.whenStable();
+    };
+
+    it('moves focus to the session status when the focused control is withdrawn, then to main once authorized again', async () => {
+      await authorized();
+      focusScreenAction();
+      await withdraw();
+      expect(layout().canRenderContent()).toBe(false);
+      expect(statusText()?.textContent).toContain('Verificando la sesión.');
+      expect(document.activeElement).toBe(statusText());
+      expect(statusText()?.hasAttribute('data-session-state')).toBe(true);
+
+      request(a).flush(profile(a, 'ADMIN'));
+      await harness.fixture.whenStable();
+      expect(layout().canRenderContent()).toBe(true);
+      expect(statusText()).toBeNull();
+      expect(document.activeElement).toBe(mainRegion());
+      http.expectNone(r => r.method !== 'GET');
+    });
+
+    it('keeps focus on the status through failed retries and exposes the retry action to the keyboard', async () => {
+      await authorized();
+      focusScreenAction();
+      await withdraw();
+      await failVerification();
+      const status = statusText()!;
+      const retry = () => Array.from(status.parentElement!.querySelectorAll('button')).find(b => b.textContent?.trim() === 'Verificar sesión')!;
+      expect(status.textContent).toContain('No se pudo verificar la conexión. Verifica la sesión para continuar.');
+      expect(document.activeElement).toBe(status);
+      const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+      for (let attempt = 0; attempt < 2; attempt++) {
+        retry().focus();
+        expect(document.activeElement).toBe(retry());
+        retry().click();
+        await harness.fixture.whenStable();
+        expect(retry()).toBeUndefined();
+        expect(document.activeElement).toBe(statusText());
+        await failVerification();
+        expect(retry()).toBeDefined();
+        expect(document.activeElement).toBe(statusText());
+        await harness.fixture.whenStable();
+      }
+      // One move per retry (the button is withdrawn while verifying); later renders do not move focus again.
+      expect(focus.mock.contexts.filter(target => target === statusText()).length).toBe(2);
+      http.expectNone(r => r.method !== 'GET');
+    });
+
+    it('does not steal focus from the sidebar toggle, the user menu or a control the user focused afterwards', async () => {
+      await authorized();
+      focusScreenAction();
+      const toggle = harness.routeNativeElement!.querySelector<HTMLButtonElement>('.topbar-user-menu')!;
+      toggle.focus();
+      await withdraw();
+      expect(document.activeElement).toBe(toggle);
+      expect(statusText()?.matches(':focus')).toBe(false);
+      request(a).flush(profile(a, 'ADMIN'));
+      await harness.fixture.whenStable();
+      expect(document.activeElement).toBe(toggle);
+    });
+
+    it('does not move focus on the initial load nor when a screen control is removed in the authorized state', async () => {
+      await enter('/focus');
+      expect(document.activeElement).toBe(document.body);
+      request(a).flush(profile(a, 'ADMIN'));
+      await harness.fixture.whenStable();
+      expect(document.activeElement).toBe(document.body);
+
+      const action = focusScreenAction();
+      harness.routeNativeElement!.querySelector('#screen-action')!.remove();
+      expect(action.isConnected).toBe(false);
+      await harness.fixture.whenStable();
+      expect(document.activeElement).toBe(document.body);
+      // The stale reference must not be recovered by an unrelated later transition.
+      await withdraw();
+      request(a).flush(profile(a, 'ADMIN'));
+      await harness.fixture.whenStable();
+      expect(document.activeElement).toBe(document.body);
+    });
+
+    it('respects the focus a restored screen sets for itself', async () => {
+      await authorized('/focus-own');
+      const own = () => harness.routeNativeElement!.querySelector<HTMLElement>('#screen-own-focus')!;
+      await vi.waitFor(() => expect(document.activeElement).toBe(own()));
+      await withdraw();
+      expect(document.activeElement).toBe(statusText());
+      request(a).flush(profile(a, 'ADMIN'));
+      await harness.fixture.whenStable();
+      await vi.waitFor(() => expect(document.activeElement).toBe(own()));
+    });
+
+    it('does not move focus when a normally closed confirmation hands it to the screen', async () => {
+      await authorized();
+      const confirmation = TestBed.inject(ConfirmDialogService);
+      const action = focusScreenAction();
+      const result = confirmation.confirm(dialog);
+      await harness.fixture.whenStable();
+      confirmation.cancel();
+      await result;
+      await harness.fixture.whenStable();
+      expect(layout().canRenderContent()).toBe(true);
+      expect(statusText()).toBeNull();
+      expect(document.activeElement).not.toBe(mainRegion());
+      expect(action.isConnected).toBe(true);
+    });
+
+    it('releases the focus reference when the layout is destroyed', async () => {
+      await authorized();
+      focusScreenAction();
+      const instance = layout() as unknown as { lastContentFocus: Element | null };
+      expect(instance.lastContentFocus).not.toBeNull();
+      harness.fixture.destroy();
+      expect(instance.lastContentFocus).toBeNull();
+      expect(() => document.body.dispatchEvent(new FocusEvent('focusin', { bubbles: true }))).not.toThrow();
+    });
   });
 });

@@ -1,5 +1,5 @@
 import { CommonModule } from "@angular/common";
-import { ChangeDetectorRef, Component, DoCheck, HostListener, OnDestroy, OnInit, effect, inject, untracked } from "@angular/core";
+import { ChangeDetectorRef, Component, DoCheck, ElementRef, HostListener, OnDestroy, OnInit, afterEveryRender, effect, inject, untracked } from "@angular/core";
 import {
   NavigationEnd,
   Router,
@@ -512,7 +512,7 @@ const ROLES_ECOMMERCE_ADMIN: AppRole[] = ["ADMIN", "SUPERVISOR"];
           </div>
         </header>
 
-        <main class="content">
+        <main class="content" tabindex="-1">
           @if (canRenderContent()) {
             @if (session().reason === 'permission') {
               <p role="status">La acción se denegó. Se actualizaron tus permisos.</p>
@@ -521,7 +521,7 @@ const ROLES_ECOMMERCE_ADMIN: AppRole[] = ["ADMIN", "SUPERVISOR"];
               <router-outlet></router-outlet>
             }
           } @else {
-            <p role="status">{{ sessionStatus }}</p>
+            <p role="status" data-session-state tabindex="-1">{{ sessionStatus }}</p>
             @if (session().phase === 'reconnecting') {
               <button type="button" (click)="retryVerification()">Verificar sesión</button>
             }
@@ -1287,6 +1287,13 @@ const ROLES_ECOMMERCE_ADMIN: AppRole[] = ["ADMIN", "SUPERVISOR"];
         scrollbar-gutter: stable;
       }
 
+      /* Programmatic focus targets used when a withdrawn view leaves focus without an owner (keyboard focus stays visible). */
+      .content:focus-visible,
+      .content [data-session-state]:focus-visible {
+        outline: 2px solid var(--color-text-primary);
+        outline-offset: -2px;
+      }
+
       @supports not (scrollbar-gutter: stable) {
         .content {
           overflow-y: scroll;
@@ -1764,6 +1771,7 @@ export class LayoutComponent implements OnInit, OnDestroy, DoCheck {
     private readonly authService: AuthService,
     private readonly router: Router,
   ) {
+    afterEveryRender(() => this.settleFocus());
     effect(() => {
       const { phase, reason } = this.authService.session();
       if (phase === 'reconnecting' && reason === 'uncertain') untracked(() => this.authService.resumeAfterUncertainWrite());
@@ -1852,6 +1860,38 @@ export class LayoutComponent implements OnInit, OnDestroy, DoCheck {
     this.refreshProfileContext();
   }
 
+  private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
+  /** Last focused element that belongs to the protected content area (main, confirmation or modal); null once focus leaves it. */
+  private lastContentFocus: Element | null = null;
+  private sessionStateRendered = false;
+
+  @HostListener('focusin', ['$event'])
+  trackContentFocus(event: FocusEvent): void {
+    const target = event.target;
+    this.lastContentFocus = target instanceof Element && target.closest('main.content, app-confirm-dialog, [aria-modal="true"]')
+      ? target : null;
+  }
+
+  /**
+   * Presentation only. When a session transition withdraws the view (or the verification button) that owned focus, the removed
+   * element leaves focus on <body>. Move it to the shell's own status, or to <main> once the content is authorized again.
+   * Never moves focus owned by the header, sidebar or a control the user focused afterwards, and never starts a request.
+   */
+  private settleFocus(): void {
+    const main = this.host.nativeElement.querySelector<HTMLElement>('main.content');
+    if (!main) return;
+    const state = main.querySelector<HTMLElement>('[data-session-state]');
+    const transition = (state !== null) !== this.sessionStateRendered;
+    this.sessionStateRendered = state !== null;
+    const previous = this.lastContentFocus;
+    if (!previous || previous.isConnected) return;
+    if (!state && !transition) { this.lastContentFocus = null; return; }
+    this.lastContentFocus = null;
+    const active = document.activeElement;
+    if (active && active !== document.body) return;
+    (state ?? main).focus({ preventScroll: true });
+  }
+
   ngDoCheck(): void {
     // Also check changes made directly in storage before the next render.
     this.refreshProfileContext();
@@ -1887,6 +1927,7 @@ export class LayoutComponent implements OnInit, OnDestroy, DoCheck {
 
   ngOnDestroy(): void {
     this.destroyed = true;
+    this.lastContentFocus = null;
     this.profileRead.unsubscribe();
     this.subscriptions.unsubscribe();
     this.clearRailCloseTimeout();
