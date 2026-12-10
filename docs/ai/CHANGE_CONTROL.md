@@ -3105,6 +3105,19 @@ Solo crear tag cuando se cumpla todo:
   [VENTAS_RD_0_HARDENING_QA.md](../qa/VENTAS_RD_0_HARDENING_QA.md). Pendientes
   los gates Git. VENTAS-RD-0 no está CLOSED.
 
+### POS-CART-RENDER-1 — línea del carrito POS sin renderizar (2026-12-10)
+
+- Objetivo: corregir la pérdida de layout de una línea existente del carrito (caja 0×0, fuera del árbol de accesibilidad y sin foco) cuando otra línea se inserta y el `input.value` de la primera cambia en la misma pasada de render. Severidad HIGH aceptada: el estado comercial y el total permanecían íntegros y `COBRAR` seguía habilitado.
+- Causa asociada: un `container-type: inline-size` por línea (`app-pos-cart-item`) en Blink. La reproducción mínima sin Angular fallaba 20/20 en Chromium 149 y 159.0.8154.6, y 0/20 en Firefox 151 y WebKit 26.5; un único contenedor ancestro daba 0/20. No se afirma confirmación del equipo de Chromium ni conocimiento del mecanismo interno.
+- Cambio (solo CSS, rama `fix/pos-cart-render-1`, base `4277ca0`): `pos-cart-item.component.ts` elimina `container-type` del host y nombra sus consultas `@container pos-cart-lines (max-width: 380px|260px)`; `pos-cart-panel.component.ts` declara `container: pos-cart-lines / inline-size` en `.cart-edit-group`. Lógica comercial, persistencia del carrito, `pos-page.component.ts`, backend, DB, endpoints, Auth, dependencias y CI sin cambios. El único consumidor productivo de `PosCartItemComponent` es el panel del carrito; el modal de carrito completo usa marcado propio sin contenedor.
+- Pruebas: 11 identidades nuevas en `pos-recovery-delivery.no-write.spec.ts`, integradas de forma aditiva en `focal-scenarios.mjs` (completo 221→232, crítico 26→37). Prueba negativa con estilos del baseline: 10 fallos (9 disparadores y el bloqueo) por visibilidad de la línea 1 y 1 acierto (umbrales); candidato 11/11. Unitarias 1125/56, `tsc` app y specs, build, `qa:selftest` 101/101, focal crítico 37/37, focal completo 232/232; geometría idéntica en 1440, 1280, 1024, 768, 600, 390, 360 y 320 y capturas del panel y del carrito completo idénticas bit a bit. Gates oficiales con PostgreSQL efímero sobre copia de raíz corta con blobs verificados antes y después: Auth 3 PASS / 0 FAIL / 0 SKIPPED (setup 1, seguridad 12) y Comercial 10/10 PASS con envío fiscal denegado y limpieza propia. Backend no ejecutado.
+- Límites: reproducción forzada con `renderGate`; sin medición de frecuencia real ni dispositivos físicos. No se establece una regla general de arquitectura; los contenedores repetidos por elemento en listas dinámicas se evalúan caso por caso.
+- Estado: sin commit, push ni PR; READY_FOR_COMMIT local. No CLOSED. Pendiente T4 en el PR futuro (clasificación `full`, cuatro checks, `e2e-commercial` requerido vía `CheckRun.isRequired`, SHA evaluado, CI posmerge).
+
+### QA-REGRESSION-1 — actualización de referencias (2026-12-10)
+
+- Lotes A y B CLOSED (PR #87 y #88). Lote C ADMIN_AND_DOCS_COMPLETE: protección con cuatro required checks y validación `docs_only` PASS con el PR #89. La validación `full` queda pendiente del PR funcional de POS-CART-RENDER-1. QA-REGRESSION-1 no está CLOSED.
+
 ### QA-REGRESSION-1-C — cambio administrativo de required checks (2026-12-09)
 
 - Objetivo: incorporar `e2e-commercial` como cuarto required status check de `master`, sin reconstruir el resto de la protección.

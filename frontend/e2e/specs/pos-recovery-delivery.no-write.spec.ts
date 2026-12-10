@@ -703,3 +703,105 @@ test("Zoneless: rechazo diferido al cancelar una preparación verificada", async
   expect(s.writes).toEqual([]);
   clean(s);
 });
+
+/**
+* POS-CART-RENDER-1. Blink left a cart line without a layout object (computed display applied, no box, absent from the accessibility tree) when the line was a per-item
+* size query container, a sibling was inserted and the line's input value changed in the same render pass. The commercial state stayed intact and COBRAR enabled.
+* The render gate holds the page's render scheduling so the second add and the action on the first line land in one pass, deterministically and without timers.
+* Line 1 must keep a layout box, its place in the accessibility tree and its controls. No assertion here is a bare count: `toHaveCount` passes for the defective line.
+*/
+type CartLine={id:number,name:string,sku:string,qty:string,total:string,price:string,discount?:string};
+const cartTotalCents=async(page:Page)=>{
+  const text=await page.locator('app-pos-totals-summary').innerText();const match=/Total a cobrar\s*S\/\s*([0-9.]+)/i.exec(text);expect(match,'total shown: '+text).not.toBeNull();return Math.round(Number(match![1])*100);
+};
+async function expectLaidOut(locator:ReturnType<Page['locator']>,what:string){
+  await expect(locator,what+' is visible').toBeVisible();
+  const box=await locator.boundingBox();expect(box,what+' has a layout box').not.toBeNull();expect(box!.width,what+' width').toBeGreaterThan(0);expect(box!.height,what+' height').toBeGreaterThan(0);
+}
+async function expectCartLines(page:Page,expected:CartLine[]){
+  const items=cart(page).locator('app-pos-cart-item');await expect(items).toHaveCount(expected.length);
+  expect((await draft(page)).lines,'commercial state').toEqual(expected.map(line=>[line.id,line.qty,line.discount??'0',line.price]));
+  let sum=0;
+  for(const [index,line] of expected.entries()){
+    const item=items.nth(index),what='line '+(index+1)+' '+line.name;
+    await expectLaidOut(item.locator('article'),what);
+    // Role locators read the accessibility tree: a line without a layout object is not in it.
+    await expectLaidOut(item.getByRole('heading',{level:3,name:line.name,exact:true}),what+' heading');
+    await expect(item.locator('.cart-item__sku')).toHaveText(line.sku);
+    await expect(item.getByRole('spinbutton',{name:'Cantidad del producto',exact:true})).toHaveValue(line.qty);
+    for(const name of ['Disminuir cantidad','Aumentar cantidad','Quitar'])await expectLaidOut(item.getByRole('button',{name,exact:true}),what+' '+name);
+    for(const name of ['Cantidad del producto','Descuento del producto'])await expectLaidOut(item.getByRole('spinbutton',{name,exact:true}),what+' '+name);
+    await expect(item.locator('.cart-item__subtotal strong')).toHaveText('S/ '+line.total);sum+=Math.round(Number(line.total)*100);
+  }
+  expect(await cartTotalCents(page),'visible line amounts add up to the total').toBe(sum);
+  await expect(cart(page).getByRole('spinbutton',{name:'Cantidad del producto',exact:true})).toHaveCount(expected.length);
+  await expect(cart(page).getByRole('button',{name:'Quitar',exact:true})).toHaveCount(expected.length);
+}
+/** The full cart is separate markup: it must describe the same purchase as the panel. */
+async function expectFullCartMatches(page:Page,expected:CartLine[]){
+  await page.getByRole('button',{name:'Ver carrito completo',exact:true}).click();const modal=page.getByRole('dialog',{name:'Carrito completo',exact:true});
+  const rows=modal.locator('article.full-cart-row');await expect(rows).toHaveCount(expected.length);
+  for(const [index,line] of expected.entries()){
+    await expectLaidOut(rows.nth(index),'full cart row '+(index+1));await expect(rows.nth(index).getByRole('heading',{level:3,name:line.name,exact:true})).toBeVisible();
+    await expect(rows.nth(index).getByRole('spinbutton',{name:'Cantidad del producto',exact:true})).toHaveValue(line.qty);await expect(rows.nth(index).locator('.full-cart-line strong')).toHaveText('S/ '+line.total);
+  }
+  await expect(modal.locator('.full-cart-summary')).toContainText('S/ '+(await cartTotalCents(page)/100).toFixed(2));
+  await modal.getByRole('button',{name:'Cerrar',exact:true}).click();await expect(modal).toHaveCount(0);
+}
+/** Adds the second product while the render is held and acts on the first, already rendered, line. The release renders the insertion and the change in a single pass. */
+async function cartRenderPending(page:Page,trigger:string){
+  const search=page.getByLabel('Buscar producto por nombre, SKU o código',{exact:true});await search.fill('sintético');await search.press('Enter');
+  const adds=page.locator('app-pos-search-results').getByRole('button',{name:'Agregar',exact:true});await expect(adds.nth(1)).toBeVisible();
+  const items=cart(page).locator('app-pos-cart-item');await adds.first().click();await expect(items).toHaveCount(1);await expect(items.first().locator('article')).toBeVisible();
+  await page.evaluate(()=>(window as any).__renderGate.hold());await adds.nth(1).click();
+  if(trigger==='quantity edit')await items.first().getByLabel('Cantidad del producto',{exact:true}).fill('2');
+  else if(trigger==='increment button')await items.first().getByRole('button',{name:'Aumentar cantidad',exact:true}).click();
+  else await adds.first().click();
+  await page.evaluate(()=>(window as any).__renderGate.release());await expect(items).toHaveCount(2);
+}
+const renderedLines:CartLine[]=[{id:1,name:'Cuaderno sintético A4',sku:'SYN-A4',qty:'2',total:'12.00',price:'6'},{id:2,name:'Lápices sintéticos',sku:'SYN-LAP',qty:'1',total:'2.50',price:'2.5'}];
+async function expectOperableAndFull(page:Page,lines:CartLine[]){
+  await expectCartLines(page,lines);await expectFullCartMatches(page,lines);
+  const first=cart(page).locator('app-pos-cart-item').first(),quantity=first.getByRole('spinbutton',{name:'Cantidad del producto',exact:true});
+  await quantity.focus();await expect(quantity).toBeFocused();await expect(quantity).toBeEditable();await expect(first.getByRole('button',{name:'Disminuir cantidad',exact:true})).toBeEnabled();
+  await page.keyboard.press('Tab');await expect(first.getByRole('button',{name:'Aumentar cantidad',exact:true})).toBeFocused();
+  await quantity.fill('3');await expectCartLines(page,[{...lines[0],qty:'3',total:'18.00'},lines[1]]);
+}
+for(const width of [1440,390,320])for(const trigger of ['quantity edit','increment button','re-scan'])test('POS-CART-RENDER-1 '+trigger+' while another line render is pending keeps every line laid out, accessible and operable '+width,async({page})=>{
+  await page.setViewportSize({width,height:width===1440?900:844});const s=await setup(page);await page.addInitScript(renderGate);await page.goto('/pos');await posSettled(page);
+  await cartRenderPending(page,trigger);await expectOperableAndFull(page,renderedLines);
+  expect(s.writes).toEqual([]);clean(s);
+});
+// The shared container is exactly the fieldset content box, so its width is the line width the thresholds were written for. 380 and 260 are inclusive (`max-width`).
+test('POS-CART-RENDER-1 the shared cart container keeps the 380 px and 260 px responsive thresholds',async({page})=>{
+  await page.setViewportSize({width:1440,height:900});const s=await setup(page);await page.goto('/pos');await posSettled(page);
+  const search=page.getByLabel('Buscar producto por nombre, SKU o código',{exact:true});await search.fill('sintético');await search.press('Enter');
+  await page.locator('app-pos-search-results').getByRole('button',{name:'Agregar',exact:true}).first().click();const line=cart(page).locator('app-pos-cart-item').first();await expectLaidOut(line.locator('article'),'line 1');
+  for(const [width,compact,narrow] of [[381,false,false],[380,true,false],[379,true,false],[261,true,false],[260,true,true],[259,true,true]] as const){
+    await cart(page).locator('fieldset.cart-edit-group').evaluate((fieldset,w)=>{(fieldset as HTMLElement).style.width=w+'px';(fieldset as HTMLElement).style.maxWidth='none';},width);
+    const layout=await line.evaluate(host=>{const style=(selector:string)=>getComputedStyle(host.querySelector(selector)!);
+      return {container:host.closest('fieldset')!.getBoundingClientRect().width,columns:style('.cart-item__footer').gridTemplateColumns.split(' ').length,subtotal:style('.cart-item__subtotal').display,stepper:style('.quantity-tools').gridTemplateColumns.split(' ')[0]};});
+    expect(layout.container,'container width '+width).toBe(width);
+    expect(layout.columns,'footer columns at '+width).toBe(compact?2:4);expect(layout.subtotal,'subtotal layout at '+width).toBe(compact?'flex':'grid');expect(layout.stepper,'stepper column at '+width).toBe(narrow?'32px':'36px');
+  }
+  expect(s.writes).toEqual([]);clean(s);
+});
+// A lock that is lifted legitimately: the in-flight confirmation disables editing (fieldset), the lines stay laid out and the disabled controls stay disabled; once the sale is
+// confirmed the next purchase is editable again and survives the same interleaving.
+test('POS-CART-RENDER-1 blocked editing keeps lines laid out and the next purchase stays laid out after the lock lifts',async({page})=>{
+  await page.setViewportSize({width:1440,height:900});const s=await setup(page);s.state.allowCheckout=true;await page.addInitScript(renderGate);
+  let release!:()=>void,started!:()=>void;const gate=new Promise<void>(r=>release=r),entered=new Promise<void>(r=>started=r);
+  await page.route('**/api/v1/sales',async route=>{if(route.request().method()!=='POST')return route.fallback();started();await gate;return route.fallback();});
+  await page.goto('/pos');await purchaseB(page);await completeCheckout(page);await entered;
+  const items=cart(page).locator('app-pos-cart-item');await expect(cart(page).locator('fieldset.cart-edit-group')).toHaveJSProperty('disabled',true);
+  for(const [index,total] of [[0,'11.00'],[1,'3.13']] as const){
+    const item=items.nth(index);await expectLaidOut(item.locator('article'),'blocked line '+(index+1));await expect(item.locator('.cart-item__subtotal strong')).toHaveText('S/ '+total);
+    for(const name of ['Cantidad del producto','Descuento del producto'])await expect(item.getByRole('spinbutton',{name,exact:true})).toBeDisabled();
+    for(const name of ['Aumentar cantidad','Quitar'])await expect(item.getByRole('button',{name,exact:true})).toBeDisabled();
+  }
+  release();const delivery=page.getByRole('dialog',{name:'Venta #81 · Registrada',exact:true});await expect(delivery).toBeVisible();
+  await delivery.getByRole('button',{name:'Nueva venta',exact:true}).click();await searchFocused(page);await posSettled(page);
+  await expect(cart(page).locator('fieldset.cart-edit-group')).toHaveCount(0);
+  await cartRenderPending(page,'quantity edit');await expect(cart(page).locator('fieldset.cart-edit-group')).toHaveJSProperty('disabled',false);await expectOperableAndFull(page,renderedLines);
+  expect(s.writes).toEqual(['POST /api/v1/sales/operations','POST /api/v1/sales']);clean(s);
+});
