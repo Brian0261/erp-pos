@@ -54,6 +54,15 @@ node e2e/qa/qa-toolchain.mjs launch recovery "<ruta-absoluta-a-pnpm>"
 reporte por identidad de prueba; deben ejecutarse con red del host. Ningun gate se reintenta a ciegas ni se excluye para
 obtener verde. Los fallos de `e2e:focal` en escenarios no criticos se reportan con su causa raiz.
 
+El CI ejecuta `qa:selftest` y `e2e:focal:critical` en el job `frontend` (modo `full`). `e2e:focal` no se ejecuta en el CI
+por defecto: se corre segun la [matriz por impacto](TASK_EXECUTION_PLAYBOOK.md#matriz-de-validacion-por-impacto). Para
+obtener localmente el mismo resumen compacto que publica el CI, indicar un directorio absoluto (se escribe
+`focal-evidence.json`, tambien cuando el gate falla):
+
+```powershell
+$env:INKTOY_FOCAL_EVIDENCE_DIR = "$env:TEMP\inktoy-focal-evidence"; pnpm run e2e:focal:critical
+```
+
 ## Validacion Docker
 
 ```powershell

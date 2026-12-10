@@ -130,8 +130,28 @@ real HTTP contract or the database. Use the Auth and commercial gates above for 
   its first attempt: any missing, duplicated, extra, failed, skipped, flaky or
   retried scenario, a non-zero exit code or an empty selection is rejected.
   Totals are not compared against fixed numbers.
-- `e2e:focal:critical` runs the critical identities and is the reference gate.
-  `e2e:focal` runs every focal spec; each critical identity must pass.
+- `e2e:focal:critical` requires exactly the identities of `CRITICAL_SCENARIOS`
+  and is the reference gate, the one GitHub Actions runs. `e2e:focal` requires
+  exactly the identities of `FOCAL_SCENARIOS` (the critical ones included) and
+  cannot be made green by excluding non-critical tests: a failing non-critical
+  scenario is a finding with a root cause, not something to skip or retry. Any
+  failure, skip, flaky test, retry, missing, substituted or extra identity, or
+  non-zero exit code means the gate did not pass. The number of critical
+  identities is whatever the inventory lists, not a fixed limit.
+- `INKTOY_FOCAL_EVIDENCE_DIR` (absolute path, optional) makes the runner write
+  `focal-evidence.json`, also when the gate fails. It is built from an allowlist
+  of fields, not by cleaning free text: validated commit, event and run numbers;
+  selection; verdict; a verifier code from a closed set (anything else is the
+  generic runner failure); Playwright exit code and stats; per scenario the
+  outcome, attempts, duration and a closed diagnostic category (`timeout`,
+  `assertion`, `error`, `unspecified`, `none`); identities that are literal rows
+  of the focal inventory (expected, missing, duplicated or known-but-unexpected);
+  and only the number of unknown identities, listed as `unexpected-N`. It stores
+  no error messages, traces, attachments, logs, environment, headers, URLs, paths
+  or report text outside the inventory. It is best-effort diagnostic evidence,
+  not a complete record (the failure detail is in the job log and reproduces
+  with the same SHA), and neither writing nor publishing it can change the
+  result of the gate.
 - Run it on a host with network access. In a container with `--network none` the
   browser never emits `offline`/`online` events and the session-ownership
   reconnect scenario fails for the environment, not for the product.
@@ -139,12 +159,16 @@ real HTTP contract or the database. Use the Auth and commercial gates above for 
   their own browser launch and the build is static.
 
 `pnpm run qa:selftest` runs the self-tests of the QA verifiers (toolchain,
-Maven diagnostics, recovery denials, APT observer, static server and report
-verifier) with `node --test`. It needs neither Docker nor a browser.
+Maven diagnostics, recovery denials, APT observer, static server, report
+verifier and focal evidence) with `node --test`. It needs neither Docker nor a
+browser.
 
-The focal gate and the self-tests are not run by GitHub Actions yet: running them
-before opening a pull request is part of the
-[impact matrix](../docs/ai/TASK_EXECUTION_PLAYBOOK.md#matriz-de-validacion-por-impacto).
+GitHub Actions runs `pnpm run qa:selftest` and then `pnpm run e2e:focal:critical`
+in the `frontend` job (see [CI order](#ci-order)). `pnpm run e2e:focal` is not part
+of the pull-request CI: whether it is required for a change follows the
+[impact matrix](../docs/ai/TASK_EXECUTION_PLAYBOOK.md#matriz-de-validacion-por-impacto),
+which is cumulative (T1 focal, T2 early integration, T3 frozen candidate, T4 remote
+CI). The remote run of a SHA is verified from its job log, not assumed.
 
 ## CI order
 
@@ -176,6 +200,17 @@ The frontend job then runs:
 2. Run `pnpm test` once and verify the JSON report against the unit file inventory.
 3. Run `pnpm run build`.
 4. Reuse Chromium for the billing-series and internal-note Playwright jobs.
+5. Run `pnpm run qa:selftest`, then `pnpm run e2e:focal:critical`, which builds
+   its own production bundle (the `Build frontend` output is deliberately not
+   reused, so the build that is tested is always the one the runner just made
+   from this checkout). Neither step has `continue-on-error`, both run only when
+   the classifier reports `full`, and each has a step timeout that only bounds a
+   hang. The minimized `focal-evidence.json` is uploaded as an artifact kept for
+   7 days after a pass or a failure; uploading it is not a gate.
+
+A job that skips these steps because the classifier reported `docs_only` is the
+only permitted omission. If the classifier fails or is missing, the job fails in
+its first step.
 
 The QA jobs invoke `qa-toolchain.mjs launch auth|recovery` with the verified
 absolute pnpm path. Commercial CI requires schema v3 with pnpm on both the

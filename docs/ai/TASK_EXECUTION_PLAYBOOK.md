@@ -648,7 +648,9 @@ Reglas transversales:
 - **QA no-write vs controlada.** `launch auth` es no-write. `launch recovery` (Comercial) escribe solo datos sinteticos en
   un PostgreSQL efimero, aislado y verificado por el runner, sin envios fiscales externos. Ninguna QA escribe en datos reales.
 - **Evidencia local vs remota.** La evidencia local no sustituye al CI del SHA exacto; el CI no sustituye la evidencia
-  local de los gates que aun no ejecuta (hoy `e2e:focal`, `e2e:focal:critical` y `qa:selftest`).
+  local de los gates que no ejecuta (hoy `e2e:focal`, el gate focal integral). El job `frontend` del CI ejecuta
+  `qa:selftest` y `e2e:focal:critical`; que se ejecutaron sobre un SHA concreto se comprueba en los pasos de ese job
+  (T4), no se supone por un check verde.
 - **Focal vs integral.** T1 detecta pronto; no acredita el candidato. T3 se ejecuta sobre el candidato congelado; si
   cambian los blobs, la evidencia anterior no se atribuye al nuevo contenido, y se reutiliza solo la de modulos intactos
   con el mismo SHA y entorno.
@@ -682,12 +684,32 @@ Reglas transversales:
 
 El gate focal y sus limites:
 
-- `pnpm run e2e:focal:critical` ejecuta los escenarios criticos del inventario `e2e/qa/focal-scenarios.mjs` y exige
-  cero fallos, omitidos, flaky y reintentos; es el gate focal de referencia.
-- `pnpm run e2e:focal` ejecuta todos los specs del inventario. Cada escenario critico debe pasar. Los fallos de los
-  escenarios no criticos se tratan como hallazgos con causa raiz; no se excluyen ni se reintentan para obtener verde.
+- `pnpm run e2e:focal:critical` exige exactamente las identidades de `CRITICAL_SCENARIOS` del inventario
+  `e2e/qa/focal-scenarios.mjs`, cada una aprobada en su primer intento: cualquier fallo, omision, flaky, reintento,
+  identidad faltante, sustituida o extra, o un codigo de salida distinto de cero impide declarar PASS. Es el gate focal de
+  referencia y el que ejecuta el CI.
+- `pnpm run e2e:focal` exige exactamente todas las identidades de `FOCAL_SCENARIOS` (las criticas incluidas). No se
+  vuelve verde excluyendo pruebas no criticas: los fallos de esos escenarios se tratan como hallazgos con causa raiz, no
+  se excluyen ni se reintentan para obtener verde. Se ejecuta cuando la matriz por impacto lo exige, no en cada PR; el CI no
+  lo ejecuta por defecto (coste mayor y la matriz decide cuando aplica).
 - Ambos compilan la aplicacion en un directorio propio, la sirven solo por loopback y verifican el reporte por identidad de
   prueba, no por totales.
+- **En el CI** (job `frontend`, tras billing-series e internal-note y solo en modo `full`): `qa:selftest` y despues
+  `e2e:focal:critical`, ambos sin `continue-on-error` y con la misma condicion que el resto de pasos pesados. La unica
+  omision permitida es la de `docs_only`, que fija el clasificador (falla cerrado y el paso «Validate CI classification»
+  rompe el job si el detector falla). Un job verde es valido solo si ejecuto sus controles o si omitio porque
+  `docs_only` lo permite expresamente; que un control obligatorio no se ejecute en modo `full` es un defecto del
+  workflow. Por eso los pasos se comprueban en el log del SHA exacto y no se infieren del color del check.
+- **Evidencia focal del CI.** Con `INKTOY_FOCAL_EVIDENCE_DIR` (absoluto) el runner escribe `focal-evidence.json`. Se
+  construye por allowlist de campos (minimizacion de datos), no por limpieza de texto libre. Conserva solo: SHA, evento y
+  numeros de ejecucion validados; seleccion; resultado; codigo del verificador de un conjunto cerrado; codigo de salida y
+  estadisticas de Playwright; por escenario, resultado, intentos, duracion y una categoria de diagnostico cerrada
+  (`timeout`, `assertion`, `error`, `unspecified`, `none`); identidades que son filas literales del inventario focal
+  (esperadas, faltantes, duplicadas o inesperadas conocidas); y solo el **numero** de identidades desconocidas, que
+  aparecen como `unexpected-N`. No guarda mensajes de error, trazas, adjuntos, logs, entorno, cabeceras, URLs, rutas ni
+  textos del reporte que no esten en el inventario. Es evidencia best-effort: sirve para diagnosticar, no es un registro
+  completo; el detalle de un fallo esta en el log del job y se reproduce con el mismo SHA. Se escribe tambien cuando el
+  gate falla y se publica como artefacto de 7 dias; ni escribirla ni publicarla altera el resultado del gate.
 
 ## Cierre operativo obligatorio
 
