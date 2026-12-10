@@ -219,7 +219,7 @@ export const FOCAL_SCENARIOS = Object.freeze([
   ["pos-cart-revalidation.no-write.spec.ts", "T-03 transient fix: held verification, accessible status and stable results 320"],
   ["pos-cart-revalidation.no-write.spec.ts", "T-04 transient fix: visible 503 error and safe retry, no duplicated warning or checkout"],
   ["pos-cart-revalidation.no-write.spec.ts", "T-difference transient fix: preserves the legitimate commercial review"],
-  // pos-workspace.no-write.spec.ts (13)
+  // pos-workspace.no-write.spec.ts (14)
   ["pos-workspace.no-write.spec.ts", "no-write workspace keyboard, cart, mixed payments and confirmation 1440"],
   ["pos-workspace.no-write.spec.ts", "no-write workspace keyboard, cart, mixed payments and confirmation 1024"],
   ["pos-workspace.no-write.spec.ts", "no-write workspace keyboard, cart, mixed payments and confirmation 768"],
@@ -233,7 +233,8 @@ export const FOCAL_SCENARIOS = Object.freeze([
   ["pos-workspace.no-write.spec.ts", "UM-01 user menu receives clicks above POS while checkout covers the header 1440"],
   ["pos-workspace.no-write.spec.ts", "UM-01 user menu receives clicks above POS while checkout covers the header 390"],
   ["pos-workspace.no-write.spec.ts", "UM-01 user menu receives clicks above POS while checkout covers the header 320"],
-  // sales-consultation.no-write.spec.ts (30)
+  ["pos-workspace.no-write.spec.ts", "SEC-SESSION-UX-1 POS withdrawn by an unverified read keeps the cart and prepared operation and returns with focus in the shell"],
+  // sales-consultation.no-write.spec.ts (34)
   ["sales-consultation.no-write.spec.ts", "compact sales documents 1440 light"],
   ["sales-consultation.no-write.spec.ts", "compact sales documents 1440 dark"],
   ["sales-consultation.no-write.spec.ts", "compact sales documents 1024 light"],
@@ -264,6 +265,10 @@ export const FOCAL_SCENARIOS = Object.freeze([
   ["sales-consultation.no-write.spec.ts", "keyboard and note return preserve the list context without a commercial write"],
   ["sales-consultation.no-write.spec.ts", "exact search, combined prefix filters, real page sizes and note return use the v2 query"],
   ["sales-consultation.no-write.spec.ts", "quick dates use Lima and late rows are withdrawn on credential change"],
+  ["sales-consultation.no-write.spec.ts", "SEC-SESSION-UX-1 a failed read keeps focus on the session status and recovers by keyboard 1440"],
+  ["sales-consultation.no-write.spec.ts", "SEC-SESSION-UX-1 a failed read keeps focus on the session status and recovers by keyboard 390"],
+  ["sales-consultation.no-write.spec.ts", "SEC-SESSION-UX-1 a failed read keeps focus on the session status and recovers by keyboard 320"],
+  ["sales-consultation.no-write.spec.ts", "SEC-SESSION-UX-1 a 403 with changed roles verifies permissions, retires the denied view and does not resend the action"],
   // commercial-dates.no-write.spec.ts (6)
   ["commercial-dates.no-write.spec.ts", "UTC › Lima dates, navigation, report and KPI 1440"],
   ["commercial-dates.no-write.spec.ts", "UTC › Lima dates, navigation, report and KPI 390"],
@@ -317,6 +322,10 @@ export const CRITICAL_SCENARIOS = Object.freeze([
   ["zoneless-mutation-notifications.no-write.spec.ts", "C2 permiso online: anuncia la carga pendiente de /ecommerce-admin/online-categories"],
   ["zoneless-mutation-notifications.no-write.spec.ts", "C2 reporte: oculta el estado vacío hasta que responde /reports/inventory-movements"],
   ["zoneless-mutation-notifications.no-write.spec.ts", "C2 reporte: oculta el estado vacío hasta que responde /reports/top-products"],
+  // SEC-SESSION-UX-1: focus stays in the shell while a protected view is withdrawn and recovers by keyboard (B4 contract)
+  ["sales-consultation.no-write.spec.ts", "SEC-SESSION-UX-1 a failed read keeps focus on the session status and recovers by keyboard 1440"],
+  ["sales-consultation.no-write.spec.ts", "a session change withdraws the void view and its dialog, verifies the new identity and returns to the dashboard without writes"],
+  ["pos-workspace.no-write.spec.ts", "SEC-SESSION-UX-1 POS withdrawn by an unverified read keeps the cart and prepared operation and returns with focus in the shell"],
 ].map(row => Object.freeze(row)));
 
 export const criticalFiles = (critical = CRITICAL_SCENARIOS) => [...new Set(critical.map(([file]) => file))];

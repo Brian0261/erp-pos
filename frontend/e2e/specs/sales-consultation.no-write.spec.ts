@@ -314,6 +314,20 @@ for (const viewport of [{width:1440,height:1000}, {width:1024,height:768}, {widt
 
 test("a session change withdraws the void view and its dialog, verifies the new identity and returns to the dashboard without writes", async ({page}) => {
   const state = await setup(page);
+  // The two credentials resolve to two different synthetic profiles (id, username, email), so the substitution of one identity by another is observable.
+  // This route is registered after setup() and before holdVerification(), so it answers /auth/me by bearer once the deterministic barrier releases.
+  const secondBearer = "Bearer synthetic-second-actor";
+  const profiles: Record<string, {id:string; username:string; email:string; roles:string[]}> = {
+    ["Bearer " + token]: {id:"synthetic-user-a", username:"synthetic.admin.a", email:"admin.a@example.invalid", roles:["ADMIN"]},
+    [secondBearer]: {id:"synthetic-user-b", username:"synthetic.manager.b", email:"manager.b@example.invalid", roles:["ADMIN"]},
+  };
+  const identityBearers: string[] = [];
+  await page.context().route("**/auth/me", route => {
+    const bearer = route.request().headers()["authorization"] ?? "";
+    identityBearers.push(bearer);
+    const profile = profiles[bearer];
+    return profile ? route.fulfill({json: profile}) : route.fulfill({status:401, json:{message:"Synthetic unknown bearer"}});
+  });
   // After the session changes, the shell leaves the previous owner's resource for the dashboard of the verified identity.
   // That dashboard is outside this fixture, so its reads are answered empty to keep the strict no-unexpected-request check.
   const dashboardReads = ["/sales", "/sales/today", "/cash-registers/current", "/reports/low-stock", "/reports/top-products", "/quotes", "/inventory/stocks", "/products"].map(suffix => "/api/v1" + suffix);
@@ -327,26 +341,53 @@ test("a session change withdraws the void view and its dialog, verifies the new 
   await page.goto("/ventas/81/anular?ngsw-bypass=true");
   const trigger = page.getByRole("button", {name:"Confirmar anulación", exact:true});
   const dialog = page.getByRole("alertdialog", {name:"Anular venta"});
+  // Identity A is effective before the change.
+  await expect(page.locator("header .topbar-user-name")).toHaveText("synthetic.admin.a");
   await page.getByLabel("Motivo *").fill("Motivo sintético");
   await trigger.click();
   await expect(dialog.getByRole("button", {name:"Cancelar", exact:true})).toBeFocused();
   const verification = holdVerification(page);
   await verification.registered;
+  const readsBeforeChange = identityBearers.length;
+  const identityRead = page.waitForRequest(request => request.url().endsWith("/auth/me") && request.headers()["authorization"] === secondBearer);
   await changeCredential(page);
   // SEC-SESSION-1B: the whole view, including the open confirmation, is withdrawn while the new identity is verified.
   await expect(sessionChanged(page)).toBeVisible();
-  // The change is announced through the shell's status region and no modal semantics outlive the withdrawn view. Focus is not asserted: it ends on <body>
-  // (measured before and after the redirect), so the former "focus returns to the heading" guarantee is gone; that gap is tracked as SEC-SESSION-UX-1, not accepted here.
+  // The change is announced through the shell's status region and no modal semantics outlive the withdrawn view. SEC-SESSION-UX-1: the control that held focus
+  // (the confirmation's Cancel button) is gone, so focus moves to that status instead of <body>, never to anything of the previous identity.
+  await expect(sessionChanged(page)).toBeFocused();
+  await expect(page.locator("header .topbar-user-name")).toHaveText("Usuario");
+  // Nothing of identity A or of its protected view is shown while B is unverified.
+  await expect(page.locator("body")).not.toContainText("synthetic.cashier");
+  await expect(page.locator("body")).not.toContainText("synthetic.admin.a");
+  await expect(page.locator("body")).not.toContainText("admin.a@example.invalid");
+  await expect(page.locator("aside a")).toHaveCount(0);
   await expect(dialog).toHaveCount(0);
   await expect(page.locator('[aria-modal="true"]')).toHaveCount(0);
   await expect(trigger).toHaveCount(0);
   await expect(page.getByLabel("Motivo *")).toHaveCount(0);
   verification.release();
+  expect((await identityRead).headers()["authorization"]).toBe(secondBearer);
   // The previous owner's resource is not shown to the verified identity: the shell returns to the dashboard.
   await expect(page).toHaveURL(/\/dashboard$/);
+  await expect(page.locator("header .topbar-user-name")).toHaveText("synthetic.manager.b");
+  await expect(page.locator("header .topbar-user-name")).not.toHaveText("synthetic.admin.a");
+  // Once the new identity is verified and the dashboard is authorized, focus rests on <main> because that screen defines no focus target of its own.
+  await expect(page.locator("main.content")).toBeFocused();
   await expect(page.getByRole("heading", {name:"Anular venta", exact:true})).toHaveCount(0);
   await expect(dialog).toHaveCount(0);
   await expect(trigger).toHaveCount(0);
+  await expect(page.locator("body")).not.toContainText("synthetic.cashier");
+  // The effective profile is B's, not A's, and every identity read after the change used B's credential.
+  await page.locator(".topbar-user-menu").click();
+  const identityPanel = page.locator(".topbar-user-panel__identity");
+  await expect(identityPanel).toContainText("synthetic.manager.b");
+  await expect(identityPanel).toContainText("manager.b@example.invalid");
+  await expect(identityPanel).not.toContainText("synthetic.admin.a");
+  await expect(identityPanel).not.toContainText("admin.a@example.invalid");
+  const readsAfterChange = identityBearers.slice(readsBeforeChange);
+  expect(readsAfterChange.length).toBeGreaterThan(0);
+  expect(readsAfterChange.every(bearer => bearer === secondBearer)).toBe(true);
   await verifyNoWrites(state);
 });
 
@@ -499,5 +540,88 @@ test("quick dates use Lima and late rows are withdrawn on credential change", as
   await expect(page.getByText("V-SYN-0081", { exact: true })).toHaveCount(0);
   verification.release();
   await expect(page.getByText("V-SYN-0081", { exact: true })).toBeVisible();
+  await verifyNoWrites(state);
+});
+
+// SEC-SESSION-UX-1: a withdrawn protected view must not leave keyboard focus on <body>. The shell's own status takes focus, the retry stays reachable
+// with Tab/Enter, a failed retry keeps focus on the status, and <main> receives it once the verified view is mounted again.
+const sessionStatus = (page:Page) => page.locator("main.content > p[role=status]");
+for (const width of [1440, 390, 320]) {
+  test(`SEC-SESSION-UX-1 a failed read keeps focus on the session status and recovers by keyboard ${width}`, async ({page}) => {
+    await page.setViewportSize({width, height: width > 400 ? 900 : 844});
+    const state = await setup(page);
+    let listFails = false, identity: "ok"|"unavailable" = "ok", identityReads = 0;
+    await page.context().route("**/api/v2/sales*", route => listFails ? route.fulfill({status:503, json:{message:"Synthetic offline"}}) : route.fallback());
+    await page.context().route("**/auth/me", route => { identityReads++; return identity === "unavailable" ? route.fulfill({status:503, json:{message:"Synthetic offline"}}) : route.fallback(); });
+    await page.goto("/ventas?ngsw-bypass=true");
+    const refresh = page.getByRole("button", {name:"Actualizar resultados", exact:true});
+    await expect(refresh).toBeVisible();
+    await refresh.focus();
+    await expect(refresh).toBeFocused();
+    listFails = true;
+    await page.keyboard.press("Enter");
+    const status = sessionStatus(page);
+    await expect(status).toHaveText(UNVERIFIED);
+    await expect(status).toBeFocused();
+    // Protected content and identity are withdrawn; only neutral shell elements remain.
+    await expect(page.locator(".sales-page")).toHaveCount(0);
+    await expect(page.locator("aside a")).toHaveCount(0);
+    await expect(page.locator("header .topbar-user-name")).toHaveText("Usuario");
+    await expect(page.locator("body")).not.toContainText("synthetic.cashier");
+    // Keyboard: Tab reaches the retry action, which is the only action offered.
+    const retry = page.getByRole("button", {name:"Verificar sesión", exact:true});
+    await page.keyboard.press("Tab");
+    await expect(retry).toBeFocused();
+    // A failed verification keeps the shell's status as the focus reference, twice, without moving it again.
+    identity = "unavailable";
+    for (const attempt of [1, 2]) {
+      const before = identityReads;
+      await page.keyboard.press("Enter");
+      await expect.poll(() => identityReads).toBeGreaterThan(before);
+      await expect(status).toHaveText(UNVERIFIED);
+      await expect(status).toBeFocused();
+      await expect(retry).toBeVisible();
+      await expect(page.locator(".sales-page")).toHaveCount(0);
+      await page.keyboard.press("Tab");
+      await expect(retry).toBeFocused();
+    }
+    // Recovery: the identity is verified again, the view returns and <main> holds focus (the list defines no focus target of its own).
+    identity = "ok"; listFails = false;
+    await page.keyboard.press("Enter");
+    await expect(page.locator(".sales-page").getByRole("heading", {name:"Ventas", exact:true})).toBeVisible();
+    await expect(page.locator("main.content")).toBeFocused();
+    await expect(page.locator("header .topbar-user-name")).toHaveText("synthetic.cashier");
+    await verifyNoWrites(state);
+  });
+}
+
+test("SEC-SESSION-UX-1 a 403 with changed roles verifies permissions, retires the denied view and does not resend the action", async ({page}) => {
+  const state = await setup(page, ["ADMIN", "ALMACENERO"]);
+  let denied = false, roles = ["ADMIN", "ALMACENERO"], listReads = 0;
+  const dashboardReads = ["/sales/today", "/cash-registers/current", "/reports/low-stock", "/reports/top-products", "/quotes", "/inventory/stocks", "/products"].map(suffix => "/api/v1" + suffix);
+  await page.context().route(url => dashboardReads.includes(url.pathname), route => {
+    const path = new URL(route.request().url()).pathname;
+    if (path.endsWith("/cash-registers/current")) return route.fulfill({status:404, json:{message:"No current session"}});
+    if (path.endsWith("/sales/today")) return route.fulfill({json:{businessDate:"2026-10-27", timeZone:"America/Lima", referenceInstant:"2026-10-27T15:00:00Z", nextDayStartsAt:"2026-10-28T05:00:00Z", sales:[]}});
+    if (path.endsWith("/inventory/stocks") || path.endsWith("/products")) return route.fulfill({json:{content:[], items:[], totalElements:0, totalItems:0, totalPages:0, page:0, size:1}});
+    return route.fulfill({json:[]});
+  });
+  await page.context().route("**/api/v2/sales*", route => { listReads++; return denied ? route.fulfill({status:403, json:{message:"Synthetic denial"}}) : route.fallback(); });
+  await page.context().route("**/auth/me", route => denied
+    ? route.fulfill({json:{id:"synthetic-owner", username:"synthetic.cashier", email:"qa@example.invalid", roles}}) : route.fallback());
+  await page.goto("/ventas?ngsw-bypass=true");
+  const refresh = page.getByRole("button", {name:"Actualizar resultados", exact:true});
+  await expect(refresh).toBeVisible();
+  await refresh.focus();
+  const readsBefore = listReads;
+  denied = true; roles = ["ALMACENERO"];
+  await page.keyboard.press("Enter");
+  // The denied screen is retired: the verified roles no longer allow sales, so the shell moves to the dashboard and says why.
+  await expect(page).toHaveURL(/\/dashboard$/);
+  await expect(page.getByRole("status").filter({hasText:"La acción se denegó. Se actualizaron tus permisos."})).toBeVisible();
+  await expect(page.locator(".sales-page")).toHaveCount(0);
+  await expect(page.locator("aside a[href='/ventas']")).toHaveCount(0);
+  await expect(page.locator("main.content")).toBeFocused();
+  expect(listReads).toBe(readsBefore + 1);
   await verifyNoWrites(state);
 });

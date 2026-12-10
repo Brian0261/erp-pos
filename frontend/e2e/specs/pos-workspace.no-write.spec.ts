@@ -167,3 +167,59 @@ for(const viewport of [{width:1440,height:900,theme:'light'},{width:390,height:8
   await writeFile(path.join(directory,'menu-'+viewport.width+'.json'),JSON.stringify({viewport,hit,writes:s.writes,unexpected:s.unexpected,errors:s.errors,logoutRoute:page.url()},null,2));
  });
 }
+
+// SEC-SESSION-UX-1: an unverifiable read withdraws the POS. The durable cart and the prepared operation are kept for the same owner, focus rests on the
+// shell's status instead of <body>, and the verified POS returns without any commercial write.
+test("SEC-SESSION-UX-1 POS withdrawn by an unverified read keeps the cart and prepared operation and returns with focus in the shell",async({page})=>{
+ const s=await setup(page);s.state.operationState="PREPARED";
+ // Purchase context captured through the existing contracts (the persisted draft and the operations read), compared before and after the withdrawal.
+ const draft=()=>page.evaluate(()=>{const d=JSON.parse(sessionStorage.getItem("erp_pos_sales_draft_v1")!);return {userId:d.userId,cashRegisterSessionId:d.cashRegisterSessionId,warehouseId:d.warehouseId,
+  cart:d.cart.map((line:any)=>({productId:line.productId,quantity:line.quantity,salePrice:line.salePrice,discountAmount:line.discountAmount})),
+  payments:d.payments.map((p:any)=>[p.paymentMethod,p.amount,p.reference]),pendingOperationId:d.pendingSaleRequest?.operationId??null,lastSaleId:d.lastSaleId};});
+ const operationReads:string[]=[];
+ page.on("response",async response=>{if(response.request().method()!=="GET"||response.status()!==200||!new URL(response.url()).pathname.endsWith("/sales/operations"))return;
+  for(const item of (await response.json()).items)operationReads.push(JSON.stringify({operationId:item.operationId,state:item.state,saleId:item.saleId,cashRegisterSessionId:item.cashRegisterSessionId,confirmedTotal:item.command?.confirmedTotal,items:item.command?.items}));});
+ const seenOperations=()=>[...new Set(operationReads)];
+ let identity:"ok"|"unavailable"="ok";
+ await page.context().route("**/auth/me",route=>identity==="unavailable"?route.fulfill({status:503,json:{message:"Synthetic offline"}}):route.fallback());
+ await page.goto("/pos");
+ await page.getByLabel("Buscar producto por nombre, SKU o código",{exact:true}).fill("sintético");await page.getByLabel("Buscar producto por nombre, SKU o código",{exact:true}).press("Enter");
+ await page.locator("app-pos-search-results").getByRole("button",{name:"Agregar",exact:true}).first().click();
+ await expect(page.locator("app-pos-cart-panel app-pos-cart-item")).toHaveCount(1);
+ await page.getByRole("button",{name:/^Pendientes/}).click();
+ const panel=page.getByRole("dialog",{name:"Operaciones",exact:true});
+ const refresh=panel.getByRole("button",{name:"Actualizar",exact:true});
+ await refresh.click();await expect(panel.getByRole("button",{name:"Revisar preparación",exact:true})).toBeVisible();
+ const cartBefore=await draft(),operationBefore=await expect.poll(seenOperations).toHaveLength(1).then(()=>seenOperations());
+ // The purchase is exactly one unit of product 1 at 6.00 with no discount (total 6.00) and the default empty cash line, owned by the session user, and the only operation is its PREPARED command.
+ expect(cartBefore).toMatchObject({userId:"synthetic-owner",cashRegisterSessionId:7,cart:[{productId:1,quantity:"1",salePrice:"6",discountAmount:"0"}],payments:[["CASH","0",""]],pendingOperationId:null,lastSaleId:null});
+ expect(Number(cartBefore.cart[0].quantity)*Number(cartBefore.cart[0].salePrice)-Number(cartBefore.cart[0].discountAmount)).toBe(6);
+ expect(JSON.parse(operationBefore[0])).toMatchObject({operationId:"00000000-0000-4000-8000-000000000081",state:"PREPARED",saleId:null,cashRegisterSessionId:7,confirmedTotal:6,items:[{productId:1,quantity:1,confirmedUnitPrice:6}]});
+ await refresh.focus();await expect(refresh).toBeFocused();
+ s.state.operations="error";
+ await page.keyboard.press("Enter");
+ const status=page.locator("main.content > p[role=status]");
+ await expect(status).toHaveText("No se pudo verificar la conexión. Verifica la sesión para continuar.");
+ await expect(status).toBeFocused();
+ await expect(page.locator("app-pos-page")).toHaveCount(0);await expect(page.locator('[aria-modal="true"], [role="dialog"]')).toHaveCount(0);
+ await expect(page.locator("aside a")).toHaveCount(0);
+ // A failed verification keeps focus on the status; the retry is reachable with the keyboard and nothing is sent.
+ identity="unavailable";s.state.operations="ok";
+ const retry=page.getByRole("button",{name:"Verificar sesión",exact:true});
+ await page.keyboard.press("Tab");await expect(retry).toBeFocused();await page.keyboard.press("Enter");
+ await expect(status).toBeFocused();await expect(status).toHaveText("No se pudo verificar la conexión. Verifica la sesión para continuar.");
+ identity="ok";
+ await page.keyboard.press("Tab");await expect(retry).toBeFocused();await page.keyboard.press("Enter");
+ await expect(page.locator("app-pos-page")).toHaveCount(1);
+ await expect(page.locator("app-pos-cart-panel app-pos-cart-item")).toHaveCount(1);
+ await expect(page.locator("main.content")).toBeFocused();
+ await page.getByRole("button",{name:/^Pendientes/}).click();
+ const again=page.getByRole("dialog",{name:"Operaciones",exact:true});
+ await again.getByRole("button",{name:"Actualizar",exact:true}).click();
+ await expect(again.getByRole("button",{name:"Revisar preparación",exact:true})).toBeVisible();
+ // Same purchase and same PREPARED operation after verification: no line, price, discount, owner or operation was added, replaced or completed.
+ expect(await draft()).toEqual(cartBefore);
+ await expect.poll(seenOperations).toEqual(operationBefore);
+ await expect(again.getByRole("button",{name:"Revisar preparación",exact:true})).toHaveCount(1);
+ expect(s.writes).toEqual([]);clean(s);
+});
