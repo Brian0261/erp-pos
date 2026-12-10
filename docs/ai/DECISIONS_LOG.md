@@ -44,6 +44,8 @@ remota pendiente. La consulta de reglas del 2026-11-18 y la evidencia enlazada
 respaldan el estado actualizado de la tabla. Este registro no autoriza cambios
 administrativos ni omitir requisitos de protección.
 
+**Actualización 2026-12-09 (QA-REGRESSION-1-C, `ADMIN_APPLIED`).** La protección clásica de `master` incorpora `e2e-commercial` como cuarto required status check de GitHub Actions (`app_id` 15368). No se modificaron strict, PR obligatorio, conversaciones, historial lineal, administradores, aprobaciones, bypasses ni rulesets. Justificación: el job ya existía en CI y ejecuta el gate de recuperación comercial del POS en PostgreSQL efímero (propietario, preparación, DRAFT y denegación del envío fiscal externo); exigirlo impide integrar fallos de esos escenarios sin añadir ejecuciones nuevas por sí mismo. Evidencia administrativa: respaldo externo `C:/Users/USUARIO/InkToyBackups/QA-REGRESSION-1-C-ADMIN`. La comprobación operativa en un PR `full` real sigue pendiente. Cualquier cambio futuro de esta protección requiere autorización administrativa independiente.
+
 ## Reglas de actualizacion del log
 
 1. No borrar decisiones historicas; usar estado actualizado.

@@ -78,7 +78,11 @@ No ejecutar el bloque completo mecánicamente: cada cambio Git requiere autoriza
 
 ### Protección de master — estado verificado y control de cambios
 
-La consulta de protección clásica y rulesets del 2026-11-18 confirmó:
+Lectura vigente (2026-12-09, QA-REGRESSION-1-C, `ADMIN_APPLIED`): checks obligatorios `backend`, `frontend`, `e2e-auth` y `e2e-commercial`, todos emitidos por GitHub Actions (`app_id` 15368), con `strict` habilitado. Se mantienen PR obligatorio, resolución de conversaciones, historial lineal, administradores sujetos a las reglas, cero aprobaciones formales, sin force-push ni eliminación de `master`, sin bypasses y sin rulesets. El único cambio semántico fue incorporar `e2e-commercial`. Evidencia administrativa: respaldo externo `QA-REGRESSION-1-C-ADMIN`. La comprobación operativa de `e2e-commercial` como requerido en un PR `full` real sigue pendiente.
+
+Los PR legítimos clasificados como `docs_only` conservan los cuatro checks obligatorios. El job `changes` clasifica el diff; cada job valida esa clasificación, termina en success y omite justificadamente solo los pasos pesados (Maven, pnpm, Playwright y el gate comercial). Ese success no equivale a ejecutar las suites completas. Según la lógica vigente de `ci.yml`, cualquier cambio fuera de `README.md` y `docs/*.md` produce `full`; los casos fueron acreditados en el Lote B. CI verde no equivale a autorización de merge.
+
+La consulta de protección clásica y rulesets del 2026-11-18 (lectura histórica, previa a QA-REGRESSION-1-C) confirmó:
 
 - PR obligatorio para actualizar `master`;
 - checks obligatorios `backend`, `frontend` y `e2e-auth` de GitHub Actions;
@@ -92,7 +96,7 @@ protección clásica y rulesets antes de cada integración. Los checks obligator
 no sustituyen los demás jobs y controles aplicables a la tarea. Modificar reglas
 requiere autorización administrativa específica; no usar privilegios para omitirlas.
 
-No exigir aprobación de reviewer mientras no exista una segunda persona revisora disponible. No habilitar por defecto merge queue, auto-merge, despliegue productivo requerido, restricciones por equipos/organización ni commits firmados obligatorios sin necesidad y configuración verificadas. Antes de guardar required checks, confirmar en un PR real sus contextos exactos y que sean inequívocos/no omitibles; los nombres de jobs observados son `backend`, `frontend`, `e2e-auth`. La configuración efectiva solo se confirma leyéndola después de la fase administrativa autorizada.
+No exigir aprobación de reviewer mientras no exista una segunda persona revisora disponible. No habilitar por defecto merge queue, auto-merge, despliegue productivo requerido, restricciones por equipos/organización ni commits firmados obligatorios sin necesidad y configuración verificadas. Antes de guardar required checks, confirmar en un PR real sus contextos exactos y que sean inequívocos/no omitibles; los nombres de jobs observados son `backend`, `frontend`, `e2e-auth` y `e2e-commercial`. La configuración efectiva solo se confirma leyéndola después de la fase administrativa autorizada.
 
 ### Transición de adopción
 
@@ -100,7 +104,7 @@ La secuencia siguiente conserva los gates de adopción originales; el estado
 verificado vigente se registra arriba y en D-024 de `DECISIONS_LOG.md`.
 
 1. **A — documentación local:** registrar la política en este playbook, enlazarla desde las instrucciones generales y `AGENTS.md`, y dejar constancia en `DECISIONS_LOG.md`. No crear PR/commit/push como parte de esa fase si no se autorizan.
-2. **B — PR de transición:** requiere autorización independiente; rama documental temporal, PR hacia `master`, los tres checks verdes, revisión de diff y autorización humana de squash merge. Verificar CI y sincronización tras el merge. No activar protecciones desde esta fase.
+2. **B — PR de transición:** requiere autorización independiente; rama documental temporal, PR hacia `master`, los checks requeridos de esa fase (en la transición original, `backend`, `frontend` y `e2e-auth`), revisión de diff y autorización humana de squash merge. Verificar CI y sincronización tras el merge. No activar protecciones desde esta fase.
 3. **C — configuración administrativa:** requiere autorización separada; verificar disponibilidad de checks y capacidad operativa, aplicar únicamente la protección aprobada y luego leer/verificar las reglas efectivas y bypasses.
 4. **D — adopción continua:** aplicar el flujo normal a cada tarea con alcance y autorizaciones explícitas.
 

@@ -3104,3 +3104,14 @@ Solo crear tag cuando se cumpla todo:
 - Alcance, comandos, resultados y límites en
   [VENTAS_RD_0_HARDENING_QA.md](../qa/VENTAS_RD_0_HARDENING_QA.md). Pendientes
   los gates Git. VENTAS-RD-0 no está CLOSED.
+
+### QA-REGRESSION-1-C — cambio administrativo de required checks (2026-12-09)
+
+- Objetivo: incorporar `e2e-commercial` como cuarto required status check de `master`, sin reconstruir el resto de la protección.
+- Configuración anterior: `backend`, `frontend` y `e2e-auth` (app 15368), strict habilitado. Posterior: los mismos tres más `e2e-commercial` (app 15368). Operación: PATCH focal a `repos/Brian0261/erp-pos/branches/master/protection/required_status_checks`; no se desactivó ninguna protección.
+- Alcance verificado: diff semántico limitado a `required_status_checks` (14 campos sin cambio). Rulesets vacíos antes y después. Preservados: PR obligatorio, 0 aprobaciones, conversaciones resueltas, historial lineal, administradores sujetos a reglas, sin force-push ni eliminación, sin bypasses.
+- Verificación: relectura posterior de la API y comparación semántica con el respaldo previo; el código HTTP del PATCH no se tomó como prueba.
+- Rollback: preparado, no ejecutado. Payload de los tres checks originales. Solo retira el check adicional; no se usa para eludir fallos legítimos de CI.
+- Evidencia: respaldo externo `C:/Users/USUARIO/InkToyBackups/QA-REGRESSION-1-C-ADMIN`, con manifiesto SHA-256 de 20 archivos.
+- Riesgos residuales: fallos transitorios históricos (~2 %), dos de ellos sin causa diagnosticada; un PR que modifica `ci.yml` se evalúa con su propio workflow; la semántica de un job omitido por `if` no se verificó en vivo; un fallo ambiental sostenido bloquea merges hasta un re-run exitoso. No se deben hacer reintentos ciegos ni desactivar la protección por fallos transitorios. La protección no acredita cobertura comercial universal ni emisión fiscal productiva.
+- Validaciones pendientes: comprobación de `e2e-commercial` como requerido en un PR `full` real, sin inferirla de `mergeStateStatus`; validación `docs_only` de este PR documental con los cuatro checks. QA-REGRESSION-1 no está CLOSED.
