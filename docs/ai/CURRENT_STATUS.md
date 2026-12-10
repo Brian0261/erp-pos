@@ -4,6 +4,14 @@
 
 Proyecto en estado pre-piloto con MVP funcional, estabilizado y con validaciones tecnicas/QA documentadas.
 
+### QA-REGRESSION-1 — Lotes A y B CLOSED, Lote C ADMIN_APPLIED (2026-12-09)
+
+- Lote A: CLOSED, PR [#87](https://github.com/Brian0261/erp-pos/pull/87), SHA integrado `b1c78659964c10b1f14cab48f34053b0c1ff7ef5`.
+- Lote B: CLOSED, PR [#88](https://github.com/Brian0261/erp-pos/pull/88), SHA integrado `961e45b09c6a8211c11a7248ec3ee975977fbc08`. Integra autopruebas QA y el gate focal crítico en CI, con evidencia focal esquema 2 (26/26 escenarios críticos aprobados).
+- Lote C: ADMIN_APPLIED. La protección de `master` pasa a cuatro required checks (`backend`, `frontend`, `e2e-auth`, `e2e-commercial`; app 15368). Detalle en el playbook, D-024 y CHANGE_CONTROL.
+- Pendiente: comprobación operativa de `e2e-commercial` como requerido en un PR `full` real, y validación `docs_only` del PR documental de este lote.
+- Este PR documental no contiene cambios funcionales. QA-REGRESSION-1 no está CLOSED y no se afirma POS listo para producción.
+
 ### VENTAS-RD-1 — CLOSED técnico (2026-11-07)
 
 - Alcance: `GET /api/v2/sales` devuelve `PageResponse<SalesListItemResponse>` con paginación numerada `OFFSET/LIMIT` (tamaños 20, 50 y 100), orden `soldAt DESC, id DESC`, búsqueda por número comercial y filtros comerciales, temporales y documentales. Las fechas usan America/Lima. La consulta es de solo lectura y el conteo y la página comparten una lectura coherente. CAJERO queda limitado por propietario, incluso con roles combinados. Los contratos v1 se preservan. El frontend de VENTAS-RD-2 no está implementado.
