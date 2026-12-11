@@ -200,6 +200,10 @@ describe('AuthService login ownership', () => {
       loginRequest().flush({ accessToken: bearer });
       await committed;
     }
+    // SEC-SESSION-1C: only the third sign-in replaced a different credential; the repeated bearer replaced nothing.
+    const revoked = http.expectOne(r => r.method === 'POST' && r.url.endsWith('/auth/logout'));
+    expect(revoked.request.headers.get('Authorization')).toBe('Bearer ' + firstToken);
+    revoked.flush(null, { status: 204, statusText: 'No Content' });
     auth.logout();
     auth.logout();
     await navigator.locks.request(storageKey, () => {});

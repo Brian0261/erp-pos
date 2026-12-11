@@ -33,7 +33,13 @@ public final class E2eQaReadOnlyFilter extends OncePerRequestFilter {
     }
 
     public static boolean allowed(String method, String path) {
+        return allowed(method, path, null);
+    }
+
+    /** SEC-SESSION-1C: login and the exact logout (no query string) are the only writes the no-write backend accepts. */
+    public static boolean allowed(String method, String path, String query) {
         return ("POST".equals(method) && "/api/v1/auth/login".equals(path))
+                || ("POST".equals(method) && "/api/v1/auth/logout".equals(path) && query == null)
                 || ("GET".equals(method) && READS.contains(path));
     }
 
@@ -62,7 +68,7 @@ public final class E2eQaReadOnlyFilter extends OncePerRequestFilter {
             return;
         }
         if (!ready.get()) { response.setStatus(503); return; }
-        if (!allowed(request.getMethod(), request.getRequestURI())) {
+        if (!allowed(request.getMethod(), request.getRequestURI(), request.getQueryString())) {
             violations.incrementAndGet(); response.setStatus(405);
             response.setContentType("application/json"); response.getWriter().write("{\"code\":\"QA_NO_WRITE_DENIED\"}");
             return;

@@ -1,4 +1,4 @@
-import {test,expect,fixture,login,logout,browserApi,snapshot,prepareBody,posCart,confirmSale,closeCheckoutIfOpen,openRecovery,selectOperation,screenshot,usable,guardContext} from "../../helpers/recovery-commercial";
+import {test,expect,fixture,login,logout,expectRevocations,browserApi,snapshot,prepareBody,posCart,confirmSale,closeCheckoutIfOpen,openRecovery,selectOperation,screenshot,usable,guardContext} from "../../helpers/recovery-commercial";
 
 test("E2E 1 normal POS: preparation precedes one sale, stock/payment/cash persist",async({page,qa,posts})=>{
   const f=fixture(qa,1);await login(page,f.username);let operationId="",beforeDispatch:any,committed!:()=>void,release!:()=>void;
@@ -94,6 +94,7 @@ test("E2E 5 user switch: foreign operation hidden and 404, original owner recove
   await screenshot(page,"05-other-user-empty");await page.getByRole('dialog',{name:'Operaciones',exact:true}).getByRole('button',{name:'Cerrar operaciones',exact:true}).click();await expect(panel).toBeHidden();
   await logout(page);await login(page,f.username);await page.goto("/pos");await selectOperation(page,body.operationId);
   expect((await snapshot(page,5,body.operationId)).operation!.state).toBe("PREPARED");expect(posts.filter(p=>p.path==="/api/v1/sales")).toHaveLength(0);
+  expectRevocations(page,2); // SEC-SESSION-1C: the two explicit closes of this scenario, each with the credential it closed; no other scenario revokes.
 });
 
 for(const [n,type]of [[6,"RECEIPT"],[7,"INVOICE"]] as const){

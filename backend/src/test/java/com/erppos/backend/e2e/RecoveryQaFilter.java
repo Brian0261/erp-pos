@@ -87,7 +87,7 @@ public final class RecoveryQaFilter extends OncePerRequestFilter {
             }catch(Exception ex){response.setStatus(503);}return;
         }
         if(!ready.get()){response.setStatus(503);return;}
-        if(!allowed(request.getMethod(),path)){int sequence=denied.incrementAndGet();recordDenial(sequence,request.getMethod(),path);response.setStatus(405);response.setContentType("application/json");response.getWriter().write("{\"code\":\"QA_RECOVERY_DENIED\"}");return;}
+        if(!allowed(request.getMethod(),path,request.getQueryString())){int sequence=denied.incrementAndGet();recordDenial(sequence,request.getMethod(),path);response.setStatus(405);response.setContentType("application/json");response.getWriter().write("{\"code\":\"QA_RECOVERY_DENIED\"}");return;}
         chain.doFilter(request,response);
     }
     private synchronized void recordDenial(int sequence,String method,String path){
@@ -108,7 +108,10 @@ public final class RecoveryQaFilter extends OncePerRequestFilter {
         }
         return route.isEmpty()?"/":route.toString();
     }
-    static boolean allowed(String method,String path){
+    static boolean allowed(String method,String path){return allowed(method,path,null);}
+    /** SEC-SESSION-1C: the exact logout (no query string) is allowed so the gate can prove real revocation. */
+    static boolean allowed(String method,String path,String query){
+        if("POST".equals(method)&&"/api/v1/auth/logout".equals(path))return query==null;
         if("POST".equals(method))return Set.of("/api/v1/auth/login","/api/v1/sales","/api/v1/sales/operations").contains(path)
                 ||path.matches("/api/v1/sales/operations/[0-9a-fA-F-]{36}/cancel")
                 ||path.matches("/api/v1/billing/documents/from-sale/[0-9]+")

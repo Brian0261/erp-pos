@@ -88,4 +88,29 @@ class RecoveryQaFilterTest {
         assertFalse(RecoveryQaFilter.allowed("POST", "/api/v1/billing/documents/1/send"));
         assertTrue(RecoveryQaFilter.allowed("POST", "/api/v1/sales/operations"));
     }
+    /** SEC-SESSION-1C: the commercial gate accepts the exact logout (to prove real revocation) and nothing near it. */
+    @Test void exactLogoutIsAllowedWithoutAQueryAndEveryVariantRemainsDenied() throws Exception {
+        var id = new E2eQaConfiguration.Identity("synthetic", "", "", "", "", "", "", "", "");
+        var filter = new RecoveryQaFilter(id, null, new AtomicBoolean(true), new ObjectMapper());
+        var reached = new AtomicBoolean(); var response = new MockHttpServletResponse();
+        filter.doFilterInternal(new MockHttpServletRequest("POST", "/api/v1/auth/logout"), response, (a, b) -> reached.set(true));
+        assertTrue(reached.get()); assertEquals(200, response.getStatus()); assertTrue(filter.denialRecords().isEmpty());
+        assertTrue(RecoveryQaFilter.allowed("POST", "/api/v1/auth/logout"));
+        assertFalse(RecoveryQaFilter.allowed("POST", "/api/v1/auth/logout", "sid=1"));
+        assertFalse(RecoveryQaFilter.allowed("POST", "/api/v1/auth/logout", ""));
+        String[][] variants = {{"POST", "/api/v1/auth/logout/"}, {"POST", "/api/v1/auth/logout/all"}, {"POST", "/api/v1/auth/logout-all"},
+                {"GET", "/api/v1/auth/logout"}, {"PUT", "/api/v1/auth/logout"}, {"DELETE", "/api/v1/auth/logout"}};
+        for (String[] variant : variants) {
+            var denied = new MockHttpServletResponse();
+            filter.doFilterInternal(new MockHttpServletRequest(variant[0], variant[1]), denied, (a, b) -> fail("Variant reached application"));
+            assertEquals(405, denied.getStatus(), variant[0] + " " + variant[1]);
+        }
+        var withQuery = new MockHttpServletRequest("POST", "/api/v1/auth/logout"); withQuery.setQueryString("sid=1");
+        var queried = new MockHttpServletResponse();
+        filter.doFilterInternal(withQuery, queried, (a, b) -> fail("Logout with a query reached application"));
+        assertEquals(405, queried.getStatus());
+        assertEquals(variants.length + 1, filter.denialRecords().size());
+        assertTrue(filter.denialRecords().stream().allMatch(row -> row.get("route").toString().startsWith("/api/v1/auth/logout")
+                || row.get("route").toString().startsWith("/api/v1/auth/{segment}")));
+    }
 }

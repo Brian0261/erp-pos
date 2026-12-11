@@ -514,6 +514,9 @@ const ROLES_ECOMMERCE_ADMIN: AppRole[] = ["ADMIN", "SUPERVISOR"];
 
         <main class="content" tabindex="-1">
           @if (canRenderContent()) {
+            @if (replacementNotice(); as notice) {
+              <p role="status" data-session-replacement>{{ notice }}</p>
+            }
             @if (session().reason === 'permission') {
               <p role="status">La acción se denegó. Se actualizaron tus permisos.</p>
             }
@@ -1787,6 +1790,8 @@ export class LayoutComponent implements OnInit, OnDestroy, DoCheck {
   }
 
   session() { return this.authService.session(); }
+  /** Set only when the sign-in that created this session could not confirm closing the session it replaced. */
+  replacementNotice(): string | null { return this.authService.replacementMessage(); }
   private readonly confirmation = inject(ConfirmDialogService);
   private loginRedirectPending = false;
   private priorResource = false;
@@ -2065,7 +2070,11 @@ export class LayoutComponent implements OnInit, OnDestroy, DoCheck {
   }
 
   logout(): void {
-    this.authService.logout();
+    // The view the user is looking at, read without reconciling. Only that instance is revoked on the server.
+    const { instanceId, generation } = this.session();
+    // Another identity may have replaced the one this view shows (another tab): it is left untouched, and the user
+    // stays where they are instead of being sent to Login.
+    if (this.authService.signOut({ instanceId, generation }) === 'superseded') return;
     this.redirectToLogin();
   }
 

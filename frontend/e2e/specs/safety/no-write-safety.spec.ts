@@ -69,7 +69,7 @@ test("network boundary blocks controlled host and external decoys without Playwr
 // These requests use only the attested QA origin. No independent arbitrary URL is accepted.
 async function qaFetch(path: string, options: RequestInit = {}) {
   requireIsolatedQa();
-  if (!["/api/v1/auth/login","/api/v1/auth/me","/api/v1/pos/products/search"].includes(path.split("?")[0])) throw new Error("QA_SAFETY_PATH_DENIED");
+  if (!["/api/v1/auth/login","/api/v1/auth/me","/api/v1/auth/logout","/api/v1/pos/products/search"].includes(path.split("?")[0])) throw new Error("QA_SAFETY_PATH_DENIED");
   return fetch("http://127.0.0.1:4201"+path,{...options,signal:AbortSignal.timeout(5000)});
 }
 test("invalid credentials fail real authentication", async () => {
@@ -95,4 +95,50 @@ test("missing synthetic product is a failed precondition", async () => {
   expect(result.status).toBe(200); const products=await result.json();
   const rows=Array.isArray(products)?products:products.content;
   expect(rows).toEqual([]); expect(()=>{if(rows.length===0)throw new Error("QA_PRODUCT_MISSING");}).toThrow("QA_PRODUCT_MISSING");
+});
+test("exact logout is the only additional write the browser guard accepts", () => {
+  const logout = "http://127.0.0.1:4201/api/v1/auth/logout";
+  expect(allowedQaRequest("POST", logout)).toBe(true);
+  for (const url of [logout + "?sid=1", logout + "?", logout + "#x", logout + "/", logout + "/all", logout + "-all", logout.replace("4201", "8080"),
+    logout.replace("127.0.0.1", "qa.invalid"), "http://user:password@127.0.0.1:4201/api/v1/auth/logout", "http://127.0.0.1:4201/api/v1/auth/%6cogout"])
+    expect(allowedQaRequest("POST", url)).toBe(false);
+  for (const method of ["GET", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS", "TRACE"]) expect(allowedQaRequest(method, logout)).toBe(false);
+  expect(allowedQaRequest("POST", "http://127.0.0.1:4201/api/v1/auth/login")).toBe(true);
+  expect(allowedQaRequest("POST", "http://127.0.0.1:4201/api/v1/auth/login?x=1")).toBe(false);
+});
+test("real logout revokes only the presented session and the closed credential stays rejected", async () => {
+  const login = async () => {
+    const response = await qaFetch("/api/v1/auth/login", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ usernameOrEmail: process.env.E2E_QA_USER, password: process.env.E2E_QA_PASSWORD }) });
+    expect(response.status).toBe(200); expect(response.headers.get("cache-control")).toBe("no-store");
+    return (await response.json()).accessToken as string;
+  };
+  const me = async (token: string) => (await qaFetch("/api/v1/auth/me", { headers: { Authorization: "Bearer " + token } })).status;
+  const logout = (token: string) => qaFetch("/api/v1/auth/logout", { method: "POST", headers: { Authorization: "Bearer " + token } });
+  const first = await login(); const second = await login();
+  expect(await me(first)).toBe(200); expect(await me(second)).toBe(200);
+  // Variants with a query are denied by the backend filter and covered in E2eQaSafetyTest: here they would add a
+  // backend violation and the runner expects exactly one (the deliberate unauthenticated POST /sales probe).
+  const closed = await logout(first); expect(closed.status).toBe(204); expect(closed.headers.get("cache-control")).toBe("no-store");
+  expect(await me(first)).toBe(401); expect(await me(second)).toBe(200);
+  expect((await logout(first)).status).toBe(401);
+  expect((await logout(second)).status).toBe(204); expect(await me(second)).toBe(401);
+});
+test("a correctly signed credential without a server session, or in the former format, is rejected by the real backend", async () => {
+  const encode = (value: unknown) => Buffer.from(JSON.stringify(value)).toString("base64url");
+  const sign = (header: object, claims: object) => {
+    const message = encode(header) + "." + encode(claims);
+    return message + "." + createHmac("sha256", process.env.QA_JWT_SECRET!).update(message).digest("base64url");
+  };
+  const now = Math.floor(Date.now() / 1000);
+  // Former format (sub = username, roles claim), still inside its own validity: there is no legacy window.
+  const legacy = sign({ alg: "HS256", typ: "JWT" }, { sub: process.env.E2E_QA_USER, roles: ["CAJERO"], iat: now, exp: now + 600 });
+  // Current profile, correct key, but no server-side session for that identifier.
+  const forged = sign({ alg: "HS256", typ: "inktoy-session+jwt" }, { iss: "inktoy-erp", aud: "inktoy-erp-api",
+    sub: crypto.randomUUID(), sid: crypto.randomUUID(), iat: now, exp: now + 600 });
+  for (const token of [legacy, forged]) {
+    const response = await qaFetch("/api/v1/auth/me", { headers: { Authorization: "Bearer " + token } });
+    expect(response.status).toBe(401);
+    expect(response.headers.get("www-authenticate")).toBe('Bearer error="invalid_token"');
+  }
 });

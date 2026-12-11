@@ -27,6 +27,10 @@ public class UserEntity {
     @Column(name = "active", nullable = false)
     private boolean active;
 
+    /** Controlada por la base de datos (trigger); JPA nunca la escribe ni la restaura. */
+    @Column(name = "security_version", nullable = false, insertable = false, updatable = false)
+    private long securityVersion;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -90,6 +94,10 @@ public class UserEntity {
 
     public void setActive(boolean active) {
         this.active = active;
+    }
+
+    public long getSecurityVersion() {
+        return securityVersion;
     }
 
     public Instant getCreatedAt() {

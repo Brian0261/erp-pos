@@ -35,7 +35,9 @@ import { AuthService } from "../../core/auth/auth.service";
             <p class="muted">Ingresa con tu usuario o email registrado.</p>
           </header>
 
-          @if (sessionNotice) {
+          @if (closing(); as closingMessage) {
+            <p role="status" data-session-closing>{{ closingMessage }}</p>
+          } @else if (sessionNotice) {
             <p role="status">{{ sessionNotice }}</p>
           }
 
@@ -261,6 +263,8 @@ export class LoginComponent {
   private readonly destroyRef = inject(DestroyRef);
   private readonly changeDetector = inject(ChangeDetectorRef);
   readonly sessionNotice = inject(Router).currentNavigation()?.extras.state?.['sessionNotice'] as string | undefined;
+  /** Truthful progress and outcome of the sign-out the user just performed (pending, confirmed, rejected, unconfirmed). */
+  readonly closing = inject(AuthService).logoutMessage;
   loading = false;
   errorMessage = "";
 
@@ -275,7 +279,7 @@ export class LoginComponent {
     private readonly router: Router,
   ) {
     const element = inject(ElementRef<HTMLElement>);
-    if (this.sessionNotice) afterNextRender(() => element.nativeElement.querySelector('input')?.focus());
+    if (this.sessionNotice || this.closing()) afterNextRender(() => element.nativeElement.querySelector('input')?.focus());
   }
 
   submit(): void {
@@ -298,8 +302,10 @@ export class LoginComponent {
     ).subscribe({
       next: () => { void this.router.navigate(["/dashboard"]); },
       error: error => {
-        this.errorMessage = error instanceof HttpErrorResponse && error.status === 401
-          ? "Credenciales invalidas" : "No se pudo iniciar la sesión. Comprueba la conexión y el almacenamiento del navegador.";
+        const status = error instanceof HttpErrorResponse ? error.status : null;
+        this.errorMessage = status === 401 ? "Credenciales invalidas"
+          : status === 429 ? "Se alcanzó el límite de inicios de sesión de esta cuenta. Espera unos minutos o avisa al administrador."
+          : "No se pudo iniciar la sesión. Comprueba la conexión y el almacenamiento del navegador.";
       },
     });
   }

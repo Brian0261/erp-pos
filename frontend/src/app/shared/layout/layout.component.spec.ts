@@ -40,6 +40,7 @@ const profile = (username: string, role: string) => ({
   id: username, username, email: username + '@example.invalid', roles: [role],
 });
 const me = (request: { url: string }) => request.url.endsWith('/auth/me');
+const isLogout = (request: { url: string }) => request.url.endsWith('/auth/logout');
 
 describe('Layout profile session ownership', () => {
   let savedStorage: Map<string, string | null>;
@@ -294,6 +295,11 @@ describe('Layout profile session ownership', () => {
     expect(pending.cancelled).toBe(true);
     expect(auth.getToken()).toBeNull();
     expect(cleanup).not.toHaveBeenCalled();
+    // SEC-SESSION-1C deliberate contract change: the menu now also revokes the closed session on the server.
+    const revocation = http.expectOne(isLogout);
+    expect(revocation.request.method).toBe('POST');
+    expect(revocation.request.headers.get('Authorization')).toBe('Bearer ' + a);
+    revocation.flush(null, { status: 204, statusText: 'No Content' });
 
     const signedIn = firstValueFrom(auth.login({ usernameOrEmail: b, password: 'synthetic-password' }));
     const post = http.expectOne(r => r.method === 'POST' && r.url.endsWith('/auth/login'));
@@ -306,6 +312,94 @@ describe('Layout profile session ownership', () => {
     expect(visible()).toBe(b);
     expect(auth.getToken()).toBe(b);
     expect(cleanup).not.toHaveBeenCalled();
+  });
+
+  it('closing from the menu revokes the credential the view held and shows the outcome on Login', async () => {
+    await enter();
+    const pending = request(a);
+    const routed = firstValueFrom(router.events.pipe(filter(
+      event => event instanceof NavigationEnd && event.urlAfterRedirects === '/login',
+    )));
+    layout().logoutFromMenu();
+    await routed;
+    expect(pending.cancelled).toBe(true);
+    const revocation = http.expectOne(isLogout);
+    expect(revocation.request.headers.get('Authorization')).toBe('Bearer ' + a);
+    expect(revocation.request.body).toBeNull();
+    expect(auth.logoutMessage()).toBe('Cerrando la sesión en el servidor…');
+    expect(auth.getToken()).toBeNull();
+    revocation.flush(null, { status: 204, statusText: 'No Content' });
+    expect(auth.logoutMessage()).toBe('Sesión cerrada.');
+    await harness.fixture.whenStable();
+    await navigator.locks.request(storageKey, () => {}); // the queued local removal must finish inside this test
+    expect(cleanup).not.toHaveBeenCalled();
+  });
+
+  it('a click on a view whose identity already changed in another tab leaves that identity signed in and stays on the page', async () => {
+    await enter();
+    const pending = request(a);
+    localStorage.setItem(storageKey, b); // another tab signed in as B; this tab has not processed the event yet
+    layout().logoutFromMenu();
+    await harness.fixture.whenStable();
+    // SEC-SESSION-1C: the click described A's view, so B is neither closed, nor revoked, nor sent to Login.
+    expect(router.url).toBe('/dashboard');
+    http.expectNone(isLogout);
+    expect(auth.logoutMessage()).toBeNull();
+    expect(localStorage.getItem(storageKey)).toBe(b);
+    expect(auth.getToken()).toBe(b);
+    expect(pending.cancelled).toBe(true);
+    request(b).flush(profile(b, 'ALMACENERO'));
+    await harness.fixture.whenStable();
+    expect(visible()).toBe(b);
+    expect(router.url).toBe('/dashboard');
+    await navigator.locks.request(storageKey, () => {});
+    expect(cleanup).not.toHaveBeenCalled();
+  });
+
+  for (const [label, status, shown] of [['confirmed', 204, false], ['unconfirmed', 503, true]] as const) {
+    it(`a sign-in over the stored session ${shown ? 'shows' : 'does not show'} the closing notice when ending the replaced session is ${label}`, async () => {
+      await enter();
+      request(a).flush(profile(a, 'CAJERO'));
+      await harness.fixture.whenStable();
+      const signedIn = firstValueFrom(auth.login({ usernameOrEmail: b, password: 'synthetic-password' }));
+      http.expectOne(r => r.method === 'POST' && r.url.endsWith('/auth/login')).flush({ accessToken: b });
+      await signedIn;
+      const revocation = http.expectOne(isLogout);
+      expect(revocation.request.headers.get('Authorization')).toBe('Bearer ' + a);
+      await harness.navigateByUrl('/dashboard');
+      request(b).flush(profile(b, 'CAJERO'));
+      await harness.fixture.whenStable();
+      revocation.flush(null, { status, statusText: 'Synthetic' });
+      await harness.fixture.whenStable();
+      const notice = harness.routeNativeElement?.querySelector('[data-session-replacement]');
+      if (shown) {
+        expect(notice?.getAttribute('role')).toBe('status');
+        expect(notice?.textContent?.trim()).toBe(auth.replacementMessage());
+        expect(notice?.textContent).toContain('no se pudo confirmar el cierre de la sesión anterior');
+        expect(notice?.textContent).not.toContain(a);
+      } else {
+        expect(notice ?? null).toBeNull();
+      }
+      expect(visible()).toBe(b);
+      expect(auth.getToken()).toBe(b);
+      http.expectNone(isLogout);
+      await navigator.locks.request(storageKey, () => {});
+    });
+  }
+
+  it('a lost revocation response is reported as unconfirmed and the browser stays closed', async () => {
+    await enter();
+    request(a);
+    const routed = firstValueFrom(router.events.pipe(filter(
+      event => event instanceof NavigationEnd && event.urlAfterRedirects === '/login',
+    )));
+    layout().logoutFromMenu();
+    await routed;
+    http.expectOne(isLogout).error(new ProgressEvent('error'));
+    expect(auth.logoutMessage()).toContain('No se pudo confirmar el cierre en el servidor');
+    expect(auth.getToken()).toBeNull();
+    http.expectNone(isLogout);
+    await navigator.locks.request(storageKey, () => {});
   });
 
   // Historical case identity. Assertions exercise the revised session lifecycle contract.

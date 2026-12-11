@@ -2,7 +2,7 @@ import { signal, type Signal } from "@angular/core";
 import { EMPTY, of } from "rxjs";
 import { vi, type Mock } from "vitest";
 
-import { AuthService } from "../auth.service";
+import { AuthService, type SignOutResult } from "../auth.service";
 import { UserProfile } from "../auth.models";
 
 /**
@@ -50,6 +50,8 @@ export function createAuthDouble(overrides: AuthOverrides = {}): AuthDouble {
   return {
     session: overrides.session ?? signal({ phase: "active" as const, generation: 1, instanceId: "synthetic-instance" }).asReadonly(),
     verifiedProfile: overrides.verifiedProfile ?? signal<UserProfile | null>(profile).asReadonly(),
+    logoutMessage: overrides.logoutMessage ?? signal<string | null>(null).asReadonly(),
+    replacementMessage: overrides.replacementMessage ?? signal<string | null>(null).asReadonly(),
     credentialChanges$: overrides.credentialChanges$ ?? EMPTY,
     login: overrides.login ?? (() => EMPTY),
     me: overrides.me ?? (() => of(profile)),
@@ -66,6 +68,7 @@ export function createAuthDouble(overrides: AuthOverrides = {}): AuthDouble {
     resumeAfterUncertainWrite: overrides.resumeAfterUncertainWrite ?? (() => undefined),
     requireVerification: overrides.requireVerification ?? (() => undefined),
     logout: overrides.logout ?? (() => undefined),
+    signOut: overrides.signOut ?? ((): SignOutResult => "closed"),
   };
 }
 
@@ -75,6 +78,8 @@ export function createMockedAuthDouble(overrides: AuthOverrides = {}): MockedAut
   return {
     session: base.session,
     verifiedProfile: base.verifiedProfile,
+    logoutMessage: base.logoutMessage,
+    replacementMessage: base.replacementMessage,
     credentialChanges$: base.credentialChanges$,
     login: vi.fn(base.login),
     me: vi.fn(base.me),
@@ -88,5 +93,6 @@ export function createMockedAuthDouble(overrides: AuthOverrides = {}): MockedAut
     resumeAfterUncertainWrite: vi.fn(base.resumeAfterUncertainWrite),
     requireVerification: vi.fn(base.requireVerification),
     logout: vi.fn(base.logout),
+    signOut: vi.fn(base.signOut),
   };
 }

@@ -6,6 +6,7 @@ import { noteSale } from "../../src/app/features/sales/internal-note/note-test-d
 const evidence=path.join(os.tmpdir(),"inktoy-ux-pos-2-revalidation","regression-visual");
 async function setup(page:Page,theme="dark") {
   const writes:string[]=[], errors:string[]=[], unexpected:string[]=[];
+  const logouts:Array<{authorization:string|undefined;body:string|null}>=[];
   const state={cash:"open",search:"ok",operations:"ok",operationState:"COMPLETED",attentionQueries:0,lookupQueries:0};
   const id="00000000-0000-4000-8000-000000000081";
   const sale=noteSale(2);sale.id=81;
@@ -17,6 +18,8 @@ async function setup(page:Page,theme="dark") {
   await page.addInitScript(theme=>{localStorage.setItem("erp_pos_token","synthetic-ux-pos");localStorage.setItem("erp_pos_theme",theme);},theme);
   await page.context().route("**/api/**",async route=>{
     const req=route.request(),url=new URL(req.url()),p=url.pathname;
+    // SEC-SESSION-1C: the focal gate has no backend. The exact logout is answered here and recorded explicitly.
+    if(req.method()==="POST"&&p==="/api/v1/auth/logout"&&!url.search&&!url.username&&!url.password){logouts.push({authorization:req.headers()["authorization"],body:req.postData()});return route.fulfill({status:204,headers:{"cache-control":"no-store"}});}
     if(req.method()!=="GET"){writes.push(req.method()+" "+p);await route.abort();return;}
     expect(req.headers()["authorization"]).toBe("Bearer synthetic-ux-pos");
     if(p.endsWith("/auth/me"))return route.fulfill({json:{id:"synthetic-owner",username:"qa.pos",email:"qa@example.invalid",roles:["CAJERO"]}});
@@ -35,7 +38,7 @@ async function setup(page:Page,theme="dark") {
     if(p.endsWith("/billing/documents"))return route.fulfill({json:[]});
     unexpected.push(p);return route.abort();
   });
-  return {state,writes,errors,unexpected,operation};
+  return {state,writes,errors,unexpected,operation,logouts};
 }
 async function shot(page:Page,name:string){await mkdir(evidence,{recursive:true});await page.screenshot({path:path.join(evidence,name+".png"),fullPage:await page.locator('[aria-modal="true"]').count()===0});}
 function clean(s:Awaited<ReturnType<typeof setup>>){expect(s.writes).toEqual([]);expect(s.errors).toEqual([]);expect(s.unexpected).toEqual([]);}
@@ -163,8 +166,10 @@ for(const viewport of [{width:1440,height:900,theme:'light'},{width:390,height:8
   expect(await checkout.evaluate((el,point)=>{const target=document.elementFromPoint(point.x,point.y);return !!target&&el.contains(target);},headerPoint)).toBe(true);
   await page.screenshot({path:path.join(directory,'checkout-above-header-'+viewport.width+'.png')});
   await page.keyboard.press('Escape');await expect(checkout).toHaveCount(0);await expect(page.locator('.topbar')).toHaveJSProperty('inert',false);expect(await page.evaluate(()=>sessionStorage.getItem('erp_pos_sales_draft_v1'))).toBe(before);
-  await menu.click();await logout.click();await expect(page).toHaveURL(/\/login$/);expect(await page.evaluate(()=>localStorage.getItem('erp_pos_token'))).toBeNull();clean(s);
-  await writeFile(path.join(directory,'menu-'+viewport.width+'.json'),JSON.stringify({viewport,hit,writes:s.writes,unexpected:s.unexpected,errors:s.errors,logoutRoute:page.url()},null,2));
+  await menu.click();await logout.click();await expect(page).toHaveURL(/\/login$/);expect(await page.evaluate(()=>localStorage.getItem('erp_pos_token'))).toBeNull();
+  await expect.poll(()=>s.logouts.length).toBe(1);expect(s.logouts).toEqual([{authorization:'Bearer synthetic-ux-pos',body:null}]);
+  await expect(page.getByText('Sesión cerrada.',{exact:true})).toBeVisible();clean(s);
+  await writeFile(path.join(directory,'menu-'+viewport.width+'.json'),JSON.stringify({viewport,hit,writes:s.writes,unexpected:s.unexpected,errors:s.errors,logoutRoute:page.url(),logouts:s.logouts},null,2));
  });
 }
 

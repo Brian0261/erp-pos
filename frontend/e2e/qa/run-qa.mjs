@@ -243,13 +243,13 @@ async function main(flags) {
     const baseline = JSON.parse((await http(browser,'http://127.0.0.1:4201'+DIAG)).body);
     assert(baseline.violations===1,'QA_UNEXPECTED_PRE_GATE_VIOLATION');
     const headed=flags.has('--headed');
-    const gate=await command('docker',['exec',browser,...(headed?['xvfb-run','-a']:[]),'node','node_modules/@playwright/test/cli.js','test','--config=playwright.auth.config.ts','--project=public','--project=authenticated','--reporter=json',...(headed?['--headed']:[])],{timeout:240000});
+    const gate=await command('docker',['exec',browser,...(headed?['xvfb-run','-a']:[]),'node','node_modules/@playwright/test/cli.js','test','--config=playwright.auth.config.ts','--project=public','--project=session','--project=authenticated','--reporter=json',...(headed?['--headed']:[])],{timeout:240000});
     reportResult(gate,'gate','QA_AUTHENTICATED_GATE_FAILED');
     const final=JSON.parse((await http(browser,'http://127.0.0.1:4201'+DIAG)).body);
     verifyIdentity(final,expected,true);
     assert(final.violations===baseline.violations && final.commercialRows===0 && Number(final.stock)===10,'QA_POSTCONDITION_FAILED');
     await proveNetwork(browser);await proveNetwork(backend);await proveNetwork(pgId);
-    resultSummary=`3 PASS / 0 FAIL / 0 SKIPPED; setup 1 PASS; safety ${safetyCount} PASS`;
+    resultSummary=`5 PASS / 0 FAIL / 0 SKIPPED; setup 1 PASS; safety ${safetyCount} PASS`;
     log(resultSummary);
     if(flags.has('--regression')) {
       const regression=await create('regression',runtimeImage,['--network','none',...hardened,'--shm-size','256m',

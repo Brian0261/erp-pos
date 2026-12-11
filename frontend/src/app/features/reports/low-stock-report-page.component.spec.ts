@@ -289,12 +289,16 @@ describe('S2 Stock bajo ownership in Chromium', () => {
     return fixture;
   }
 
-  function replaceCredential(staySameActor = false) {
+  async function replaceCredential(staySameActor = false) {
     const committed = firstValueFrom(auth.login({ usernameOrEmail: 'synthetic', password: 'synthetic-only' }));
     const request = http.expectOne('/api/v1/auth/login');
     request.flush({ accessToken: replacement, tokenType: 'Bearer',
       expiresAt: '2032-12-31T00:00:00Z', user: { ...profile, username: staySameActor ? profile.username : 'replacement' } });
-    return committed;
+    await committed;
+    // SEC-SESSION-1C: the owner's credential was replaced and is revoked with its own bearer.
+    const revoked = http.expectOne(r => r.method === 'POST' && r.url.endsWith('/auth/logout'));
+    expect(revoked.request.headers.get('Authorization')).toBe('Bearer ' + owner);
+    revoked.flush(null, { status: 204, statusText: 'No Content' });
   }
 
   function expectInactive(fixture: ComponentFixture<LowStockReportPageComponent>) {

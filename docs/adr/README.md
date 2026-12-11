@@ -22,6 +22,7 @@ Los `ECOM-ADR-*` se apoyan sobre las decisiones `CORE-ADR-*`. El ecommerce no re
 | CORE-ADR-001 | Monolito modular con arquitectura hexagonal | `core/CORE-ADR-001-monolito-modular-hexagonal.md` |
 | CORE-ADR-002 | Facturación electrónica MVP con adapter mock/sandbox | `core/CORE-ADR-002-facturacion-electronica-mvp.md` |
 | CORE-ADR-003 | Outbox de eventos para integración futura con e-commerce | `core/CORE-ADR-003-outbox-eventos-ecommerce-futuro.md` |
+| CORE-ADR-005 | Revocación efectiva de sesiones en servidor (SEC-SESSION-1C) | `core/CORE-ADR-005-revocacion-efectiva-de-sesiones.md` |
 
 ## ADR Ecommerce
 
