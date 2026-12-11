@@ -8,5 +8,13 @@ public record LoginRequest(
         @NotBlank(message = "password is required")
         String password
 ) {
-}
 
+    /**
+     * El toString generado por el record expondria la contrasena (p. ej. el log DEBUG de
+     * RequestResponseBodyMethodProcessor o cualquier mensaje que incluya el objeto). Nunca debe salir en logs.
+     */
+    @Override
+    public String toString() {
+        return "LoginRequest[usernameOrEmail=<redacted>, password=<redacted>]";
+    }
+}

@@ -1,4 +1,4 @@
-import { test as base, expect, Page, Locator, BrowserContext } from "@playwright/test";
+import { test as base, expect, Page, Locator, BrowserContext, Request as PlaywrightRequest } from "@playwright/test";
 import { requireIsolatedQa } from "../guards/environment.guard";
 
 export const DIAG="/api/v1/health/recovery-e2e";
@@ -7,12 +7,33 @@ export interface QaIdentity {runId:string;database:string;dbUser:string;systemId
   cases:CaseFixture[];series:Array<{id:number;document_type:string;series:string;current_number:number}>;}
 export type Snapshot={runId:string;cash_id:number;cash_status:string;expected_cash_amount:number|null;sales:number;payments:number;paid:number;cash_change:number;
   movements:number;movement_quantity:number;stock:number;documents:number;quote_sale_id:number|null;operation?:Record<string,any>|null};
+// SEC-SESSION-1C revocation accounting. Two flows can emit the exact logout POST (the user menu and the replacement of a stored
+// session), so it is counted apart from commercial writes (`posts` excludes it and its exact assertions are untouched) and a
+// revocation is accepted only when a scenario claims it first (`logout(page)` below). Anything else is aborted and flagged.
+// The ledger lives in memory only: the bearer is compared there and never reaches a report, an artifact or an assertion message.
+export interface Revocation{bearer:string|null;status:number|null;request:PlaywrightRequest;}
+export interface RevocationLedger{expected:number;claimed:number;observed:Revocation[];}
+const ledgers=new WeakMap<BrowserContext,RevocationLedger>();
+export function revocationLedger(context:BrowserContext):RevocationLedger{
+  let ledger=ledgers.get(context);if(!ledger){ledger={expected:0,claimed:0,observed:[]};ledgers.set(context,ledger);}return ledger;
+}
+export function expectRevocations(page:Page,count:number){
+  const ledger=revocationLedger(page.context());
+  expect(ledger.observed.length).toBe(count);expect(ledger.claimed).toBe(count);expect(ledger.expected).toBe(0);
+  expect(ledger.observed.every(entry=>entry.status===204)).toBe(true);
+}
 export async function guardContext(context:BrowserContext,violations:string[],pageErrors:string[]){
   const runId=requireIsolatedQa();
   await context.route("**/*",async route=>{
     const url=new URL(route.request().url()),method=route.request().method();
     if(url.origin!=="http://127.0.0.1:4201"){violations.push("EXTERNAL_REQUEST");return route.abort();}
     if(url.pathname.startsWith("/api/")&&!["GET","POST"].includes(method)){violations.push("UNAPPROVED_METHOD");return route.abort();}
+    if(method==="POST"&&url.pathname==="/api/v1/auth/logout"){
+      const exact=!/[?#]/.test(route.request().url())&&!url.username&&!url.password,ledger=revocationLedger(context);
+      if(!exact||ledger.expected<=0){violations.push(exact?"UNEXPECTED_REVOCATION":"UNAPPROVED_POST");return route.abort();}
+      ledger.expected--;ledger.observed.push({bearer:route.request().headers()["authorization"]??null,status:null,request:route.request()});
+      return route.continue();
+    }
     if(method==="POST"&&!(["/api/v1/auth/login","/api/v1/sales","/api/v1/sales/operations"].includes(url.pathname)
       ||/^\/api\/v1\/sales\/operations\/[0-9a-f-]{36}\/cancel$/i.test(url.pathname)
       ||/^\/api\/v1\/billing\/documents\/from-sale\/\d+$/.test(url.pathname)
@@ -20,7 +41,8 @@ export async function guardContext(context:BrowserContext,violations:string[],pa
       ||/^\/api\/v1\/cash-registers\/\d+\/close$/.test(url.pathname))){violations.push("UNAPPROVED_POST");return route.abort();}
     return route.continue();
   });
-  context.on("response",r=>{if(new URL(r.url()).pathname.startsWith("/api/")&&(r.headers()["x-qa-run-id"]!==runId||r.headers()["x-qa-recovery"]!=="enforced"))violations.push("FOREIGN_BACKEND");});
+  context.on("response",r=>{const entry=revocationLedger(context).observed.find(value=>value.request===r.request());if(entry)entry.status=r.status();
+    if(new URL(r.url()).pathname.startsWith("/api/")&&(r.headers()["x-qa-run-id"]!==runId||r.headers()["x-qa-recovery"]!=="enforced"))violations.push("FOREIGN_BACKEND");});
   context.on("page",p=>p.on("pageerror",()=>pageErrors.push("BROWSER_PAGE_ERROR")));
   for(const p of context.pages())p.on("pageerror",()=>pageErrors.push("BROWSER_PAGE_ERROR"));
 }
@@ -34,11 +56,12 @@ export const test=base.extend<{qa:QaIdentity;posts:Array<{path:string;operationI
     expect(qa.systemId).toBe(process.env.QA_SYSTEM_ID);expect(qa.markerMatched).toBe(true);expect(qa.ready).toBe(true);
     expect(qa.filter).toBe("recovery-enforced");expect(qa.proxyRunId).toBe(runId);expect(qa.pid).toBe(1);expect(qa.cases).toHaveLength(10);
     await use(qa);
+    const ledger=revocationLedger(context);if(ledger.expected!==0||ledger.observed.length!==ledger.claimed)violations.push("REVOCATION_ACCOUNTING_MISMATCH");
     if(testInfo.status!==testInfo.expectedStatus&&!page.isClosed()&&!page.url().includes("/login"))await page.screenshot({path:`/qa-run/screenshots/failure-${testInfo.testId.replace(/[^a-z0-9]/gi,"_")}.png`}).catch(()=>{});
     expect(violations).toEqual([]);expect(pageErrors).toEqual([]);
   },
   posts:async({page},use)=>{const values:Array<{path:string;operationId:string|null}>=[];page.on("request",request=>{
-    const path=new URL(request.url()).pathname;if(request.method()!=="POST"||path==="/api/v1/auth/login")return;
+    const path=new URL(request.url()).pathname;if(request.method()!=="POST"||path==="/api/v1/auth/login"||path==="/api/v1/auth/logout")return;
     let id=null;try{id=request.postDataJSON()?.operationId??null;}catch{}
     values.push({path,operationId:id});});await use(values);},
 });
@@ -67,7 +90,25 @@ export async function login(page:Page,username:string){
   const response=page.waitForResponse(r=>new URL(r.url()).pathname==="/api/v1/auth/login");await page.getByRole("button",{name:"Ingresar",exact:true}).click();
   expect((await response).status()).toBe(200);await expect(page).toHaveURL(/\/dashboard$/);
 }
-export async function logout(page:Page){await page.getByRole("button",{name:/Abrir menú de usuario/}).click();await page.getByRole("menuitem",{name:"Cerrar sesion",exact:true}).click();await expect(page).toHaveURL(/\/login$/);}
+// SEC-SESSION-1C: closing the session revokes it on the real backend. The helper proves it: the exact POST answers 204 with
+// no-store and the closed credential is then rejected by the real admission (a protected-path replay never reaches commercial state).
+export async function logout(page:Page){
+  const closed=await page.evaluate(()=>{const raw=localStorage.getItem("erp_pos_token");if(!raw)return null;
+    if(!raw.startsWith("{"))return raw;const record=JSON.parse(raw);return typeof record.accessToken==="string"?record.accessToken:null;});
+  expect(closed).not.toBeNull();
+  const ledger=revocationLedger(page.context()),before=ledger.observed.length;ledger.expected++;
+  const revocation=page.waitForResponse(r=>new URL(r.url()).pathname==="/api/v1/auth/logout"&&r.request().method()==="POST");
+  await page.getByRole("button",{name:/Abrir menú de usuario/}).click();await page.getByRole("menuitem",{name:"Cerrar sesion",exact:true}).click();
+  const response=await revocation;expect(response.status()).toBe(204);
+  // Exactly one revocation for this close, made with the credential of the session that was closed (booleans: no token in a message).
+  expect(ledger.observed.length).toBe(before+1);expect(ledger.observed[before].bearer===`Bearer ${closed}`).toBe(true);
+  expect(ledger.observed[before].status).toBe(204);ledger.claimed++;
+  // RecoveryQaFilter pre-sets no-store on every response, so this backend may repeat the directive; nothing weaker passes.
+  expect(response.headers()["cache-control"]).toMatch(/^no-store(, no-store)?$/);
+  await expect(page).toHaveURL(/\/login$/);
+  const replay=await page.evaluate(async token=>(await fetch("/api/v1/auth/me",{headers:{Authorization:`Bearer ${token}`}})).status,closed);
+  expect(replay).toBe(401);
+}
 export async function snapshot(page:Page,n:number,id?:string):Promise<Snapshot>{
   const response=await browserApi(page,"GET",DIAG+`/snapshot?case=${n}`+(id?`&operationId=${encodeURIComponent(id)}`:""));expect(response.status).toBe(200);
   expect(response.body.runId).toBe(process.env.QA_RUN_ID);return response.body;

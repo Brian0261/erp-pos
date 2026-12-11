@@ -226,6 +226,10 @@ describe('S2 Reports dashboard ownership in Chromium', () => {
     const committed = firstValueFrom(auth.login({ usernameOrEmail: 'synthetic', password: 'synthetic-only' }));
     http.expectOne('/api/v1/auth/login').flush({ accessToken: replacement, tokenType: 'Bearer', expiresAt: '2032-12-31T00:00:00Z', user: profile });
     await committed;
+    // SEC-SESSION-1C: the owner's credential was replaced and is revoked with its own bearer.
+    const revoked = http.expectOne(r => r.method === 'POST' && r.url.endsWith('/auth/logout'));
+    expect(revoked.request.headers.get('Authorization')).toBe('Bearer ' + owner);
+    revoked.flush(null, { status: 204, statusText: 'No Content' });
     expect(profileReleased).toHaveBeenCalledTimes(1);
     expect(request.cancelled).toBe(false);
     if (failed) request.flush({}, { status: 401, statusText: 'Synthetic' });
@@ -303,6 +307,10 @@ describe('S2 Reports dashboard ownership in Chromium', () => {
       return login;
     });
     await committed;
+    // SEC-SESSION-1C: the owner's credential was replaced and is revoked with its own bearer.
+    const revoked = http.expectOne(r => r.method === 'POST' && r.url.endsWith('/auth/logout'));
+    expect(revoked.request.headers.get('Authorization')).toBe('Bearer ' + owner);
+    revoked.flush(null, { status: 204, statusText: 'No Content' });
     await fixture.whenStable();
     expectInactive(fixture);
     http.expectNone(profileUrl);

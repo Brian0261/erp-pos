@@ -1,13 +1,13 @@
-import { HttpClient, HttpContext } from '@angular/common/http';
-import { DestroyRef, Injectable, inject, signal } from '@angular/core';
+import { HttpClient, HttpContext, HttpErrorResponse } from '@angular/common/http';
+import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core';
 import {
   EMPTY, Observable, Subject, catchError, defaultIfEmpty, defer, filter, finalize, from, map, of, shareReplay,
-  switchMap, takeUntil, throwError,
+  switchMap, takeUntil, throwError, timeout,
 } from 'rxjs';
 
 import { environment } from '../../../environments/environment';
 import { LoginRequest, LoginResponse, UserProfile } from './auth.models';
-import { BoundAuthSessionError, createBoundAuthContext } from './bound-auth-context';
+import { BoundAuthSessionError, createBoundAuthContext, createRevocationContext } from './bound-auth-context';
 
 type SessionPhase = 'signed-out' | 'verifying' | 'active' | 'reconnecting' | 'blocked';
 type SessionReason = 'ended' | 'changed' | 'permission' | 'uncertain';
@@ -24,6 +24,55 @@ interface StoredSession {
   readonly instanceId: string;
   readonly accessToken: string;
 }
+
+/** Result of asking the server to revoke the session the user closed. `pending` until it settles. */
+type LogoutOutcome = 'pending' | 'confirmed' | 'rejected' | 'unconfirmed';
+
+/** The view the user was looking at when choosing to close the session. */
+export interface SessionView {
+  readonly instanceId: string | null;
+  readonly generation: number;
+}
+
+/**
+ * What `signOut` did with the request to close a view. `superseded`: the session now in this browser is not the one the
+ * view showed (another tab installed another identity, or the view is stale), so nothing was closed or revoked and the
+ * caller must not move the user away from it. `closed`: the view's session is closed, or there was none left to close.
+ */
+export type SignOutResult = 'closed' | 'superseded';
+
+/** What the server answered to a revocation: 204 `confirmed`, 401 `rejected` (already inadmissible), anything else `unconfirmed`. */
+type RevocationResult = Exclude<LogoutOutcome, 'pending'>;
+
+type CommitOutcome =
+  | { readonly kind: 'lost' }
+  | { readonly kind: 'installed'; readonly state: SessionSnapshot; readonly replaced: string | null };
+
+/** The server may take this long to confirm a revocation before the outcome is reported as unconfirmed. */
+const LOGOUT_TIMEOUT_MS = 10_000;
+
+/** ASVS 7.2.4: a sign-in over a stored session also asks the server to end the replaced one. Shown only if that is not confirmed. */
+const REPLACEMENT_UNCONFIRMED = 'Iniciaste sesión correctamente, pero no se pudo confirmar el cierre de la sesión anterior. Si utilizas un equipo compartido, avisa al administrador.';
+
+const LOCAL_FAILURE = 'No se pudo borrar la sesión de este navegador. No dejes el equipo desatendido.';
+const SERVER_RESULT: Record<LogoutOutcome, { readonly alone: string; readonly afterLocalFailure: string }> = {
+  pending: {
+    alone: 'Cerrando la sesión en el servidor…',
+    afterLocalFailure: 'Cerrando la sesión en el servidor…',
+  },
+  confirmed: {
+    alone: 'Sesión cerrada.',
+    afterLocalFailure: 'La sesión se cerró en el servidor.',
+  },
+  rejected: {
+    alone: 'Sesión cerrada. El servidor ya no aceptaba esta sesión.',
+    afterLocalFailure: 'El servidor ya no aceptaba esta sesión.',
+  },
+  unconfirmed: {
+    alone: 'Sesión cerrada en este navegador. No se pudo confirmar el cierre en el servidor. Si el equipo es compartido, avisa al administrador.',
+    afterLocalFailure: 'No se pudo confirmar el cierre en el servidor. Si el equipo es compartido, avisa al administrador.',
+  },
+};
 
 interface LoginAttempt {
   readonly cancelled: Subject<void>;
@@ -51,8 +100,28 @@ export class AuthService {
   private readonly pendingRemovals = new Set<string | null | undefined>();
   private disconnect = false;
   private readonly localId = crypto.randomUUID();
+  // Presentation signal for a user-initiated sign-out. It never gates admission and is dropped as soon as any
+  // credential is installed, so a later login (same or other user) never inherits it.
+  private readonly closing = signal<LogoutOutcome | null>(null);
+  private closeEpoch = 0;
+  // Instance whose predecessor's server revocation could not be confirmed after a sign-in over a stored session. The
+  // notice is bound to that instance: any other instance, a sign-out or a late answer of an older one never shows it.
+  private readonly unconfirmedReplacement = signal<string | null>(null);
 
   readonly session = this.state.asReadonly();
+  /** Notice for the current session when the sign-in that created it could not confirm closing the replaced session, or null. */
+  readonly replacementMessage = computed<string | null>(() => {
+    const owner = this.unconfirmedReplacement();
+    return owner !== null && this.state().instanceId === owner ? REPLACEMENT_UNCONFIRMED : null;
+  });
+  /** Truthful message about the last user-initiated sign-out, or null. Bound to the signed-out view. */
+  readonly logoutMessage = computed(() => {
+    const outcome = this.closing();
+    const { instanceId, phase } = this.state();
+    if (outcome === null || instanceId !== null) return null;
+    const result = SERVER_RESULT[outcome];
+    return phase === 'blocked' ? `${LOCAL_FAILURE} ${result.afterLocalFailure}` : result.alone;
+  });
   readonly verifiedProfile = this.profile.asReadonly();
   readonly credentialChanges$ = this.credentialChanged.asObservable();
 
@@ -283,6 +352,72 @@ export class AuthService {
     pending?.cancelled.next();
   }
 
+  /**
+   * User-initiated sign-out of the view identified by `expected` (taken from `session()` when the user clicked).
+   * Closes the local session exactly as `logout()` and, only if that view is still the current instance, asks the
+   * server to revoke the credential that view held. If another live session is now current (identity changed in
+   * another tab, a double click, a stale view) nothing is closed, removed, cancelled or revoked: the click described a
+   * session that is no longer this browser's, and the answer is `superseded`. A 401 or any other forced logout never
+   * calls the server.
+   */
+  signOut(expected: SessionView): SignOutResult {
+    this.reconcile();
+    const { instanceId, generation } = this.state();
+    const sameView = instanceId === expected.instanceId && generation === expected.generation;
+    if (instanceId !== null && !sameView) return 'superseded';
+    // No session left: nothing to close, and a login the user may be starting here must not be cancelled by a stale click.
+    if (instanceId === null && !this.storageBlocked) return 'closed';
+    const token = this.record && sameView ? this.record.accessToken : null;
+    this.logout();
+    if (token === null) return 'closed';
+    const epoch = ++this.closeEpoch;
+    this.closing.set('pending');
+    this.revoke(token).subscribe(outcome => {
+      // A new login or an identity change invalidates this notice; the revocation itself already took effect.
+      if (this.closeEpoch === epoch) this.closing.set(outcome);
+    });
+    return 'closed';
+  }
+
+  /**
+   * One revocation request for the credential it is given, never for "the current" one: the interceptor sends exactly
+   * that bearer to the exact logout route and keeps the answer away from the failure handling of any session.
+   */
+  private revoke(token: string): Observable<RevocationResult> {
+    return this.http.post<void>(`${environment.apiUrl}/auth/logout`, null, { context: createRevocationContext(token) }).pipe(
+      timeout(LOGOUT_TIMEOUT_MS),
+      map((): RevocationResult => 'confirmed'),
+      catchError(error => of<RevocationResult>(error instanceof HttpErrorResponse && error.status === 401
+        ? 'rejected' : 'unconfirmed')),
+    );
+  }
+
+  /**
+   * Ends the server session of the credential a sign-in just replaced (ASVS 7.2.4), once and without retries. It does
+   * not touch the new session whatever the answer is; an unconfirmed result only raises a notice bound to the instance
+   * the sign-in installed. Independent of the login subscription, which may already be gone.
+   */
+  private revokeReplaced(token: string, installedInstance: string): void {
+    try {
+      this.revoke(token).subscribe(result => {
+        if (result === 'unconfirmed' && this.state().instanceId === installedInstance) {
+          this.unconfirmedReplacement.set(installedInstance);
+        }
+      });
+    } catch {
+      // The new session is already installed; an unsendable revocation must never turn it into a failed login.
+    }
+  }
+
+  /** The credential currently stored in this browser, in the v1 record or the legacy raw format, or null. */
+  private storedCredential(): string | null {
+    try {
+      return this.parseRecord(localStorage.getItem(this.tokenStorageKey))?.accessToken ?? null;
+    } catch {
+      return null;
+    }
+  }
+
   private ownsLogin(attempt: LoginAttempt): boolean {
     if (this.activeLogin !== attempt || this.state().generation !== attempt.generation) return false;
     try {
@@ -296,24 +431,37 @@ export class AuthService {
 
   private async commitLogin(attempt: LoginAttempt, accessToken: string): Promise<string | null> {
     if (!this.validToken(accessToken)) throw new BoundAuthSessionError();
+    let outcome: CommitOutcome;
     try {
-      const installed = await navigator.locks.request(this.tokenStorageKey, () => {
-        if (!this.ownsLogin(attempt)) return null;
+      outcome = await navigator.locks.request(this.tokenStorageKey, (): CommitOutcome => {
+        if (!this.ownsLogin(attempt)) return { kind: 'lost' };
+        // ownsLogin has just matched the stored value with the one this attempt started from, so what is stored now is
+        // exactly the credential the new one replaces. It is read here, under the lock, and nowhere else.
+        const stored = this.storedCredential();
+        // Only a different credential is a replacement. The real backend gives every sign-in its own server session, so
+        // the same bearer is not issued twice; if it ever came back it is installed as a new instance of the same
+        // credential, as before, and never revoked: revoking it would end the session that was just installed.
+        const replaced = stored === accessToken ? null : stored;
         const record: StoredSession = { version: 1, instanceId: crypto.randomUUID(), accessToken };
         const raw = JSON.stringify(record);
         localStorage.setItem(this.tokenStorageKey, raw);
         this.raw = raw;
         this.storageBlocked = false;
         this.install('verifying', undefined, record);
-        return this.state();
+        return { kind: 'installed', state: this.state(), replaced };
       });
-      if (!installed || this.state() !== installed) return null;
-      this.credentialChanged.next();
-      return this.getSessionId() && this.state().generation === installed.generation ? this.getSessionId() : null;
     } catch {
+      // Nothing was installed, so nothing was replaced and nothing is revoked.
       this.blockStorage(false);
       throw new BoundAuthSessionError();
     }
+    if (outcome.kind === 'lost') return null;
+    // Installed and the lock is released. The replaced credential is ended whatever happens next to this subscription
+    // or to a later generation; it is the credential this very install replaced, captured under the lock.
+    if (outcome.replaced !== null) this.revokeReplaced(outcome.replaced, outcome.state.instanceId!);
+    if (this.state() !== outcome.state) return null;
+    this.credentialChanged.next();
+    return this.getSessionId() && this.state().generation === outcome.state.generation ? this.getSessionId() : null;
   }
 
   private reconcile(external = false): void {
@@ -374,6 +522,10 @@ export class AuthService {
   }
 
   private install(phase: SessionPhase, reason: SessionReason | undefined, record: StoredSession | null): void {
+    if (record) {
+      this.closeEpoch++;
+      this.closing.set(null);
+    }
     this.record = record;
     this.verification = undefined;
     this.profile.set(null);

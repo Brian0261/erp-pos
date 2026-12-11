@@ -23,17 +23,19 @@ function verifyResults(report, mode = 'gate') {
   walk(report.suites);
   assert(!report.errors?.length && tests.length > 0, 'QA_EMPTY_OR_INVALID_REPORT');
   assert(tests.every(t => t.status === 'expected' && t.results.length === 1 && t.results[0].status === 'passed'), 'QA_FAILED_OR_SKIPPED');
-  if (mode === 'safety') assert(tests.length === 12, 'QA_SAFETY_TESTS_MISSING');
+  if (mode === 'safety') assert(tests.length === 15, 'QA_SAFETY_TESTS_MISSING');
   if (mode === 'gate') {
-    const required = tests.filter(t => ['public', 'authenticated'].includes(t.projectName));
+    const required = tests.filter(t => ['public', 'session', 'authenticated'].includes(t.projectName));
     const titles = new Set([
       '@no-write login page loads without transactional requests',
       '@no-write authenticated POS shell loads without transactional requests',
       '@no-write authenticated POS interactions stop before transactional writes',
+      '@no-write logout revokes the real session and the closed credential is rejected',
+      '@no-write replacing the stored session revokes only the replaced real session',
     ]);
-    assert(required.length === 3 && new Set(required.map(t => t.title)).size === 3
+    assert(required.length === 5 && new Set(required.map(t => t.title)).size === 5
       && required.every(t => titles.has(t.title))
-      && tests.filter(t => t.projectName === 'setup').length === 1 && tests.length === 4, 'QA_REQUIRED_TESTS_MISSING');
+      && tests.filter(t => t.projectName === 'setup').length === 1 && tests.length === 6, 'QA_REQUIRED_TESTS_MISSING');
   }
   return tests.length;
 }

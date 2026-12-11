@@ -239,6 +239,24 @@ public class GlobalExceptionHandler {
         return handleGeneric(ex, request);
     }
 
+    /**
+     * Metodo HTTP no permitido en una ruta existente: 405 con {@code Allow} (RFC 9110, 15.5.6) y el cuerpo de error
+     * sanitizado de siempre, en lugar del 500 generico. Las peticiones Storefront conservan su comportamiento previo.
+     */
+    @ExceptionHandler(org.springframework.web.HttpRequestMethodNotSupportedException.class)
+    public ResponseEntity<?> handleMethodNotSupported(org.springframework.web.HttpRequestMethodNotSupportedException ex,
+                                                      HttpServletRequest request) {
+        if (isStorefrontRequest(request)) {
+            return handleGeneric(ex, request);
+        }
+        ResponseEntity.BodyBuilder response = ResponseEntity.status(HttpStatus.METHOD_NOT_ALLOWED);
+        java.util.Set<org.springframework.http.HttpMethod> supported = ex.getSupportedHttpMethods();
+        if (supported != null && !supported.isEmpty()) {
+            response.allow(supported.toArray(new org.springframework.http.HttpMethod[0]));
+        }
+        return response.body(errorResponseFactory.build(request, HttpStatus.METHOD_NOT_ALLOWED, "Method not allowed"));
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<?> handleGeneric(Exception ex, HttpServletRequest request) {
         LOGGER.error("Unhandled exception while processing {} {}", request.getMethod(), request.getRequestURI(), ex);

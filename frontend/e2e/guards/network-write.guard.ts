@@ -14,7 +14,9 @@ export const READ_PATHS = new Set([
 export function allowedQaRequest(method: string, address: string): boolean {
   const url = new URL(address);
   if (url.origin !== QA_ORIGIN || url.username || url.password) return false;
-  if (method === "POST") return url.pathname === "/api/v1/auth/login" && !url.search;
+  // SEC-SESSION-1C: login and the exact logout (no query, no trailing slash, same origin, no userinfo) are the only writes.
+  // The raw address is checked as well: URL.search is "" for a bare "?", which must not pass as "no query".
+  if (method === "POST") return (url.pathname === "/api/v1/auth/login" || url.pathname === "/api/v1/auth/logout") && !/[?#]/.test(address);
   if (method !== "GET") return false;
   return !url.pathname.startsWith("/api") || READ_PATHS.has(url.pathname);
 }

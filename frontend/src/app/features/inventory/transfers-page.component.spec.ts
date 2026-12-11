@@ -200,6 +200,10 @@ describe("TransfersPageComponent confirmation ownership", () => {
     http.expectOne(r => r.method === "POST" && r.url.endsWith("/auth/login"))
       .flush({ accessToken: actorB, user: profile });
     await signedIn;
+    // SEC-SESSION-1C: the sign-in replaced A's credential, which is revoked with its own bearer.
+    const revoked = http.expectOne(r => r.method === "POST" && r.url.endsWith("/auth/logout"));
+    expect(revoked.request.headers.get("Authorization") === "Bearer " + actorA).toBe(true);
+    revoked.flush(null, { status: 204, statusText: "No Content" });
     await accept();
     http.expectNone(r => r.url.endsWith("/auth/me"));
     noDispatch();

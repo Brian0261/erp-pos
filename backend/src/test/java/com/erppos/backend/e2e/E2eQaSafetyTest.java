@@ -119,4 +119,28 @@ class E2eQaSafetyTest {
         filter.doFilter(new MockHttpServletRequest("POST", "/api/v1/auth/login"), response, chain);
         assertEquals(503, response.getStatus()); verifyNoInteractions(chain);
     }
+    /** SEC-SESSION-1C: the no-write backend accepts exactly one more write, the logout, and never with a query string. */
+    @Test void exactLogoutTraversesTheSecurityChainButVariantsNeverDo() throws Exception {
+        var filter = new E2eQaReadOnlyFilter(E2eQaConfiguration.Identity.from(environment()), mock(DataSource.class),
+                new AtomicBoolean(true), new ObjectMapper());
+        var exact = new MockHttpServletRequest("POST", "/api/v1/auth/logout");
+        var chain = mock(jakarta.servlet.FilterChain.class);
+        filter.doFilter(exact, new MockHttpServletResponse(), chain); verify(chain).doFilter(eq(exact), any());
+        assertTrue(E2eQaReadOnlyFilter.allowed("POST", "/api/v1/auth/logout"));
+        assertTrue(E2eQaReadOnlyFilter.allowed("POST", "/api/v1/auth/logout", null));
+        assertFalse(E2eQaReadOnlyFilter.allowed("POST", "/api/v1/auth/logout", ""));
+        assertFalse(E2eQaReadOnlyFilter.allowed("POST", "/api/v1/auth/logout", "sid=1"));
+        String[][] variants = {{"POST", "/api/v1/auth/logout/"}, {"POST", "/api/v1/auth/logout/all"}, {"POST", "/api/v1/auth/logout-all"},
+                {"GET", "/api/v1/auth/logout"}, {"PUT", "/api/v1/auth/logout"}, {"DELETE", "/api/v1/auth/logout"}, {"PATCH", "/api/v1/auth/logout"}};
+        for (String[] variant : variants) {
+            var request = new MockHttpServletRequest(variant[0], variant[1]); var response = new MockHttpServletResponse();
+            var denied = mock(jakarta.servlet.FilterChain.class);
+            filter.doFilter(request, response, denied);
+            assertEquals(405, response.getStatus(), variant[0] + " " + variant[1]); verifyNoInteractions(denied);
+        }
+        var withQuery = new MockHttpServletRequest("POST", "/api/v1/auth/logout"); withQuery.setQueryString("sid=1");
+        var response = new MockHttpServletResponse(); var denied = mock(jakarta.servlet.FilterChain.class);
+        filter.doFilter(withQuery, response, denied);
+        assertEquals(405, response.getStatus()); verifyNoInteractions(denied);
+    }
 }

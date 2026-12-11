@@ -39,9 +39,17 @@ describe('Frontend session instance', () => {
   });
 
   async function login(token: string) {
+    const replaced = auth.getToken();
     const done = firstValueFrom(auth.login(form));
     http.expectOne('/api/v1/auth/login').flush({ accessToken: token });
     await done;
+    // SEC-SESSION-1C: a sign-in over a different stored credential revokes the replaced one with its own bearer.
+    const revocations = http.match(r => r.method === 'POST' && r.url.endsWith('/auth/logout'));
+    expect(revocations).toHaveLength(replaced !== null && replaced !== token ? 1 : 0);
+    for (const revocation of revocations) {
+      expect(revocation.request.headers.get('Authorization')).toBe('Bearer ' + replaced);
+      revocation.flush(null, { status: 204, statusText: 'No Content' });
+    }
     const verified = firstValueFrom(auth.verifySession());
     http.expectOne('/api/v1/auth/me').flush(profile);
     await verified;

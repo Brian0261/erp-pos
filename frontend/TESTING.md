@@ -170,6 +170,113 @@ of the pull-request CI: whether it is required for a change follows the
 which is cumulative (T1 focal, T2 early integration, T3 frozen candidate, T4 remote
 CI). The remote run of a SHA is verified from its job log, not assumed.
 
+## Session revocation gates (SEC-SESSION-1C)
+
+Closing the session from the menu now revokes it on the server
+(`POST /api/v1/auth/logout`), and so does signing in over a stored session (the
+replaced credential is revoked with its own bearer). The gates keep their no-write
+posture; the only network write added to any allowlist is that exact request.
+Unit coverage: `auth.replacement.spec.ts` (new), `auth.signout.spec.ts` and
+`layout.component.spec.ts`, with the real interceptor, synthetic credentials and
+the Web Lock held from the test (no sleeps or retries).
+
+- **Focal gate** (mock transport): every `/api` call, the logout included, is
+  intercepted in the browser and recorded as an explicit request. Eight scenarios
+  were added to `session-ownership.no-write.spec.ts` (confirmed close, late
+  response that never touches a newer session, lost response reported as
+  unconfirmed, 401 on verification ends the session without calling logout, cold
+  start with a rejected credential lands on Login with the ended notice, signing
+  in over a stored session revokes only the replaced credential, an unconfirmed
+  replacement keeps the new session and shows the notice without retrying, and a
+  close requested from a view whose identity changed in another tab leaves the new
+  identity signed in); the confirmed close, the late response, the confirmed
+  replacement and the stale close are critical. Inventories: critical 40 to 44, full 237 to 245.
+  `pos-workspace.no-write.spec.ts` (UM-01) now asserts the single recorded
+  revocation request and the «Sesión cerrada.» notice.
+- **Auth gate** (real backend, ephemeral PostgreSQL): the guard allows only
+  `POST` to exactly `/api/v1/auth/logout` (no query, no fragment, no trailing
+  slash, no credentials in the URL, same origin). A new project `session` runs
+  `@no-write logout revokes the real session and the closed credential is
+  rejected`: it logs in with its own session (so the shared storage state is not
+  revoked), closes it and replays the closed token with a Node `fetch`, expecting
+  200 before and 401 after (the browser guard flags 401 responses, so the replay
+  is not made from the page). Inventory: 5 scenarios plus setup (the fifth, `@no-write replacing the stored
+  session revokes only the replaced real session`, signs in twice in the same
+  browser and checks, with Node `fetch` and booleans so that no bearer is printed:
+  the previous credential was valid, the new one differs, the revocation carried
+  the replaced credential and answered 204, the previous one then answers 401, the
+  new one 200 and an independent session of the same account 200; it then closes
+  through the menu as before), and 15 safety
+  tests (12 before, plus three covering the exact logout allowlist, real revocation scoped to the presented session, and 401 `invalid_token` for a
+  correctly signed token without a session or in the former format).
+  `safety-policy.cjs` requires the three projects and these titles.
+- **Commercial gate** (recovery, real backend): two flows can now emit the exact
+  logout POST (the user menu and the replacement of a stored session), so
+  revocations are counted apart from commercial writes. `posts` still excludes
+  login and logout, so every exact assertion on sales, operations, payments, cash,
+  stock and documents is untouched. `guardContext` accepts the exact logout only
+  when a scenario has claimed it first (`logout(page)` in
+  `e2e/helpers/recovery-commercial.ts`); an unclaimed one is aborted and flagged
+  `UNEXPECTED_REVOCATION`, a variant with query or userinfo stays
+  `UNAPPROVED_POST`, and the `qa` fixture flags `REVOCATION_ACCOUNTING_MISMATCH` if
+  a claimed revocation never fired or one was observed without a claim. For each
+  claimed revocation the helper asserts, in memory, that it carried the bearer of
+  the session that was closed and answered 204, then the 204, `no-store`, the
+  landing on `/login` and the 401 replay as before. E2E 5 declares exactly two
+  revocations (`expectRevocations(page, 2)`); no other scenario revokes (every
+  Commercial scenario starts from an empty browser, so none replaces a session).
+  Bearers are never written to reports or assertion messages. The backend side is
+  unchanged (`RecoveryQaFilter.java:112-114`, variants in
+  `RecoveryQaFilterTest.java:96-102`), and commercial state cannot change through
+  the logout.
+- `e2e/guards/dangerous-endpoints.ts` is unused and was not changed.
+- **Provenance of the Commercial gate on this Windows host.** The runner reads
+  Git only at `run-recovery.mjs` (`git rev-parse HEAD` and `git status`) to stamp
+  `summary.revision`; the staged frontend, the backend jar and the image are built
+  from the working-tree copy, never from Git. The short-root copy used locally
+  (`C:\Users\USUARIO\iq\erp-pos`) is an older independent clone, so the default
+  stamp showed its stale HEAD. An uncommitted candidate has no SHA of its own: the
+  honest stamp is the baseline HEAD with `dirty: true`. To get it without touching
+  any `.git`, launch the gate with `GIT_DIR` set to the real repository, `GIT_WORK_TREE`
+  set to the copy and `GIT_OPTIONAL_LOCKS=0`, after verifying that the copy is
+  byte-identical to the repository tree (excluding `.git`, `node_modules`,
+  `target`, `dist`, caches and logs). CI is unaffected: `ci.yml` asserts
+  `revision.commit == GITHUB_SHA` on a real checkout.
+
+Unit tests: 1214 cases in 58 suites (1183 in 57 before the replacement correction, 1132 in 56
+before SEC-SESSION-1C). New or extended: `auth.replacement.spec.ts` (new: exact revocation of
+the replaced credential, no revocation for a rejected, lost, cancelled, ownership-lost or
+storage-failed sign-in, the same bearer coming back, concurrent and consecutive replacements,
+late 204/401/403/429/500/503/lost answers, the 10 s timeout, component destruction and no 401
+recursion), `auth.signout.spec.ts` (stale view returns `'superseded'` and leaves the new
+identity stored, verifiable and in use), `jwt.interceptor.spec.ts` (revocation context: exact
+dispatch, 18 refused variants, no leakage, ordinary requests unaffected),
+`login.component.spec.ts` (pending, confirmed, 401, 503, lost and quota
+messages), `role.guard.spec.ts` and `layout.component.spec.ts`. Two historical
+expectations changed on purpose and are documented in the change record: closing
+from the menu now issues the revocation request, and the cold-start 401 case
+shows the ended notice. Six historical specs that sign in over a stored credential
+(`auth.service.spec.ts`, `session-ownership.spec.ts`, `transfers-page.component.spec.ts`,
+`login.component.spec.ts`, `low-stock-report-page.component.spec.ts` and
+`reports-dashboard-page.component.spec.ts`) now also assert and settle the revocation of
+the replaced credential with its own bearer (`http.verify()` flagged the new open
+request); none of their original assertions was removed or weakened, and the
+`session-ownership.spec.ts` helper fails if a sign-in over a different credential does
+not revoke exactly that credential.
+
+Backend counterparts (`./mvnw test`): `SessionTokenCodecTest`,
+`SessionSecurityConfigurationTest`, `SessionAdmissionServiceTest`,
+`AuthSessionPostgresIntegrationTest`, `AuthSessionConcurrencyIntegrationTest`,
+`AuthSessionStoreFailureIntegrationTest`, `AuthSessionTwoInstancesIntegrationTest`,
+`AuthSessionMigrationTest`, `AuthHttpContractIntegrationTest`,
+`AuthAuditLoggingIntegrationTest`, `SessionTouchDispatcherTest`,
+`AuthSessionPoolExhaustionIntegrationTest` (test-only pool of 2 with a 1.5 s acquisition
+timeout; it proves the fail-closed 503 and the recovery on release, not a 30 s wait: the
+ordinary configuration keeps the HikariCP default of 30 s, which the test only asserts and
+never waits out), `SessionCutoverSimulationIntegrationTest`
+(synthetic keys, no real runbook) and the extended `E2eQaSafetyTest` and
+`RecoveryQaFilterTest` (exact logout allowed, every variant denied).
+
 ## CI order
 
 For full runs, GitHub Actions reads Node from `frontend/.nvmrc`. The frontend

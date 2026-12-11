@@ -53,5 +53,24 @@ app:
     cors:
       allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:4200,http://127.0.0.1:4200}
     jwt:
-      secret: ${JWT_SECRET:change-this-secret-at-least-32-characters-long}
+      # JWT_SECRET es obligatorio y NO tiene valor por defecto: >= 32 bytes aleatorios de un CSPRNG, distinto por entorno.
+      # La aplicacion no arranca si falta, es corto o es un placeholder conocido.
+      secret: ${JWT_SECRET:}
+      # Expiracion ABSOLUTA de la sesion (ms). SEC-SESSION-1C: validada entre 15 y 60 minutos.
       expiration-ms: ${JWT_EXPIRATION:3600000}
+      issuer: ${JWT_ISSUER:inktoy-erp}
+      audience: ${JWT_AUDIENCE:inktoy-erp-api}
+    session:
+      idle-timeout: ${SESSION_IDLE_TIMEOUT:PT15M}
+      touch-interval: ${SESSION_TOUCH_INTERVAL:PT60S}
+      max-sessions-per-window: ${SESSION_QUOTA_MAX:60}
+      quota-window: ${SESSION_QUOTA_WINDOW:PT1H}
+      lock-timeout: PT2S
+      query-timeout: PT5S
+      cleanup:
+        enabled: true
+        interval: PT1H
+        batch-size: 500
+        max-batches: 20
+        session-retention: P30D
+        event-retention: P365D

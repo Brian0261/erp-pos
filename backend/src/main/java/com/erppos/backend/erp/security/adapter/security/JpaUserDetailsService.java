@@ -30,7 +30,8 @@ public class JpaUserDetailsService implements UserDetailsService {
                 user.getEmail(),
                 user.getPasswordHash(),
                 user.isActive(),
-                user.getRoles().stream().map(role -> role.getName()).collect(Collectors.toSet())
+                user.getRoles().stream().map(role -> role.getName()).collect(Collectors.toSet()),
+                user.getSecurityVersion()
         );
     }
 }

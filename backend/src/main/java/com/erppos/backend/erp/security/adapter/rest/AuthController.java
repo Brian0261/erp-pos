@@ -4,6 +4,7 @@ import com.erppos.backend.erp.security.application.AuthApplicationService;
 import com.erppos.backend.erp.security.application.AuthResult;
 import com.erppos.backend.erp.security.domain.SecurityUser;
 import jakarta.validation.Valid;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -27,12 +28,19 @@ public class AuthController {
     @PostMapping("/login")
     public ResponseEntity<LoginResponse> login(@Valid @RequestBody LoginRequest request) {
         AuthResult result = authApplicationService.login(request.usernameOrEmail(), request.password());
-        return ResponseEntity.ok(new LoginResponse(
+        return ResponseEntity.ok().header(HttpHeaders.CACHE_CONTROL, "no-store").body(new LoginResponse(
                 "Bearer",
                 result.accessToken(),
                 result.expiresAt(),
                 toUserResponse(result.user())
         ));
+    }
+
+    /** Revoca la sesion del principal autenticado (sin cuerpo ni identificadores del cliente). Idempotente. */
+    @PostMapping("/logout")
+    public ResponseEntity<Void> logout(Authentication authentication) {
+        authApplicationService.logout(authentication);
+        return ResponseEntity.noContent().header(HttpHeaders.CACHE_CONTROL, "no-store").build();
     }
 
     @GetMapping("/me")

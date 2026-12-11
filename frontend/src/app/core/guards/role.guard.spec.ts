@@ -312,6 +312,28 @@ describe("roleGuard session isolation", () => {
     http.expectNone(isProfile);
   });
 
+  it("cold start: a 401 while verifying lands in login with the session-ended notice", async () => {
+    await mount(false);
+    const logout = vi.spyOn(auth, "logout");
+    const { request, navigation } = await begin();
+    fail(request, 401);
+    await navigation;
+    show("/login", "Login stub");
+    expect(logout.mock.calls.map(call => call[0])).toEqual(["ended"]);
+    expect(router.lastSuccessfulNavigation()?.extras.state?.["sessionNotice"]).toBe("Tu sesión terminó. Vuelve a iniciar sesión.");
+    expect(auth.getToken()).toBeNull();
+    // Local retirement only: a server 401 never triggers a remote logout.
+    http.expectNone(r => r.url.endsWith("/auth/logout"));
+  });
+
+  it("cold start without a credential redirects to login without the ended notice", async () => {
+    setCredential(null);
+    await mount(false);
+    await router.navigateByUrl("/restricted");
+    show("/login", "Login stub");
+    expect(router.lastSuccessfulNavigation()?.extras.state?.["sessionNotice"]).toBeUndefined();
+  });
+
   it("cancels the outstanding HTTP request when a newer protected navigation replaces it", async () => {
     await mount();
     const logout = vi.spyOn(auth, "logout");

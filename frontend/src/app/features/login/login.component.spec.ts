@@ -213,6 +213,10 @@ describe('LoginComponent session ownership', () => {
     http.expectOne(me).flush(profile(b));
     expect(original.cancelled).toBe(true);
     expect(auth.getToken()).toBe(b);
+    // SEC-SESSION-1C: B replaced the stored credential, which is revoked with its own bearer; the cancelled A never installed.
+    const revoked = http.expectOne(r => r.method === 'POST' && r.url.endsWith('/auth/logout'));
+    expect(revoked.request.headers.get('Authorization')).toBe('Bearer ' + keep);
+    revoked.flush(null, { status: 204, statusText: 'No Content' });
   });
 
   it('the actual disabled form suppresses a second trusted Enter', async () => {
@@ -230,5 +234,84 @@ describe('LoginComponent session ownership', () => {
     http.expectNone(r => r.url.endsWith('/auth/login'));
     expect(trusted).toEqual([true,true]);
     req.flush(null,{status:401,statusText:'Synthetic error'});
+  });
+
+  // SEC-SESSION-1C: truthful sign-out notice and the login quota message.
+  const closingNotice = () => harness.routeNativeElement!.querySelector('[data-session-closing]');
+  const logoutPost = () => http.expectOne(r => r.method === 'POST' && r.url.endsWith('/auth/logout'));
+
+  async function signOutThenOpenLogin() {
+    localStorage.setItem(key, keep);
+    auth.getSessionId();
+    const { instanceId, generation } = auth.session();
+    auth.signOut({ instanceId, generation });
+    await loginPage();
+    await harness.fixture.whenStable();
+  }
+
+  it('shows a status notice while the server closure is pending and moves focus to the user field', async () => {
+    await signOutThenOpenLogin();
+    const notice = closingNotice()!;
+    expect(notice.getAttribute('role')).toBe('status');
+    expect(notice.textContent?.trim()).toBe('Cerrando la sesión en el servidor…');
+    expect(document.activeElement).toBe(harness.routeNativeElement!.querySelector('input[formcontrolname="usernameOrEmail"]'));
+    logoutPost().flush(null, { status: 204, statusText: 'No Content' });
+    await harness.fixture.whenStable();
+    expect(closingNotice()).toBe(notice); // same live region: the update is announced
+    expect(notice.textContent?.trim()).toBe('Sesión cerrada.');
+    expect(harness.routeNativeElement!.querySelectorAll('[role="status"]')).toHaveLength(1);
+  });
+
+  for (const outcome of [
+    { label: '401', respond: (r: ReturnType<typeof logoutPost>) => r.flush(null, { status: 401, statusText: 'Synthetic' }),
+      text: 'Sesión cerrada. El servidor ya no aceptaba esta sesión.' },
+    { label: '503', respond: (r: ReturnType<typeof logoutPost>) => r.flush(null, { status: 503, statusText: 'Synthetic' }),
+      text: 'Sesión cerrada en este navegador. No se pudo confirmar el cierre en el servidor. Si el equipo es compartido, avisa al administrador.' },
+    { label: 'a lost response', respond: (r: ReturnType<typeof logoutPost>) => r.error(new ProgressEvent('error')),
+      text: 'Sesión cerrada en este navegador. No se pudo confirmar el cierre en el servidor. Si el equipo es compartido, avisa al administrador.' },
+  ]) {
+    it('reports the outcome truthfully after ' + outcome.label, async () => {
+      await signOutThenOpenLogin();
+      outcome.respond(logoutPost());
+      await harness.fixture.whenStable();
+      expect(closingNotice()!.textContent?.trim()).toBe(outcome.text);
+      expect(auth.getToken()).toBeNull();
+    });
+  }
+
+  it('a successful new login removes the notice', async () => {
+    await signOutThenOpenLogin();
+    logoutPost().flush(null, { status: 204, statusText: 'No Content' });
+    await harness.fixture.whenStable();
+    expect(closingNotice()).not.toBeNull();
+    const fresh = await submit(b);
+    const done = ended('/dashboard');
+    fresh.flush(credential(b));
+    await done;
+    await harness.fixture.whenStable();
+    http.expectOne(me).flush(profile(b));
+    expect(auth.logoutMessage()).toBeNull();
+    expect(auth.getToken()).toBe(b);
+  });
+
+  it('shows the quota message on 429 and keeps the form usable', async () => {
+    const page = await loginPage();
+    const request = await submit();
+    request.flush(null, { status: 429, statusText: 'Synthetic', headers: { 'Retry-After': '120' } });
+    await harness.fixture.whenStable();
+    expect(harness.routeNativeElement!.querySelector('.error')?.textContent?.trim()).toBe(
+      'Se alcanzó el límite de inicios de sesión de esta cuenta. Espera unos minutos o avisa al administrador.');
+    expect(page.loading).toBe(false);
+  });
+
+  it('keeps the generic credential message on 401 and the connection message on 503', async () => {
+    const page = await loginPage();
+    (await submit()).flush(null, { status: 401, statusText: 'Synthetic' });
+    await harness.fixture.whenStable();
+    expect(harness.routeNativeElement!.querySelector('.error')?.textContent?.trim()).toBe('Credenciales invalidas');
+    (await submit()).flush(null, { status: 503, statusText: 'Synthetic' });
+    await harness.fixture.whenStable();
+    expect(harness.routeNativeElement!.querySelector('.error')?.textContent).toContain('No se pudo iniciar la sesión');
+    expect(page.loading).toBe(false);
   });
 });

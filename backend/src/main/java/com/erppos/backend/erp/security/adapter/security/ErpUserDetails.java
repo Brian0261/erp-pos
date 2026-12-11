@@ -19,14 +19,43 @@ public class ErpUserDetails implements UserDetails {
     private final String password;
     private final boolean active;
     private final Set<RoleName> roles;
+    private final UUID sessionId;
+    private final long securityVersion;
 
     public ErpUserDetails(UUID id, String username, String email, String password, boolean active, Set<RoleName> roles) {
+        this(id, username, email, password, active, roles, null, 0L);
+    }
+
+    /** Principal de login: lleva el hash (solo para verificar la contrasena) y la version leida con el. */
+    public ErpUserDetails(UUID id, String username, String email, String password, boolean active, Set<RoleName> roles,
+                          long securityVersion) {
+        this(id, username, email, password, active, roles, null, securityVersion);
+    }
+
+    private ErpUserDetails(UUID id, String username, String email, String password, boolean active, Set<RoleName> roles,
+                           UUID sessionId, long securityVersion) {
         this.id = id;
         this.username = username;
         this.email = email;
         this.password = password;
         this.active = active;
         this.roles = roles;
+        this.sessionId = sessionId;
+        this.securityVersion = securityVersion;
+    }
+
+    /** Principal de admision: sin hash de contrasena, con la sesion admitida y la version de seguridad vigente. */
+    public static ErpUserDetails forAdmittedSession(UUID id, String username, String email, Set<RoleName> roles,
+                                                    UUID sessionId, long securityVersion) {
+        return new ErpUserDetails(id, username, email, null, true, roles, sessionId, securityVersion);
+    }
+
+    public UUID getSessionId() {
+        return sessionId;
+    }
+
+    public long getSecurityVersion() {
+        return securityVersion;
     }
 
     public UUID getId() {
