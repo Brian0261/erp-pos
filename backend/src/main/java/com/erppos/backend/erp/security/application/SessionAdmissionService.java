@@ -20,7 +20,9 @@ import com.erppos.backend.erp.security.infrastructure.jwt.SessionTokenClaims;
 /**
  * Admision de una credencial ya validada criptograficamente: un unico SELECT (G1-G3) y, si la actividad cuenta y
  * es elegible, un touch posterior que no participa en la decision. Sin cache positiva ni locks durante la
- * ejecucion comercial.
+ * ejecucion comercial. El instante de evaluacion (y del touch) se toma DESPUES de leer la fila, de modo que la
+ * espera por una conexion o por el resultado nunca admite una sesion vencida durante esa espera; una operacion ya
+ * admitida legitimamente conserva su contrato vigente.
  */
 @Service
 public class SessionAdmissionService {
@@ -48,7 +50,6 @@ public class SessionAdmissionService {
     }
 
     public Admission admit(SessionTokenClaims claims, boolean countsAsActivity) {
-        Instant now = clock.instant();
         Optional<SessionRecord> found = store.find(claims.sessionId());
         if (found.isEmpty()) {
             return Admission.rejected(AdmissionDecision.NOT_FOUND);
@@ -59,6 +60,9 @@ public class SessionAdmissionService {
                 || !record.createdAt().truncatedTo(ChronoUnit.SECONDS).equals(claims.issuedAt())) {
             return Admission.rejected(AdmissionDecision.TOKEN_MISMATCH);
         }
+        // La vigencia se evalua con el instante posterior a la lectura: la espera de una conexion o del resultado no
+        // puede admitir una sesion que expiro mientras esperaba. Sigue siendo una sola consulta y una sola lectura del reloj.
+        Instant now = clock.instant();
         AdmissionDecision decision = SessionAdmissionPolicy.evaluate(record, now, policy);
         if (decision != AdmissionDecision.ADMITTED) {
             return Admission.rejected(decision);

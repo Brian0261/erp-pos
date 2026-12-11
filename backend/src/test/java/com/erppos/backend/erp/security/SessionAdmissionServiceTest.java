@@ -8,15 +8,18 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicReference;
 
 import org.junit.jupiter.api.Test;
 
@@ -25,6 +28,7 @@ import com.erppos.backend.erp.security.application.SessionAdmissionService;
 import com.erppos.backend.erp.security.application.SessionAdmissionService.Admission;
 import com.erppos.backend.erp.security.application.port.AuthSessionStore;
 import com.erppos.backend.erp.security.application.port.SessionStoreUnavailableException;
+import com.erppos.backend.erp.security.application.port.SessionTouchDispatcher;
 import com.erppos.backend.erp.security.domain.RoleName;
 import com.erppos.backend.erp.security.domain.session.AdmissionDecision;
 import com.erppos.backend.erp.security.domain.session.SessionRecord;
@@ -121,6 +125,109 @@ class SessionAdmissionServiceTest {
     void storeOutagePropagatesToTheFilterClassifier() {
         when(store.find(sid)).thenThrow(new SessionStoreUnavailableException("synthetic", null));
         org.junit.jupiter.api.Assertions.assertThrows(SessionStoreUnavailableException.class, () -> service.admit(claims(), true));
+    }
+
+    // ---------- P2 (PR #92): la vigencia se evalua DESPUES de leer la fila, no antes de esperar la lectura ----------
+
+    /** Reloj que avanza de forma determinista DENTRO de {@code store.find}: modela la espera de una conexion o de la consulta. */
+    private static final class SteppingClock extends Clock {
+        private final AtomicReference<Instant> now;
+
+        SteppingClock(Instant start) {
+            this.now = new AtomicReference<>(start);
+        }
+
+        void set(Instant instant) {
+            now.set(instant);
+        }
+
+        @Override
+        public ZoneId getZone() {
+            return ZoneOffset.UTC;
+        }
+
+        @Override
+        public Clock withZone(ZoneId zone) {
+            return this;
+        }
+
+        @Override
+        public Instant instant() {
+            return now.get();
+        }
+    }
+
+    private enum Limit { ABSOLUTE, IDLE }
+
+    /** Instante limite de ambos escenarios; la credencial es valida un segundo antes de iniciar la admision. */
+    private static final Instant LIMIT = NOW;
+
+    private Admission admitWhileTheReadMovesTheClock(Limit which, Instant duringTheRead, SessionTouchDispatcher dispatcher) {
+        // ABSOLUTE: expira en LIMIT y la inactividad no interviene. IDLE: la inactividad vence en LIMIT y la expiracion absoluta no.
+        Instant createdAt = which == Limit.ABSOLUTE ? LIMIT.minus(Duration.ofMinutes(60)) : LIMIT.minus(Duration.ofMinutes(25));
+        Instant lastSeen = which == Limit.ABSOLUTE ? LIMIT.minus(Duration.ofMinutes(2)) : LIMIT.minus(Duration.ofMinutes(15));
+        SessionRecord row = new SessionRecord(sid, user, 3, createdAt, lastSeen, createdAt.plus(Duration.ofMinutes(60)), null,
+                "synthetic-user", "synthetic@invalid.test", true, 3, Set.of(RoleName.CAJERO));
+        SteppingClock stepping = new SteppingClock(LIMIT.minusSeconds(1));
+        when(store.find(sid)).thenAnswer(invocation -> {
+            stepping.set(duringTheRead); // la espera por la conexion o por el resultado consume tiempo real
+            return Optional.of(row);
+        });
+        SessionAdmissionService waiting = new SessionAdmissionService(store, policy, stepping, new SecurityAuditLogger(), dispatcher);
+        return waiting.admit(new SessionTokenClaims(user, sid, createdAt, createdAt.plus(Duration.ofMinutes(60))), true);
+    }
+
+    @Test
+    void absoluteExpiryReachedWhileTheSessionIsFetchedIsRejectedWithoutPrincipalOrTouch() {
+        SessionTouchDispatcher dispatcher = mock(SessionTouchDispatcher.class);
+        Admission admission = admitWhileTheReadMovesTheClock(Limit.ABSOLUTE, LIMIT, dispatcher);
+        assertEquals(AdmissionDecision.EXPIRED_ABSOLUTE, admission.decision());
+        assertNull(admission.principal());
+        verifyNoInteractions(dispatcher);
+        verify(store, never()).touch(any());
+    }
+
+    @Test
+    void idleLimitReachedWhileTheSessionIsFetchedIsRejectedWithoutPrincipalOrTouch() {
+        SessionTouchDispatcher dispatcher = mock(SessionTouchDispatcher.class);
+        Admission admission = admitWhileTheReadMovesTheClock(Limit.IDLE, LIMIT, dispatcher);
+        assertEquals(AdmissionDecision.EXPIRED_IDLE, admission.decision());
+        assertNull(admission.principal());
+        verifyNoInteractions(dispatcher);
+        verify(store, never()).touch(any());
+    }
+
+    @Test
+    void bothExpiryLimitsAreStrictAroundTheInstantTheRowIsRead() {
+        for (Limit which : Limit.values()) {
+            AdmissionDecision expired = which == Limit.ABSOLUTE ? AdmissionDecision.EXPIRED_ABSOLUTE : AdmissionDecision.EXPIRED_IDLE;
+            SessionTouchDispatcher justBefore = mock(SessionTouchDispatcher.class);
+            Admission before = admitWhileTheReadMovesTheClock(which, LIMIT.minusNanos(1), justBefore);
+            assertEquals(AdmissionDecision.ADMITTED, before.decision(), which + ": one nanosecond before the limit is admitted");
+            verify(justBefore).touch(sid, LIMIT.minusNanos(1));
+
+            SessionTouchDispatcher exactly = mock(SessionTouchDispatcher.class);
+            Admission at = admitWhileTheReadMovesTheClock(which, LIMIT, exactly);
+            assertEquals(expired, at.decision(), which + ": exactly at the limit is rejected");
+            assertNull(at.principal());
+            verifyNoInteractions(exactly);
+
+            SessionTouchDispatcher after = mock(SessionTouchDispatcher.class);
+            Admission late = admitWhileTheReadMovesTheClock(which, LIMIT.plusSeconds(1), after);
+            assertEquals(expired, late.decision(), which + ": after the limit is rejected");
+            assertNull(late.principal());
+            verifyNoInteractions(after);
+        }
+    }
+
+    @Test
+    void theTouchOfAnAdmittedRequestCarriesTheInstantTakenAfterTheRead() {
+        SessionTouchDispatcher dispatcher = mock(SessionTouchDispatcher.class);
+        Instant startOfAdmission = LIMIT.minusSeconds(1);
+        Instant afterTheRead = LIMIT.minusNanos(1);
+        assertEquals(AdmissionDecision.ADMITTED, admitWhileTheReadMovesTheClock(Limit.ABSOLUTE, afterTheRead, dispatcher).decision());
+        verify(dispatcher).touch(sid, afterTheRead);
+        verify(dispatcher, never()).touch(sid, startOfAdmission); // nunca el instante previo a la consulta
     }
 
     private void assertRejected(Optional<SessionRecord> row, AdmissionDecision expected) {
