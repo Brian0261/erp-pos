@@ -26,6 +26,7 @@ import { POS_DRAFT_FORMAT_VERSION, PosDraftState, PosReceiptRecovery, PosStateSe
 import { PaymentLine, PosCartItem, PosReceiptType } from "./data/pos-ui.models";
 import { SalesService } from "./data/sales.service";
 import { isSalePreparationRejected, SaleOperation, SaleOperationsService } from "./data/sale-operations.service";
+import { classifyOperationFailure, classifyPosOperationState, documentStatusLabel, operationFailureMessage, operationReference } from "./data/operation-outcome";
 import { SaleOperationRecoveryComponent } from "./components/sale-operation-recovery.component";
 import { PosDialogFocusDirective } from "./components/pos-dialog-focus.directive";
 import { PosConfirmedDelivery, PosSaleNoteComponent } from "./internal-note/pos-sale-note.component";
@@ -75,6 +76,8 @@ interface ProductSearchScope {
   readonly cashPhase: CashPhase;
   readonly read: Subscription;
 }
+
+const RESULT_UNAVAILABLE_NOTICE = "Esta compra ya se registró, pero su detalle ya no está disponible; no repitas el cobro.";
 
 @Component({
     selector: "app-pos-page",
@@ -152,6 +155,7 @@ interface ProductSearchScope {
           @if (visibleRecoveryResult; as result) {
             <section #recoveryResultNotice class="ui-alert ui-alert--info" aria-label="Resultado de recuperación" tabindex="-1">
               <p role="status" aria-live="polite">Venta #{{ result.saleId }} recuperada y confirmada.</p>
+              <p><strong>Esta venta ya se registró (Venta #{{ result.saleId }}). No vuelvas a cobrarla.</strong></p>
               <p>{{ result.detail }}</p>
               <a class="ui-button ui-button--secondary" [routerLink]="['/ventas', result.saleId]">Ver venta #{{ result.saleId }}</a>
               <button type="button" class="ui-button ui-button--secondary" aria-label="Cerrar confirmación de recuperación" (click)="dismissRecoveryResult()">Cerrar aviso</button>
@@ -187,6 +191,13 @@ interface ProductSearchScope {
               @if (pendingSaleRequest && !preparationRejected) {
                 <p class="ui-alert ui-alert--warning" role="alert">{{ pendingPreparedVerified ? "Compra preparada, aún no confirmada. Reanuda o cancela explícitamente con su caja original." : "No se pudo confirmar el resultado de esta compra. No repitas el cobro. Comprueba la misma operación antes de reanudar o cancelar la preparación." }}</p>
               }
+              @if (pendingSaleRequest && !preparationRejected && !pendingPreparedVerified) {
+                <button type="button" class="ui-button ui-button--secondary"
+                  [disabled]="submitting" (click)="showRecentOperations()">Consultar ventas recientes</button>
+              }
+              @if (originalCashClosedNotice; as closed) {
+                <p class="ui-alert ui-alert--warning" role="alert">La caja original #{{ closed.cashId }} ya está cerrada. Esta preparación no puede cobrarse en otra caja. Comprueba el resultado de esta operación y no repitas el cobro; luego cancélala para revisar el carrito y confirma una compra nueva con tu caja abierta.</p>
+              }
               @if (pendingSaleRequest && preparationRejected) {
                 <p class="ui-alert ui-alert--warning" role="alert">El servidor rechazó la preparación antes de guardarla. No se registró una venta. Puedes descartarla explícitamente para corregir el carrito.</p>
               }
@@ -202,7 +213,7 @@ interface ProductSearchScope {
                 <button type="button" class="ui-button ui-button--secondary"
                   [disabled]="submitting" (click)="retryMissingPreparation()">Preparar la misma operación</button>
               }
-              @if (pendingSaleRequest && preparedOnServer && pendingPreparedVerified) {
+              @if (pendingSaleRequest && preparedOnServer && pendingPreparedVerified && !originalCashClosedNotice) {
                 <button type="button" class="ui-button ui-button--secondary"
                   [disabled]="submitting" (click)="confirmPreparedResume()">Reanudar preparación conservada</button>
               }
@@ -485,6 +496,14 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
   showGoToBillingAction = false;
   draftReviewMessage = "";
   priceReviewRequired = false;
+  // COMM-RECOVERY-1 (D4): only a read of the operation's original cash register that answers CLOSED proves its closure.
+  private originalCashClosed: { operationId: string; cashId: number } | null = null;
+  @ViewChild(SaleOperationRecoveryComponent) private operationsPanel?: SaleOperationRecoveryComponent;
+  get originalCashClosedNotice(): { operationId: string; cashId: number } | null {
+    const closed = this.originalCashClosed;
+    return closed && this.preparedOnServer && this.pendingSaleRequest?.operationId === closed.operationId ? closed : null;
+  }
+  showRecentOperations(): void { this.operationsPanel?.openRecent(); }
   @ViewChild("purchasePanel") private purchasePanel?: ElementRef<HTMLElement>;
   focusCart(): void {
     const panel = this.purchasePanel?.nativeElement;
@@ -1850,34 +1869,40 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
             if (!this.destroyed) this.changeDetector.markForCheck();
             return;
           }
-          const response = error as HttpErrorResponse;
-          const priceConflict = response.status === 409 && response.error?.code === "PRICE_CONFIRMATION_REQUIRED";
-          // A confirmed preparation survives checkout rejection; only a separate NOT_STORED certificate proves absence.
+          // A confirmed preparation survives any checkout answer; only a separate NOT_STORED certificate proves absence.
+          const outcome = classifyOperationFailure("checkout", error);
+          let priceReview: string | null = null;
+          if (outcome.kind === "PRICE_REVIEW") {
+            try {
+              priceReview = `Total confirmado S/ ${decimalText(moneyCents(outcome.conflict.confirmedTotal))}; total vigente ${outcome.conflict.proposedTotal === null ? 'requiere revisar descuentos' : 'S/ ' + decimalText(moneyCents(outcome.conflict.proposedTotal))}. ` +
+                outcome.conflict.changes.map(c => `Producto #${c.productId}: S/ ${decimalText(moneyCents(c.confirmedUnitPrice))} → S/ ${decimalText(moneyCents(c.currentUnitPrice))}.`).join(" ");
+            } catch { priceReview = null; }
+          }
+          const reviewOutcome = outcome.kind === "PRICE_REVIEW" && priceReview === null ? classifyOperationFailure("checkout", new HttpErrorResponse({ status: 500 })) : outcome;
           this.preparedOnServer = preparationConfirmed;
           if (this.preparationRejected) {
             // Reveal the explicit discard action without abandoning the certified rejected identity.
             this.isCheckoutModalOpen = false;
             this.isFullCartOpen = false;
           }
-          if (priceConflict) {
+          if (priceReview !== null) {
             this.pendingPreparedVerified = true;
             this.isCheckoutModalOpen = false;
             this.isFullCartOpen = false;
             this.priceReviewRequired = true;
             this.cart = this.cart.map(item => ({ ...item, requiresRevalidation: true }));
-            this.draftReviewMessage = `Total confirmado S/ ${decimalText(moneyCents(response.error.confirmedTotal))}; total vigente ${response.error.proposedTotal === null ? 'requiere revisar descuentos' : 'S/ ' + decimalText(moneyCents(response.error.proposedTotal))}. ` +
-              response.error.changes.map((c: { productId: number; confirmedUnitPrice: number; currentUnitPrice: number }) =>
-                `Producto #${c.productId}: S/ ${decimalText(moneyCents(c.confirmedUnitPrice))} → S/ ${decimalText(moneyCents(c.currentUnitPrice))}.`).join(" ");
+            this.draftReviewMessage = priceReview;
             this.bindRecovery(this.recoveryBinding?.originalCashId ?? null);
           }
           this.errorMessage = this.preparationRejected
             ? "La preparación fue rechazada antes de guardarse. No se registró una venta. Descártala para corregir el carrito."
             : !preparationConfirmed && !this.isAuthenticationRecoveryError(error)
             ? "No se confirmó la respuesta de preparación. No se envió el checkout. Consulta la misma operación en el servidor."
-            : this.isAuthenticationRecoveryError(error) ? new BoundAuthSessionError().message : toHttpErrorMessage(
-            error,
-            "No se pudo registrar la venta.",
-          );
+            : priceReview !== null ? toHttpErrorMessage(error, operationFailureMessage("checkout", outcome))
+            : operationFailureMessage("checkout", reviewOutcome);
+          if (preparationConfirmed && !this.preparationRejected && reviewOutcome.kind !== "SESSION" && reviewOutcome.kind !== "PRICE_REVIEW" && this.receiptRecovery?.operationId) {
+            this.verifyOriginalCash(this.receiptRecovery.operationId, this.recoveryBinding?.originalCashId ?? null);
+          }
           this.persistDraftState();
           this.changeDetector.markForCheck();
         },
@@ -1901,7 +1926,7 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
         this.submitting = false;
         this.preparationMissing = error instanceof HttpErrorResponse && error.status === 404;
         this.errorMessage = this.isAuthenticationRecoveryError(error) ? new BoundAuthSessionError().message
-          : this.preparationMissing ? "No se encontró una preparación propia. Puedes preparar explícitamente la misma identidad; no se ejecutó ningún cobro."
+          : this.preparationMissing ? "No se encontró esta operación en la consulta. Su resultado anterior no está confirmado. No repitas el cobro con una nueva operación."
           : toHttpErrorMessage(error, "No se pudo consultar el resultado. Conserva la misma operación.");
         this.changeDetector.markForCheck();
       },
@@ -2013,7 +2038,8 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
       this.warningMessage = "Operación histórica o de cotización: consulta su venta o abre su conversión original."; return false;
     }
     if (operation.state === "RESULT_UNAVAILABLE" || operation.state === "CANCELLED") {
-      this.errorMessage = operation.state === "CANCELLED" ? "Esta operación está cancelada y no puede reactivarse." : "El resultado fue retirado. Conserva la referencia para revisión; no repitas el cobro.";
+      this.errorMessage = operation.state === "CANCELLED" ? "Esta operación está cancelada: no puede ejecutarse ni reactivarse."
+        : `${RESULT_UNAVAILABLE_NOTICE} Referencia ${operationReference(operation.operationId)}.`;
       return false;
     }
     if ((operation.state === "PREPARED" && (!operation.command || operation.command.operationId !== operation.operationId
@@ -2120,10 +2146,37 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
     }
     this.bindRecovery(operation.cashRegisterSessionId);
     if (operation.state === "COMPLETED" && operation.saleId) {
-      this.rememberRecoveryResult(operation.saleId, operation.operationId, this.receiptRecoveryMessage);
+      this.rememberRecoveryResult(operation.saleId, operation.operationId, this.recoveredSaleDetail(operation));
     }
     this.persistDraftState();
     return true;
+  }
+
+  /** The registered sale and its fiscal document are reported separately; a local DRAFT is never a fiscal acceptance. */
+  private recoveredSaleDetail(operation: SaleOperation): string {
+    const base = this.receiptRecoveryMessage;
+    if (operation.receiptState !== "LOCATED" || !operation.documentId) return base;
+    const label = operation.documentStatus === "DRAFT" ? "Borrador local; pendiente de procesamiento fiscal" : documentStatusLabel(operation.documentStatus);
+    return label ? `${base} Comprobante #${operation.documentId}: ${label}.` : base;
+  }
+
+  /**
+   * COMM-RECOVERY-1 (D4): runs only after a checkout of a recovered preparation did not succeed (never on a plain adoption, so no
+   * extra request is made for a healthy recovery). Only a successful read of the operation's own original cash register answering
+   * CLOSED is claimed; any other answer or failure leaves the existing flow untouched and the preparation is never moved to another cash.
+   */
+  private verifyOriginalCash(operationId: string, cashId: number | null): void {
+    this.originalCashClosed = null;
+    const token = this.authService.getSessionId(), owner = this.currentUserId;
+    if (!cashId || !token || !owner) return;
+    this.subscriptions.add(defer(() => this.cashRegisterService.getById(cashId, createBoundAuthContext(token))).subscribe({
+      next: cash => {
+        if (this.destroyed || this.authService.getSessionId() !== token || this.currentUserId !== owner
+            || this.receiptRecovery?.operationId !== operationId || !this.preparedOnServer) return;
+        if (cash?.id === cashId && cash.status === "CLOSED") { this.originalCashClosed = { operationId, cashId }; this.changeDetector.markForCheck(); }
+      },
+      error: () => undefined,
+    }));
   }
 
   private bindRecovery(originalCashId: number | null): void {
@@ -2163,7 +2216,7 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
 
   confirmPreparedResume(): void {
     const payload = this.pendingSaleRequest;
-    if (!payload || !this.preparedOnServer || this.confirmingSale || this.submitting) return;
+    if (!payload || !this.preparedOnServer || this.confirmingSale || this.submitting || this.originalCashClosedNotice) return;
     const owner = this.authService.getSessionId();
     this.confirmingSale = true;
     void this.confirmDialog.confirm({ title: "Reanudar preparación", description: `Se ejecutará esta preparación con su caja e importes originales. Total S/ ${decimalText(moneyCents(payload.confirmedTotal))}.`,
@@ -2192,7 +2245,7 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
           },
           error: error => {
             this.submitting = false;
-            this.errorMessage = toHttpErrorMessage(error, "No se pudo cancelar. Consulta el resultado antes de continuar.");
+            this.errorMessage = operationFailureMessage("cancel", classifyOperationFailure("cancel", error));
             this.changeDetector.markForCheck();
           },
         }));
@@ -2209,32 +2262,90 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
     this.recoveryBinding = null;
     this.pendingPreparedVerified = false;
     this.cart = this.cart.map(item => ({ ...item, requiresRevalidation: true }));
-    this.warningMessage = "Preparación cancelada. Revisa precios antes de confirmar otra compra."; this.persistDraftState();
+    this.originalCashClosed = null;
+    this.warningMessage = "Preparación cancelada: no puede ejecutarse. Revisa precios antes de confirmar otra compra."; this.persistDraftState();
   }
 
+  /**
+   * COMM-RECOVERY-1 (D1): leaving never assumes what the server answers. Every state is classified against the frozen identity;
+   * a registered sale keeps its recovery context until an explicit second action and never triggers a checkout, a preparation
+   * or a document creation. An incompatible answer leaves cart, payments, references and identity untouched.
+   */
   leaveOperationInServer(): void {
-    if (this.submitting || !this.receiptRecovery?.operationId) return;
+    if (this.submitting || this.confirmingSale || !this.receiptRecovery?.operationId) return;
     if (!this.requireRecoveryBinding()) return;
-    const recovery = this.receiptRecovery;
+    const recovery = this.receiptRecovery, token = this.authService.getSessionId();
     this.submitting = true;
     this.subscriptions.add(this.withVerifiedIdentity(recovery, context => this.saleOperations.get(recovery.operationId!, context)).subscribe({
       next: operation => {
         this.submitting = false;
-        if (!this.requireRecoveryBinding() || !this.operationMatchesBinding(operation)) return;
-        if (!["PREPARED", "COMPLETED", "CANCELLED", "RESULT_UNAVAILABLE"].includes(operation.state)) return;
-        this.pendingSaleRequest = null; this.receiptRecovery = null; this.preparedOnServer = false; this.preparationMissing = false;
-        this.cart = []; this.payments = [{ paymentMethod: "CASH", amount: 0, reference: "" }]; this.lastSaleId = null;
-        this.recoveryBinding = null;
-        this.pendingPreparedVerified = false;
-        if (!this.foreignDraftPreserved) this.posStateService.clearAll(); this.warningMessage = "Operación conservada en Operaciones pendientes. Puedes preparar otra compra."; this.errorMessage = "";
+        void this.settleLeave(recovery, token, operation).finally(() => { if (!this.destroyed) this.changeDetector.markForCheck(); });
         this.changeDetector.markForCheck();
       },
       error: error => {
         this.submitting = false;
-        this.errorMessage = toHttpErrorMessage(error, "Verifica primero que la operación está conservada en el servidor.");
+        this.errorMessage = this.isAuthenticationRecoveryError(error) ? new BoundAuthSessionError().message
+          : "No se pudo verificar la operación en el servidor. Conserva esta compra, no repitas el cobro y vuelve a intentarlo.";
         this.changeDetector.markForCheck();
       },
     }));
+  }
+
+  private async settleLeave(recovery: PosReceiptRecovery, token: string | null, answer: unknown): Promise<void> {
+    const operationId = recovery.operationId!;
+    const state = classifyPosOperationState(answer, operationId);
+    if (state.kind === "INVALID") {
+      this.errorMessage = "No se pudo interpretar el estado de la operación. Conserva esta compra, no repitas el cobro y comprueba de nuevo.";
+      return;
+    }
+    const operation = answer as SaleOperation;
+    if (!this.requireRecoveryBinding() || !this.operationMatchesBinding(operation)) return;
+    const stillCurrent = () => !this.destroyed && !!token && this.authService.getSessionId() === token && this.receiptRecovery === recovery && this.requireRecoveryBinding();
+    // While the explicit release dialog is open no checkout, selection or cancellation may start (same guard as the resume dialog).
+    const ask = async (options: Parameters<ConfirmDialogService["confirm"]>[0]): Promise<boolean> => {
+      if (this.confirmingSale) return false;
+      this.confirmingSale = true;
+      try { return await this.confirmDialog.confirm(options); } finally { this.confirmingSale = false; }
+    };
+    switch (state.kind) {
+      case "COMPLETED": {
+        if (!recovery.saleId) { this.applyServerOperation(operation); this.focusRecoveryResult(); return; }
+        const pendingDocument = recovery.receiptType !== "TICKET";
+        const confirmed = await ask({ title: "Liberar este cobro registrado",
+          description: `Esta venta ya se registró (Venta #${state.saleId}). No vuelvas a cobrarla. Se liberará esta pantalla y podrás consultar la venta en Ventas.`
+            + (pendingDocument ? " El comprobante asociado conserva su estado actual y no se creará ni se reenviará al liberar." : ""),
+          confirmText: "Liberar y empezar otra venta", cancelText: "Conservar", variant: "warning" });
+        if (!confirmed || !stillCurrent()) return;
+        this.releaseRecoveredPurchase(`Venta #${state.saleId} ya registrada. No vuelvas a cobrarla.`);
+        return;
+      }
+      case "RESULT_UNAVAILABLE": {
+        const reference = operationReference(operationId);
+        this.errorMessage = `${RESULT_UNAVAILABLE_NOTICE} Referencia ${reference}.`;
+        const confirmed = await ask({ title: "Liberar una compra ya registrada",
+          description: `Esta operación ya se registró y su detalle ya no está disponible. No repitas el cobro. Referencia ${reference}. Si liberas esta pantalla conservarás solo esa referencia.`,
+          confirmText: "Liberar y empezar otra venta", cancelText: "Conservar", variant: "warning" });
+        if (!confirmed || !stillCurrent()) return;
+        this.releaseRecoveredPurchase(`Compra ya registrada, detalle no disponible. No repitas el cobro. Referencia ${reference}.`);
+        return;
+      }
+      case "CANCELLED":
+        this.onServerOperationCancelled(operation);
+        return;
+      case "PREPARED":
+        this.releaseRecoveredPurchase("Preparación conservada en Operaciones pendientes. Una consulta de preparación no prueba que no haya un cobro en curso: no repitas esta misma compra con otra operación.");
+        return;
+    }
+  }
+
+  private releaseRecoveredPurchase(warning: string): void {
+    this.pendingSaleRequest = null; this.receiptRecovery = null; this.preparedOnServer = false; this.preparationMissing = false;
+    this.cart = []; this.payments = [{ paymentMethod: "CASH", amount: 0, reference: "" }]; this.lastSaleId = null;
+    this.recoveryBinding = null;
+    this.originalCashClosed = null;
+    this.pendingPreparedVerified = false;
+    if (!this.foreignDraftPreserved) this.posStateService.clearAll();
+    this.warningMessage = warning; this.errorMessage = "";
   }
 
   private withVerifiedIdentity<T>(recovery: PosReceiptRecovery, request: (context: HttpContext) => Observable<T>): Observable<T> {
@@ -2539,17 +2650,20 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
     this.showGoToBillingAction = false;
     this.resetDraftAfterCheckout(true);
     this.changeDetector.markForCheck();
+    this.focusRecoveryResult();
+  }
+
+  private focusRecoveryResult(): void {
     const result = this.visibleRecoveryResult, fingerprint = this.recoveryDraftFingerprint();
-    if (result) {
-      afterNextRender(() => {
-        if (this.visibleRecoveryResult === result && fingerprint === this.recoveryDraftFingerprint()
-            && !this.isCheckoutModalOpen && !this.isFullCartOpen) {
-          const notice = this.recoveryResultNotice?.nativeElement;
-          notice?.focus({ preventScroll: true });
-          notice?.scrollIntoView({ block: "center" });
-        }
-      }, { injector: this.injector });
-    }
+    if (!result) return;
+    afterNextRender(() => {
+      if (this.visibleRecoveryResult === result && fingerprint === this.recoveryDraftFingerprint()
+          && !this.isCheckoutModalOpen && !this.isFullCartOpen) {
+        const notice = this.recoveryResultNotice?.nativeElement;
+        notice?.focus({ preventScroll: true });
+        notice?.scrollIntoView({ block: "center" });
+      }
+    }, { injector: this.injector });
   }
 
   get visibleRecoveryResult(): typeof this.recoveredResult {

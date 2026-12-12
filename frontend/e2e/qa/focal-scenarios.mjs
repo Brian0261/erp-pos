@@ -31,7 +31,7 @@ export const scenarioKey = (file, title) => file.replaceAll('\\', '/').split('/'
 // Update procedure: `playwright test --list` over FOCAL_SPECS shows the current identities; edit the row, then run
 // `pnpm run qa:selftest` (inventory consistency) and `pnpm run e2e:focal`.
 export const FOCAL_SCENARIOS = Object.freeze([
-  // pos-recovery-delivery.no-write.spec.ts (65)
+  // pos-recovery-delivery.no-write.spec.ts (71)
   ["pos-recovery-delivery.no-write.spec.ts", "PR11 P2-B recovered result stays visible and closing preserves the next purchase 1440"],
   ["pos-recovery-delivery.no-write.spec.ts", "PR11 P2-B recovered result stays visible and closing preserves the next purchase 390"],
   ["pos-recovery-delivery.no-write.spec.ts", "PR11 P2-B recovered result stays visible and closing preserves the next purchase 320"],
@@ -45,6 +45,12 @@ export const FOCAL_SCENARIOS = Object.freeze([
   ["pos-recovery-delivery.no-write.spec.ts", "P1 historical completed A stays read-only before and after navigating back to B"],
   ["pos-recovery-delivery.no-write.spec.ts", "P1 PREPARED A leaves B intact until explicit verified discard; resume remains separately confirmed"],
   ["pos-recovery-delivery.no-write.spec.ts", "P1 uncertain checkout keeps its UUID, blocks another recovery, and never opens a delivery"],
+  ["pos-recovery-delivery.no-write.spec.ts", "COMM-RECOVERY-1 a lost confirmed checkout names the uncertainty, blocks a second charge and offers recent sales only on request"],
+  ["pos-recovery-delivery.no-write.spec.ts", "COMM-RECOVERY-1 an isolated 404 on the operation lookup never claims that nothing was charged and keeps the same identity"],
+  ["pos-recovery-delivery.no-write.spec.ts", "COMM-RECOVERY-1 leaving a lost checkout the server already completed keeps the registered sale and releases only after a second confirmation"],
+  ["pos-recovery-delivery.no-write.spec.ts", "COMM-RECOVERY-1 a completed sale with a pending electronic document is reported separately and never creates the document"],
+  ["pos-recovery-delivery.no-write.spec.ts", "COMM-RECOVERY-1 recent sales stay reachable from an empty attention list after the browser lost its local state"],
+  ["pos-recovery-delivery.no-write.spec.ts", "COMM-RECOVERY-1 a late answer after an identity change never reaches the new identity"],
   ["pos-recovery-delivery.no-write.spec.ts", "P1 document error, pending and rejected states never become fiscal acceptance or repeat checkout"],
   ["pos-recovery-delivery.no-write.spec.ts", "P1 inverse order: a lost document response handled before the note read leaves a recoverable note, the confirmed sale and no second checkout"],
   ["pos-recovery-delivery.no-write.spec.ts", "P1 document read 5xx leaves the confirmed sale unverified without fiscal acceptance or repeated checkout"],

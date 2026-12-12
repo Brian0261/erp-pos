@@ -7,7 +7,7 @@ import { provideRouter } from "@angular/router";
 import { EMPTY, of, Subject, throwError } from "rxjs";
 import { AuthService } from "../../core/auth/auth.service";
 import { createMockedAuthDouble, type MockedAuthDouble } from "../../core/auth/testing/auth-double";
-import { BOUND_AUTH_CREDENTIALS } from "../../core/auth/bound-auth-context";
+import { BOUND_AUTH_CREDENTIALS, BoundAuthSessionError } from "../../core/auth/bound-auth-context";
 import { ConfirmDialogService } from "../../shared/dialogs/confirm-dialog.service";
 import { BillingSeriesService } from "../billing/data/billing-series.service";
 import { ElectronicDocumentService } from "../billing/data/electronic-document.service";
@@ -17,7 +17,7 @@ import { PosService } from "./data/pos.service";
 import { PosStateService } from "./data/pos-state.service";
 import { SaleOperation, SaleOperationsService } from "./data/sale-operations.service";
 import { SalesService } from "./data/sales.service";
-import { SaleResponse } from "./data/sales.models";
+import { CashRegisterResponse, SaleResponse } from "./data/sales.models";
 import { PosPageComponent } from "./pos-page.component";
 import { createOperationDouble, preparedOperation } from "./testing/sale-operation-double";
 
@@ -29,6 +29,7 @@ describe("A durable POS recovery", () => {
   let documents: Mocked<Pick<ElectronicDocumentService, "createFromSale" | "listBySaleId" | "generateXml" | "sign" | "send">>;
   let confirm: Mocked<Pick<ConfirmDialogService, "confirm">>;
   let http: HttpTestingController;
+  let cashApi: { current: () => unknown; getById: MockInstance<CashRegisterService["getById"]> };
   let token: string | null;
   let interval: MockInstance<typeof window.setInterval>;
   let clearedInterval: MockInstance<typeof window.clearInterval>;
@@ -62,11 +63,13 @@ describe("A durable POS recovery", () => {
       send: vi.fn<ElectronicDocumentService["send"]>(),
     };
     confirm = { confirm: vi.fn<ConfirmDialogService["confirm"]>().mockReturnValue(Promise.resolve(true)) };
+    cashApi = { current: () => of({ id: 7, status: "OPEN" }),
+      getById: vi.fn<CashRegisterService["getById"]>().mockReturnValue(of({ id: 7, status: "OPEN" } as unknown as CashRegisterResponse)) };
     await TestBed.configureTestingModule({ imports: [PosPageComponent], providers: [provideZonelessChangeDetection(), provideRouter([]), provideHttpClient(), provideHttpClientTesting(),
       { provide: AuthService, useValue: auth },
       { provide: SaleOperationsService, useValue: operations }, { provide: SalesService, useValue: sales },
       { provide: WarehouseService, useValue: { list: () => of([{ id: 1, active: true, name: "Synthetic", code: "QA" }]) } },
-      { provide: CashRegisterService, useValue: { current: () => of({ id: 7, status: "OPEN" }) } },
+      { provide: CashRegisterService, useValue: cashApi },
       { provide: PosService, useValue: { search: () => of([]), snapshot: () => of([{ productId: 101, salePrice: 12, stockAvailable: 10, quantityPolicy: "WHOLE" }]) } },
       { provide: ConfirmDialogService, useValue: confirm }, { provide: BillingSeriesService, useValue: { list: () => of([]) } },
       { provide: ElectronicDocumentService, useValue: documents },
@@ -543,5 +546,267 @@ describe("A durable POS recovery", () => {
     expect(view.querySelector("app-pos-cart-item")).toBeNull();
     expect(page.cart).toHaveLength(0);
     expect(sales.create).not.toHaveBeenCalled();
+  });
+  describe("COMM-RECOVERY-1", () => {
+    const UNCERTAIN = "No se pudo confirmar si la venta se registró. No repitas el cobro. Comprueba el resultado de esta operación.";
+    const text = () => fixture.nativeElement.textContent as string;
+    const notice = () => fixture.nativeElement.querySelector('[aria-label="Resultado de recuperación"]') as HTMLElement | null;
+    const lose = async (error: unknown = new HttpErrorResponse({ status: 0 })) => {
+      sales.create.mockReturnValue(throwError(() => error)); page.finalizeSale(); await settle();
+      confirm.confirm.mockClear();
+      return page.pendingSaleRequest!.operationId;
+    };
+    const registered = (operationId: string, extra: Partial<SaleOperation> = {}): SaleOperation =>
+      ({ ...existing("COMPLETED"), operationId, command: null, ...extra });
+    const untouched = () => {
+      expect(sales.create).toHaveBeenCalledTimes(1); expect(operations.prepare).toHaveBeenCalledTimes(1);
+      expect(documents.createFromSale).not.toHaveBeenCalled();
+    };
+    const button = (label: string) => (Array.from(fixture.nativeElement.querySelectorAll("button")) as HTMLButtonElement[])
+      .find(candidate => candidate.textContent?.trim() === label);
+
+    it("an isolated 404 on the operation lookup never claims that nothing was charged", async () => {
+      operations.prepare.mockReturnValue(rejected(0)); page.finalizeSale(); await settle();
+      const identity = page.pendingSaleRequest!.operationId, cart = page.cart.length, payments = JSON.stringify(page.payments);
+      operations.get.mockReturnValue(rejected(404)); page.finalizeSale(); await settle();
+      const expected = "No se encontró esta operación en la consulta. Su resultado anterior no está confirmado. No repitas el cobro con una nueva operación.";
+      expect(page.errorMessage).toBe(expected); expect(text()).toContain(expected);
+      expect(text()).not.toMatch(/no se ejecut|ning[uú]n cobro|no se cobr|no se registr/i);
+      expect(button("Preparar la misma operación")).toBeDefined();
+      expect(page.preparationMissing).toBe(true); expect(page.preparationRejected).toBe(false);
+      expect(page.pendingSaleRequest!.operationId).toBe(identity); expect(page.receiptRecovery?.operationId).toBe(identity);
+      expect(page.cart.length).toBe(cart); expect(JSON.stringify(page.payments)).toBe(payments);
+      expect(operations.prepare).toHaveBeenCalledTimes(1); expect(sales.create).not.toHaveBeenCalled();
+      page.discardRejectedPreparation(); await settle(); expect(page.pendingSaleRequest!.operationId).toBe(identity);
+      // the explicit same-identity preparation stays available and keeps the same operation id
+      sales.create.mockReturnValue(rejected(0)); page.retryMissingPreparation(); await settle();
+      expect(confirm.confirm).toHaveBeenCalled(); expect(operations.prepare).toHaveBeenCalledTimes(2);
+      expect(JSON.stringify(operations.prepare.mock.calls[1])).toContain(identity);
+      for (const call of sales.create.mock.calls) expect(call[0].operationId).toBe(identity);
+    });
+    describe("D2 classification of checkout outcomes", () => {
+      for (const [label, status] of [["network", 0], ["timeout", 408], ["throttled", 429], ["server", 500], ["bad gateway", 502],
+        ["unavailable", 503], ["gateway timeout", 504]] as const) {
+        it("treats " + label + " (" + status + ") as uncertain and never as a failed sale", async () => {
+          await lose(new HttpErrorResponse({ status, error: { message: "Synthetic upstream detail" } }));
+          expect(text()).toContain(UNCERTAIN); expect(text()).not.toContain("No se pudo registrar la venta");
+          expect(text()).not.toContain("Synthetic upstream detail"); expect(text()).not.toContain("No hay conexion");
+          expect(page.pendingSaleRequest).not.toBeNull(); expect(page.preparedOnServer).toBe(true); untouched();
+        });
+      }
+      for (const [label, status, body] of [["an application 404", 404, { message: "Server detail marker" }], ["an application 400", 400, { message: "Server detail marker" }],
+        ["an application 422", 422, { message: "Server detail marker" }], ["an uncoded 409", 409, { message: "Server detail marker" }],
+        ["an unknown coded 409", 409, { code: "SYNTHETIC_UNKNOWN", message: "Server detail marker" }], ["an HTML body", 502, "<html>gateway</html>"],
+        ["an empty 200-class parse failure", 500, null]] as const) {
+        it("keeps " + label + " uncertain and keeps the frozen identity", async () => {
+          const id = await lose(new HttpErrorResponse({ status, error: body }));
+          expect(text()).toContain(UNCERTAIN); expect(text()).not.toContain("Server detail marker");
+          expect(page.pendingSaleRequest?.operationId).toBe(id); untouched();
+        });
+      }
+      it("does not read OPERATION_BUSY as proof that no execution is running", async () => {
+        const id = await lose(new HttpErrorResponse({ status: 409, error: { code: "OPERATION_BUSY", message: "Server detail marker" } }));
+        expect(text()).toContain("La operación está ocupada y podría estar ejecutándose. No repitas el cobro. Comprueba el resultado de esta operación.");
+        expect(page.pendingSaleRequest?.operationId).toBe(id); untouched();
+      });
+      it("never presents a registered or purged result as a rejected sale", async () => {
+        await lose(new HttpErrorResponse({ status: 409, error: { code: "OPERATION_RESULT_UNAVAILABLE", message: "Server detail marker" } }));
+        expect(text()).toContain("Esta compra ya se registró, pero su detalle ya no está disponible; no repitas el cobro.");
+        expect(text()).not.toMatch(/rechaz|no se registró/i); expect(page.pendingSaleRequest).not.toBeNull(); untouched();
+      });
+      it("states that a cancelled preparation cannot execute without claiming anything else", async () => {
+        await lose(new HttpErrorResponse({ status: 409, error: { code: "OPERATION_CANCELLED", message: "Server detail marker" } }));
+        expect(text()).toContain("Esta preparación fue cancelada y no puede ejecutarse."); expect(page.pendingSaleRequest).not.toBeNull(); untouched();
+      });
+      it("limits mismatch and missing-preparation answers to the request that produced them", async () => {
+        await lose(new HttpErrorResponse({ status: 409, error: { code: "OPERATION_CONTENT_MISMATCH", message: "Server detail marker" } }));
+        expect(text()).toContain("esa solicitud no se aplicó"); expect(text()).toContain("No repitas el cobro"); expect(text()).not.toContain("No se pudo registrar la venta");
+        expect(page.pendingSaleRequest).not.toBeNull(); untouched();
+      });
+      it("keeps a malformed price conflict uncertain instead of throwing", async () => {
+        const id = await lose(new HttpErrorResponse({ status: 409, error: { code: "PRICE_CONFIRMATION_REQUIRED", confirmedTotal: 10 } }));
+        expect(text()).toContain(UNCERTAIN); expect(page.priceReviewRequired).toBe(false); expect(page.pendingSaleRequest?.operationId).toBe(id); untouched();
+      });
+      it("keeps a non-HTTP failure after a confirmed preparation uncertain", async () => {
+        await lose(new Error("Synthetic internal failure"));
+        expect(text()).toContain(UNCERTAIN); expect(text()).not.toContain("Synthetic internal failure"); untouched();
+      });
+      it("keeps the existing session wording for a bound-session failure around the checkout", async () => {
+        sales.create.mockReturnValue(throwError(() => new BoundAuthSessionError())); page.finalizeSale(); await settle();
+        expect(text()).toContain(new BoundAuthSessionError().message); expect(text()).not.toContain("No se pudo registrar la venta");
+        expect(page.pendingSaleRequest).not.toBeNull(); untouched();
+      });
+      it("keeps the prepare-stage message when only the preparation response was lost", async () => {
+        operations.prepare.mockReturnValue(rejected(503)); page.finalizeSale(); await settle();
+        expect(text()).toContain("No se confirmó la respuesta de preparación. No se envió el checkout."); expect(sales.create).not.toHaveBeenCalled();
+        expect(page.pendingSaleRequest).not.toBeNull();
+      });
+      it("never retries a commercial mutation automatically after an uncertain answer", async () => {
+        await lose(new HttpErrorResponse({ status: 503 })); await settle(); await fixture.whenStable();
+        expect(sales.create).toHaveBeenCalledTimes(1); expect(operations.prepare).toHaveBeenCalledTimes(1);
+      });
+    });
+
+    describe("D1 leaving a pending operation", () => {
+      it("keeps the context and forbids a second charge when the server reports COMPLETED", async () => {
+        const id = await lose(); const lines = page.cart.length, payments = structuredClone(page.payments);
+        operations.get.mockReturnValue(of(registered(id)));
+        page.leaveOperationInServer(); await settle();
+        expect(notice()?.textContent).toContain("Esta venta ya se registró (Venta #77). No vuelvas a cobrarla.");
+        expect(text()).not.toContain("Operación conservada en Operaciones pendientes");
+        expect(page.pendingSaleRequest).toBeNull(); expect(page.receiptRecovery).toMatchObject({ operationId: id, saleId: 77 });
+        expect(page.cart).toHaveLength(lines); expect(page.payments).toStrictEqual(payments);
+        expect(notice()?.querySelector("a")?.getAttribute("href")).toBe("/ventas/77");
+        expect(document.activeElement).toBe(notice()); expect(page.checkoutButtonLabel).toBe("FINALIZAR RECUPERACIÓN");
+        untouched();
+        page.finalizeSale(); await settle();
+        expect(page.cart).toStrictEqual([]); expect(page.receiptRecovery).toBeNull(); untouched();
+      });
+      it("releases a registered sale only after a second explicit confirmation that repeats the warning", async () => {
+        const id = await lose(); operations.get.mockReturnValue(of(registered(id)));
+        page.leaveOperationInServer(); await settle(); expect(confirm.confirm).not.toHaveBeenCalled();
+        confirm.confirm.mockReturnValueOnce(Promise.resolve(false)); page.leaveOperationInServer(); await settle();
+        expect(confirm.confirm).toHaveBeenCalledTimes(1);
+        expect(confirm.confirm.mock.calls[0][0].description).toContain("No vuelvas a cobrarla");
+        expect(page.receiptRecovery?.saleId).toBe(77); expect(page.cart).toHaveLength(1);
+        page.leaveOperationInServer(); await settle();
+        expect(page.receiptRecovery).toBeNull(); expect(page.cart).toStrictEqual([]); expect(notice()?.textContent).toContain("No vuelvas a cobrarla"); untouched();
+      });
+      it("blocks any checkout, selection or second release while the release dialog is open", async () => {
+        const id = await lose(); operations.get.mockReturnValue(of(registered(id))); page.leaveOperationInServer(); await settle();
+        let answer!: (value: boolean) => void; confirm.confirm.mockReturnValueOnce(new Promise<boolean>(resolve => { answer = resolve; }));
+        page.leaveOperationInServer(); await settle();
+        const calls = operations.get.mock.calls.length; page.finalizeSale(); page.leaveOperationInServer(); page.selectServerOperation(existing(), false); await settle();
+        expect(confirm.confirm).toHaveBeenCalledTimes(1); expect(operations.get.mock.calls.length).toBe(calls); untouched();
+        answer(false); await settle(); expect(page.receiptRecovery?.saleId).toBe(77);
+        page.leaveOperationInServer(); await settle(); expect(confirm.confirm).toHaveBeenCalledTimes(2);
+      });
+      it("separates the registered sale from a pending electronic document and never creates it", async () => {
+        const id = await lose();
+        operations.get.mockReturnValue(of(registered(id, { receiptState: "PENDING", receiptIntent: { receiptType: "RECEIPT",
+          payload: { documentType: "RECEIPT", billingSeriesId: 21, customerName: null, customerDocument: null } } })));
+        page.leaveOperationInServer(); await settle();
+        expect(notice()?.textContent).toContain("No vuelvas a cobrarla"); expect(notice()?.textContent).toContain("Comprobante pendiente de creación");
+        expect(page.receiptRecovery?.creationState).toBe("NOT_STARTED"); expect(page.receiptRecovery?.saleId).toBe(77);
+        page.leaveOperationInServer(); await settle();
+        expect(confirm.confirm.mock.calls.at(-1)![0].description).toContain("comprobante");
+        untouched();
+      });
+      it("shows a located DRAFT as a local draft and never as fiscal acceptance", async () => {
+        const id = await lose();
+        operations.get.mockReturnValue(of(registered(id, { receiptState: "LOCATED", documentId: 901, documentStatus: "DRAFT",
+          receiptIntent: { receiptType: "INVOICE", payload: null } })));
+        page.leaveOperationInServer(); await settle();
+        expect(notice()?.textContent).toContain("Borrador local; pendiente de procesamiento fiscal");
+        expect(notice()?.textContent).toContain("No vuelvas a cobrarla"); expect(notice()?.textContent).not.toMatch(/aceptad[oa] por|aceptación confirmada/i);
+        untouched();
+      });
+      it("keeps an unavailable result visible, asks before releasing and keeps a verifiable reference", async () => {
+        const id = await lose(); operations.get.mockReturnValue(of({ ...existing("RESULT_UNAVAILABLE"), operationId: id, command: null }));
+        confirm.confirm.mockReturnValueOnce(Promise.resolve(false)); page.leaveOperationInServer(); await settle();
+        expect(page.errorMessage).toContain("ya se registró"); expect(page.errorMessage).toContain("detalle ya no está disponible");
+        expect(page.errorMessage).toContain("no repitas el cobro"); expect(text()).not.toContain("Todavía no sabemos");
+        expect(confirm.confirm.mock.calls[0][0].description).toContain("No repitas el cobro");
+        expect(confirm.confirm.mock.calls[0][0].description).toContain(id.slice(0, 8));
+        expect(page.pendingSaleRequest?.operationId).toBe(id); expect(page.cart).toHaveLength(1);
+        page.leaveOperationInServer(); await settle();
+        expect(page.pendingSaleRequest).toBeNull(); expect(page.receiptRecovery).toBeNull(); expect(page.cart).toStrictEqual([]);
+        expect(page.warningMessage).toContain("No repitas el cobro"); expect(page.warningMessage).toContain(id.slice(0, 8)); untouched();
+      });
+      it("states that a cancelled preparation cannot execute and reuses the explicit revalidation", async () => {
+        const id = await lose(); operations.get.mockReturnValue(of({ ...existing("CANCELLED"), operationId: id, command: null }));
+        page.leaveOperationInServer(); await settle();
+        expect(text()).toContain("Preparación cancelada: no puede ejecutarse"); expect(text()).not.toContain("Operación conservada en Operaciones pendientes");
+        expect(page.pendingSaleRequest).toBeNull(); expect(page.receiptRecovery).toBeNull();
+        expect(page.cart).toHaveLength(1); expect(page.cart.every(item => item.requiresRevalidation)).toBe(true); untouched();
+      });
+      it("keeps a PREPARED operation durable, releases the screen and warns that it proves nothing about a running checkout", async () => {
+        const id = await lose();
+        page.leaveOperationInServer(); await settle();
+        expect(page.warningMessage).toContain("Preparación conservada en Operaciones pendientes");
+        expect(page.warningMessage).toContain("no repitas esta misma compra con otra operación");
+        expect(page.warningMessage).not.toMatch(/no se registr|no se cobr/i);
+        expect(page.pendingSaleRequest).toBeNull(); expect(page.cart).toStrictEqual([]); untouched();
+        expect(id).toMatch(/^[0-9a-f-]{36}$/);
+      });
+      const invalid: Array<[string, (id: string) => unknown]> = [
+        ["another operation", () => registered("00000000-0000-4000-8000-0000000000ff")],
+        ["a quote origin", id => ({ ...registered(id), origin: "QUOTE", quoteId: 5 })],
+        ["a legacy protocol", id => ({ ...registered(id), protocolVersion: 0, origin: "LEGACY" })],
+        ["an unknown state", id => ({ ...registered(id), state: "RETIRED" })],
+        ["a completed state without a sale", id => ({ ...registered(id), saleId: null })],
+        ["a prepared state with a sale", id => ({ ...existing("PREPARED"), operationId: id, saleId: 77 })],
+        ["another cash register", id => registered(id, { cashRegisterSessionId: 99 })],
+        ["an empty body", () => null],
+      ];
+      for (const [label, build] of invalid) {
+        it("keeps every local field untouched for " + label, async () => {
+          const id = await lose(); const request = page.pendingSaleRequest, recovery = page.receiptRecovery;
+          const cart = structuredClone(page.cart), payments = structuredClone(page.payments);
+          operations.get.mockReturnValue(of(build(id) as SaleOperation));
+          page.leaveOperationInServer(); await settle();
+          expect(page.pendingSaleRequest).toBe(request); expect(page.receiptRecovery).toBe(recovery);
+          expect(page.cart).toStrictEqual(cart); expect(page.payments).toStrictEqual(payments);
+          expect(page.errorMessage).not.toBe(""); expect(confirm.confirm).not.toHaveBeenCalled(); untouched();
+        });
+      }
+      it("does not apply a late answer after the credential changed", async () => {
+        const id = await lose(); const response = new Subject<SaleOperation>(); operations.get.mockReturnValue(response);
+        page.leaveOperationInServer(); token = "synthetic-other-credential";
+        response.next(registered(id)); response.complete(); await settle();
+        expect(page.visibleRecoveryResult).toBeNull(); expect(page.receiptRecovery?.saleId ?? null).toBeNull();
+        expect(page.pendingSaleRequest?.operationId).toBe(id); untouched();
+      });
+    });
+
+    describe("D4 original cash register", () => {
+      const closedCash = { id: 7, status: "CLOSED" } as unknown as CashRegisterResponse;
+      beforeEach(() => { page.cart = []; page.payments = [{ paymentMethod: "CASH", amount: 0, reference: "" }]; });
+      const adoptAndFail = async (answer: unknown, failure: unknown = new HttpErrorResponse({ status: 409, error: { message: "Cash register session is not OPEN" } })) => {
+        const operation = existing(); operations.get.mockReturnValue(of(operation));
+        page.selectServerOperation(operation, false); await settle();
+        expect(cashApi.getById).not.toHaveBeenCalled();
+        cashApi.getById.mockReturnValue(answer as never); sales.create.mockReturnValue(throwError(() => failure));
+        page.confirmPreparedResume(); await settle();
+      };
+      // After an uncertain failure the main action is COMPROBAR RESULTADO; the resume/cancel actions return once the same operation is read.
+      const verifyAgain = async () => { operations.get.mockReturnValue(of(existing())); page.finalizeSale(); await settle(); };
+      it("makes no cash request while a recovered preparation is only adopted", async () => {
+        const operation = existing(); operations.get.mockReturnValue(of(operation)); page.selectServerOperation(operation, false); await settle();
+        expect(cashApi.getById).not.toHaveBeenCalled(); expect(button("Reanudar preparación conservada")).toBeDefined();
+      });
+      it("explains a verified closed original cash register and withholds the resume action", async () => {
+        await adoptAndFail(of(closedCash));
+        expect(cashApi.getById).toHaveBeenCalledWith(7, expect.any(HttpContext));
+        expect(text()).toContain("La caja original #7 ya está cerrada"); expect(text()).not.toContain("Cash register session is not OPEN");
+        await verifyAgain();
+        expect(text()).toContain("La caja original #7 ya está cerrada");
+        expect(button("Reanudar preparación conservada")).toBeUndefined(); expect(button("Cancelar preparación para revisar el carrito")).toBeDefined();
+        page.confirmPreparedResume(); await settle(); expect(sales.create).toHaveBeenCalledTimes(1); expect(operations.prepare).not.toHaveBeenCalled();
+        expect(documents.createFromSale).not.toHaveBeenCalled();
+      });
+      for (const [label, answer] of [["an open register", of({ id: 7, status: "OPEN" })], ["another register", of({ id: 8, status: "CLOSED" })],
+        ["a failed read", throwError(() => new HttpErrorResponse({ status: 503 }))]] as const) {
+        it("makes no closure claim for " + label, async () => {
+          await adoptAndFail(answer);
+          expect(text()).not.toContain("ya está cerrada"); expect(text()).toContain(UNCERTAIN);
+          await verifyAgain(); expect(text()).not.toContain("ya está cerrada"); expect(button("Reanudar preparación conservada")).toBeDefined();
+        });
+      }
+      it("does not attribute an unrelated conflict to the cash register", async () => {
+        await adoptAndFail(of({ id: 7, status: "OPEN" }), new HttpErrorResponse({ status: 409, error: { message: "Insufficient stock for product QA" } }));
+        expect(text()).not.toContain("caja original"); expect(text()).toContain(UNCERTAIN);
+      });
+    });
+
+    describe("D5 recent sales action", () => {
+      it("offers an explicit recent-sales query next to an uncertain result and loads nothing by itself", async () => {
+        await lose(); expect(operations.list).not.toHaveBeenCalled();
+        const recent = button("Consultar ventas recientes"); expect(recent).toBeDefined();
+        recent!.click(); await settle();
+        expect(operations.list).toHaveBeenCalledExactlyOnceWith(0, expect.any(HttpContext), undefined, false);
+        untouched();
+      });
+    });
   });
 });

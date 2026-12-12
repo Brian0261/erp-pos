@@ -1,11 +1,13 @@
 # POS-RECOVERY-HARDENING-A — durable recovery protocol v1
 
-Local implementation on `feat/pos-recovery-hardening-a`, based on `77c53fa3c4b33f3dff5271559409edd56a3f772a`.
-This document does not authorize publication or deployment. Administrative continuity belongs to B.
+Integrated in `master` through PR #7 (squash `4756669c69f4f974fe46a8e37956be337ed78501`, built on `77c53fa3c4b33f3dff5271559409edd56a3f772a`).
+The client interpretation of every answer is specified in "Client interpretation of answers (COMM-RECOVERY-1)" below.
+This document does not authorize deployment. Administrative continuity belongs to B.
 
 ## REST contract
 
-All four routes require JWT and ADMIN, SUPERVISOR or CAJERO. Every role accesses only its own
+All four routes require an authenticated opaque cookie session (SEC-SESSION-1D, CORE-ADR-006; mutations also carry the
+session contract's CSRF header; JWT no longer exists) and ADMIN, SUPERVISOR or CAJERO. Every role accesses only its own
 `(actor_user_id, operation_id)` identities. Actor UUID comes exclusively from the authenticated principal.
 Recovery responses, including errors, use `Cache-Control: no-store`. Unauthenticated requests receive401,
 disallowed roles403, and foreign or absent operations404 without disclosing existence.
@@ -72,7 +74,7 @@ Lost prepare responses require owner GET verification and an explicit cashier de
 never runs another commercial POST. A price conflict leaves the frozen identity intact; cancellation and a
 new cashier confirmation are required to replace that intent.
 
-### Certified rejection before storage (PR7 local correction)
+### Certified rejection before storage
 
 The existing201 durable response is unchanged. For POS only, eligible command/resource validation may
 return422 with this additive, machine-readable rejection body:
@@ -113,6 +115,47 @@ retain the frozen identity. A checkout error can never be interpreted as prepara
 Quote creator and converter are distinct: the existing ADMIN/SUPERVISOR/CAJERO conversion policy is
 preserved without a new creator-only restriction. The durable operation still belongs exclusively to
 the authenticated converter; quote authors cannot read/cancel another actor's operation.
+
+## Client interpretation of answers (COMM-RECOVERY-1)
+
+COMM-RECOVERY-1 changes no route, field, status, error code or persistence. It fixes how the POS and the quote conversion page
+read the existing answers. An HTTP error never proves that a commercial mutation did not happen: the request may have committed
+before the answer was lost, or may still be running.
+
+Checkout (`POST /sales`), conversion (`POST /quotes/{id}/convert-to-sale`) and cancellation (`POST .../cancel`) answers:
+
+| Answer | Client reading |
+| --- | --- |
+| Transport failure, HTTP 0, 408, 429, any 5xx (502/503/504 included), unreadable or unexpected body, non-HTTP error | Uncertain. «No se pudo confirmar si la venta se registró. No repitas el cobro. Comprueba el resultado de esta operación.» (conversion and cancellation have their own variants). The upstream message is never shown. |
+| 400, 404, 422, uncoded 409 (for example stock or `Cash register session is not OPEN`), unknown code | Uncertain, same wording. An isolated 404 never releases an identity. |
+| 409 `OPERATION_BUSY` | Uncertain and possibly running: «La operación está ocupada y podría estar ejecutándose…». Never proof of absence. |
+| 409 `OPERATION_ALREADY_COMPLETED` (cancel), `OPERATION_RESULT_UNAVAILABLE` | Registered sale. Never presented as rejected; the identity is kept. |
+| 409 `OPERATION_CONTENT_MISMATCH`, `OPERATION_PREPARATION_REQUIRED`, `OPERATION_CANCELLED` | That request was not applied; wording limited to that request, the frozen identity is kept and the original operation must still be checked. |
+| 409 `PRICE_CONFIRMATION_REQUIRED` with a valid body (`confirmedTotal` and `proposedTotal` numbers or null, `changes` array of `productId`, `confirmedUnitPrice`, `currentUnitPrice`) | Price review; the frozen identity is kept and a new UUID is never generated. A malformed body is uncertain. |
+| 401, 403, bound-session failure | Session wording. A 401/403 is not proof about the commercial effect. |
+
+The only absence certificate remains the preparation body `OPERATION_PREPARATION_REJECTED` / `NOT_STORED`; no checkout, conversion
+or cancellation answer can release an identity. The client never retries a commercial mutation automatically.
+
+Reading an operation (`GET .../{operationId}`) is validated before any local transition: same identity, origin POS, protocol 1,
+state/saleId/command consistent (`saleId` only when COMPLETED, a recoverable command only when PREPARED), and the original cash
+and sale already known locally. Anything else leaves cart, payments, references and identity untouched. Then:
+
+- COMPLETED: the sale is registered. The screen keeps the recovery context, shows «Esta venta ya se registró (Venta #N). No vuelvas a cobrarla.» and
+  the fiscal state separately (receipt pending creation, located document, local DRAFT). Releasing the screen needs a second explicit confirmation. No checkout,
+  preparation or document creation is ever sent by this read.
+- `RESULT_UNAVAILABLE` (COMPLETED with `sale_id NULL`, a tombstone after an authorized purge): a registered operation whose detail is no longer available, never an absent sale.
+  The reference (first 8 characters of the operation id) is kept and releasing is explicit.
+- CANCELLED: not executable; the existing explicit revalidation and new-purchase confirmation apply.
+- PREPARED: it can be kept or served later from Operaciones pendientes. It proves nothing about a checkout that may be in flight or about future effects of that identity:
+  the cashier must not repeat the same purchase with another operation id.
+
+Original cash register: after a recovered preparation fails at checkout, the client reads `GET /cash-registers/{id}` of the operation's own cash register.
+Only a successful answer for that id with status CLOSED shows «La caja original #N ya está cerrada…» and withholds the resume action. The preparation is never moved to another cash register;
+completed operations stay readable after the cash register closes.
+
+Recent sales: `attention=true` (Por atender) excludes completed TICKET sales and its emptiness is not evidence that there are no recent charges. The POS offers the explicit
+action «Consultar ventas recientes» (the existing unfiltered list and its pagination). It is user-initiated: no periodic polling and no call when the POS mounts.
 
 ## Concurrency and receipts
 

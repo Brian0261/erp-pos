@@ -41,14 +41,17 @@ test("E2E 3 committed sale response lost: empty new browser context discovers sa
   const f=fixture(qa,3);await login(page,f.username);let id="";
   await page.route("**/api/v1/sales",async route=>{if(route.request().method()!=="POST")return route.continue();id=route.request().postDataJSON().operationId;
     const response=await route.fetch();expect(response.status()).toBe(201);await route.abort("failed");});
-  await confirmSale(page,await posCart(page,f));await expect(page.getByRole("dialog",{name:"Cobrar venta",exact:true}).getByRole("alert").filter({hasText:/^No hay conexion con el servidor\. Verifica que el backend este activo\.$/})).toBeVisible();
+  await confirmSale(page,await posCart(page,f));await expect(page.getByRole("dialog",{name:"Cobrar venta",exact:true}).getByRole("alert").filter({hasText:/^No se pudo confirmar si la venta se registró\. No repitas el cobro\. Comprueba el resultado de esta operación\.$/})).toBeVisible();
   await screenshot(page,"03-sale-uncertain-modal");
   const original=await snapshot(page,3,id);expect(original.sales).toBe(1);expect(original.operation!.state).toBe("COMPLETED");
   const fresh=await browser.newContext({baseURL:"http://erp-qa.localhost:4201",viewport:{width:1366,height:768},serviceWorkers:"block"});
   const violations:string[]=[],pageErrors:string[]=[];await guardContext(fresh,violations,pageErrors);const restored=await fresh.newPage();
   const afterPosts:string[]=[];restored.on("request",r=>{if(r.method()==="POST"&&new URL(r.url()).pathname!=="/api/v1/auth/login")afterPosts.push(new URL(r.url()).pathname);});
   try{await login(restored,f.username);expect(await restored.evaluate(()=>sessionStorage.length)).toBe(0);await restored.goto("/pos");
-    const panel=await openRecovery(restored);const row=panel.locator(`.recovery-list li[data-operation-id="${id}"]`);await expect(row).toContainText('Registrada');await expect(row.getByRole('button')).toHaveCount(0);
+    // COMM-RECOVERY-1 (D5): a completed TICKET is not an attention item, so the cashier reaches it through the explicit recent-sales action.
+    await restored.locator('app-sale-operation-recovery > button').click();const panel=restored.getByRole("region",{name:"Mis operaciones comerciales"});
+    await expect(panel.getByRole('button',{name:'Consultar ventas recientes',exact:true})).toBeVisible();await panel.getByRole('button',{name:'Consultar ventas recientes',exact:true}).click();
+    const row=panel.locator(`.recovery-list li[data-operation-id="${id}"]`);await expect(row).toContainText('Registrada');await expect(row.getByRole('button')).toHaveCount(0);
     await expect(panel.getByRole('button',{name:'Continuar documento',exact:true})).toHaveCount(0);
     const saleId=original.operation!.sale_id;
     const saleResponse=await browserApi(restored,"GET",`/api/v1/sales/${saleId}`);

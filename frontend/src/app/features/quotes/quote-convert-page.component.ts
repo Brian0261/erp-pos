@@ -13,6 +13,7 @@ import { catchError, defer, EMPTY, forkJoin, map, Observable, of, Subscription, 
 import { AuthService } from "../../core/auth/auth.service";
 import { BOUND_AUTH_CREDENTIALS, BoundAuthSessionError, createBoundAuthContext } from "../../core/auth/bound-auth-context";
 import { SaleOperation, SaleOperationsService } from "../sales/data/sale-operations.service";
+import { classifyOperationFailure, operationFailureMessage, operationReference } from "../sales/data/operation-outcome";
 import { SaleOperationRecoveryComponent } from "../sales/components/sale-operation-recovery.component";
 
 import { Product } from "../catalog/data/catalog.models";
@@ -1051,25 +1052,22 @@ export class QuoteConvertPageComponent implements OnInit, OnDestroy {
       },
       error: (error: unknown) => {
         this.submitting = false;
-        const response = error as HttpErrorResponse;
         this.preparedOnServer = preparationConfirmed;
         if (!preparationConfirmed) {
           this.errorMessage = "Respuesta de preparación incierta. No se envió la conversión. Consulta esta misma operación en el servidor.";
           this.changeDetector.markForCheck();
           return;
         }
-        if (response.status === 409 && response.error?.code === "PRICE_CONFIRMATION_REQUIRED") {
+        // Any answer other than the explicit allowlist of the backend contract is uncertain: the conversion may have committed.
+        const outcome = classifyOperationFailure("convert", error);
+        if (outcome.kind === "PRICE_REVIEW") {
           this.proposalTotal = null; this.proposalProducts = [];
-          this.errorMessage = `Total confirmado ${response.error.confirmedTotal}; total vigente ${response.error.proposedTotal ?? 'requiere revisar descuentos'}. Cancela explícitamente la preparación antes de revisar y confirmar otra compra. ` +
-            response.error.changes.map((c: { productId: number; confirmedUnitPrice: number; currentUnitPrice: number }) =>
-              `Producto #${c.productId}: ${c.confirmedUnitPrice} → ${c.currentUnitPrice}`).join("; ");
+          this.errorMessage = `Total confirmado ${outcome.conflict.confirmedTotal}; total vigente ${outcome.conflict.proposedTotal ?? 'requiere revisar descuentos'}. Cancela explícitamente la preparación antes de revisar y confirmar otra compra. ` +
+            outcome.conflict.changes.map(c => `Producto #${c.productId}: ${c.confirmedUnitPrice} → ${c.currentUnitPrice}`).join("; ");
           this.changeDetector.markForCheck();
           return;
         }
-        this.errorMessage = toHttpErrorMessage(
-          error,
-          "No se pudo convertir la cotizacion.",
-        );
+        this.errorMessage = operationFailureMessage("convert", outcome);
         this.changeDetector.markForCheck();
       },
     }));
@@ -1147,7 +1145,8 @@ export class QuoteConvertPageComponent implements OnInit, OnDestroy {
       this.form.disable({ emitEvent: false }); return;
     }
     if (operation.state !== "PREPARED" || !operation.quoteCommand) {
-      this.errorMessage = operation.state === "CANCELLED" ? "Operación cancelada; esta identidad no puede reactivarse." : "Resultado no disponible. Conserva la referencia para revisión y no repitas el cobro."; return;
+      this.errorMessage = operation.state === "CANCELLED" ? "Operación cancelada: no puede ejecutarse ni reactivarse."
+        : `Esta conversión ya se registró, pero su detalle ya no está disponible; no repitas la conversión ni el cobro. Referencia ${operationReference(operation.operationId)}.`; return;
     }
     const previousPaymentKeys = this.pendingRequest?.operationId === operation.operationId
       ? this.payments.filter(payment => this.mapPayment(payment) !== null).map(payment => payment.viewKey)
@@ -1189,7 +1188,7 @@ export class QuoteConvertPageComponent implements OnInit, OnDestroy {
         },
         error: error => {
           this.submitting = false;
-          this.errorMessage = toHttpErrorMessage(error, "No se pudo cancelar; consulta el resultado.");
+          this.errorMessage = operationFailureMessage("cancel", classifyOperationFailure("cancel", error));
           this.changeDetector.markForCheck();
         },
       }));

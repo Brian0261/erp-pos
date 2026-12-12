@@ -2,9 +2,16 @@
 
 ## Estado actual
 
-**SEC-SESSION-1D (culminación y resolución de últimos bloqueos precommit 2026-12-11, candidato READY_FOR_COMMIT, en rama `feat/sec-session-1d`, sin commit).** Cookie opaca + CSRF + sustitución con único ganador + throttle durable implementados y acreditados con PostgreSQL real y navegador real; JWT retirado. Verde sobre el candidato: backend completo con Testcontainers (105 clases, **1156 pruebas, 0 fallos**), Vitest (1227), `tsc`, `ng build`, `e2e:focal`/crítico, `qa:selftest`, billing-series e internal-note, los **runners oficiales Auth (safety 19, gate 5 + setup 1, hipótesis H-1/H-2 13) y Commercial (10/10)**, **29 de 29 mutaciones de seguridad detectadas** (M08 resuelto con una prueba permanente de orden de bloqueo; M22–M25 nuevas) y el simulacro de corte (39 PASS y 2 resultados negativos esperados: tras V31 no hay rollback solo de código y una restauración directa tras reabrir tráfico pierde escrituras posteriores). Decisiones tomadas: rollback inexistente tras V31 **aceptado solo para integración, no para producción**; cabecera `X-Inktoy-Csrf` ratificada con condiciones; rechazo de contraseñas de más de 72 bytes aprobado; ruta inexistente → 500 preexistente (mantenimiento posterior). Segunda tanda precommit: P1 (carrera `attempt()`/`deleteStale()`) reproducida y corregida *fail-closed* en `JdbcLoginThrottleStore`, H-1 completado con señuelo `tienda.localhost` IPv4/IPv6, H-2 completado con login/logout concurrentes en navegador real (hipótesis 13 → 18, residual R-15), runbook §7.2-B precisado, mutaciones 32/32 y runners Auth/Commercial revalidados. **Pendiente:** T4 (CI remota), gates Git y el gate preproductivo obligatorio (regímenes de rollback B y C, restablecimiento controlado de contraseñas largas, evaluación de Argon2id con SEC-MFA-1). No es CLOSED ni habilita producción; sin conformidad ASVS/NIST. Véase [CORE-ADR-006](../adr/core/CORE-ADR-006-sesion-por-cookie-opaca.md), [SEC_SESSION_1D_QA](../qa/SEC_SESSION_1D_QA.md) y [SESSION_CUTOVER_RUNBOOK](../deployment/SESSION_CUTOVER_RUNBOOK.md) §7.
+**SEC-SESSION-1D — integrado en `master` mediante el PR #93 (squash `da184ff32a1518a004ce649b67623f9d9b096a0b`, estado MERGED verificado con `gh pr view 93`, 2026-12-12 01:15 UTC). Registro de la fase previa a la integración (2026-12-11, candidato READY_FOR_COMMIT en la rama `feat/sec-session-1d`):** Cookie opaca + CSRF + sustitución con único ganador + throttle durable implementados y acreditados con PostgreSQL real y navegador real; JWT retirado. Verde sobre el candidato: backend completo con Testcontainers (105 clases, **1156 pruebas, 0 fallos**), Vitest (1227), `tsc`, `ng build`, `e2e:focal`/crítico, `qa:selftest`, billing-series e internal-note, los **runners oficiales Auth (safety 19, gate 5 + setup 1, hipótesis H-1/H-2 13) y Commercial (10/10)**, **29 de 29 mutaciones de seguridad detectadas** (M08 resuelto con una prueba permanente de orden de bloqueo; M22–M25 nuevas) y el simulacro de corte (39 PASS y 2 resultados negativos esperados: tras V31 no hay rollback solo de código y una restauración directa tras reabrir tráfico pierde escrituras posteriores). Decisiones tomadas: rollback inexistente tras V31 **aceptado solo para integración, no para producción**; cabecera `X-Inktoy-Csrf` ratificada con condiciones; rechazo de contraseñas de más de 72 bytes aprobado; ruta inexistente → 500 preexistente (mantenimiento posterior). Segunda tanda precommit: P1 (carrera `attempt()`/`deleteStale()`) reproducida y corregida *fail-closed* en `JdbcLoginThrottleStore`, H-1 completado con señuelo `tienda.localhost` IPv4/IPv6, H-2 completado con login/logout concurrentes en navegador real (hipótesis 13 → 18, residual R-15), runbook §7.2-B precisado, mutaciones 32/32 y runners Auth/Commercial revalidados. **Pendiente tras la integración:** el gate preproductivo obligatorio (regímenes de rollback B y C, restablecimiento controlado de contraseñas largas, evaluación de Argon2id con SEC-MFA-1); T4 y los gates Git quedaron cubiertos por el merge del PR #93 (el detalle de los checks no se reverificó en COMM-RECOVERY-1). No habilita producción; sin conformidad ASVS/NIST. Véase [CORE-ADR-006](../adr/core/CORE-ADR-006-sesion-por-cookie-opaca.md), [SEC_SESSION_1D_QA](../qa/SEC_SESSION_1D_QA.md) y [SESSION_CUTOVER_RUNBOOK](../deployment/SESSION_CUTOVER_RUNBOOK.md) §7.
 
 Proyecto en estado pre-piloto con MVP funcional, estabilizado y con validaciones tecnicas/QA documentadas.
+
+### COMM-RECOVERY-1 — reconciliación durable en el cliente — candidato (2026-12-11)
+
+- Estado: candidato en la rama `fix/comm-recovery-1` (base `da184ff32a1518a004ce649b67623f9d9b096a0b`), sin staging, commit, push ni PR. Veredicto y evidencia en [COMM_RECOVERY_1_QA](../qa/COMM_RECOVERY_1_QA.md). No es CLOSED y no habilita producción.
+- Qué cambia (solo frontend; backend, endpoints, DB, Flyway, Auth, guards, infraestructura, Storefront y `.env` intactos): D1 salir de una operación ya completada conserva el contexto y avisa «No vuelvas a cobrarla»; D2 ningún fallo incierto afirma que la venta o la conversión falló (lista permitida mínima de respuestas definitivas; sin reintentos); D3 `RESULT_UNAVAILABLE` se presenta como venta registrada con detalle retirado; D4 caja original cerrada solo si lo prueba su lectura; D5 acción explícita «Consultar ventas recientes»; D7 contrato documentado sin JWT.
+- Límites: PREPARED no prueba la ausencia de un checkout en vuelo; el doble cobro manual tras pérdida total de información se reduce, no se elimina; COMM-RECOVERY-2 (continuidad supervisada, D6) es solo una propuesta y no se inició; sin conformidad ASVS/NIST.
+- Pendiente: push/PR autorizados por separado, CI oficial con los cuatro required checks y verificación posmerge. Siguiente fase propuesta (no iniciada): SEC-CASH-AUTHZ-1 (posible BOLA/IDOR en `GET /cash-registers/{id}`, severidad por validar).
 
 ### SEC-SESSION-1C — revocación efectiva de sesiones en servidor — candidato en integración (2026-12-10)
 
@@ -115,7 +122,7 @@ VENTAS-RD-0 está CLOSED técnico. No se afirma despliegue ni operación fiscal 
   productivo**. No se acredita emisión fiscal productiva ni validación física de
   impresión térmica 58/80 mm. UX-POS-2 no habilita ni inicia otra fase.
 
-### POS-RECOVERY-HARDENING-A — PASS local, pendiente de gate Git (2026-10-21)
+### POS-RECOVERY-HARDENING-A — integrado en `master` mediante el PR #7 (squash `4756669c69f4f974fe46a8e37956be337ed78501`, 2026-10-25)
 
 - Base `77c53fa3c4b33f3dff5271559409edd56a3f772a`, rama local
   `feat/pos-recovery-hardening-a` en su worktree independiente.
@@ -126,10 +133,12 @@ VENTAS-RD-0 está CLOSED técnico. No se afirma despliegue ni operación fiscal 
   0 FAIL/ERROR/SKIPPED; ultimo `verify` de 110 casos PASS tras ajustes finales.
   Angular: 158 PASS y build PASS. Evidencia y limites en
   `docs/qa/POS_RECOVERY_HARDENING_A_QA.md`; contrato en `docs/api/SALE_OPERATION_RECOVERY_API.md`.
-- `PASS — POS_RECOVERY_A_LOCAL_QA`, `READY_FOR_A_COMMIT_APPROVAL`.
-  A no esta CLOSED. Sin commit, publicacion, PR, CI remoto ni despliegue de A.
-  B y nuevas fases fiscales continúan fuera de alcance. El futuro despliegue requiere
-  corte coordinado de clientes y backend para impedir escritores antiguos sin preparacion.
+- Estado vigente: integrado mediante el PR #7 (MERGED, verificado con `gh pr view 7`); el registro
+  `PASS — POS_RECOVERY_A_LOCAL_QA` / `READY_FOR_A_COMMIT_APPROVAL` de 2026-10-21 es histórico.
+  No implica despliegue productivo. B (continuidad administrativa) y nuevas fases fiscales
+  continúan fuera de alcance. El futuro despliegue requiere corte coordinado de clientes y
+  backend para impedir escritores antiguos sin preparacion. Interpretación de respuestas
+  en el cliente: COMM-RECOVERY-1.
 
 ## Estado ecommerce SEO-first
 
