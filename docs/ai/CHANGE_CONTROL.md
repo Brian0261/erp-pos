@@ -3168,3 +3168,14 @@ Solo crear tag cuando se cumpla todo:
 - Evidencia: respaldo externo `C:/Users/USUARIO/InkToyBackups/QA-REGRESSION-1-C-ADMIN`, con manifiesto SHA-256 de 20 archivos.
 - Riesgos residuales: fallos transitorios históricos (~2 %), dos de ellos sin causa diagnosticada; un PR que modifica `ci.yml` se evalúa con su propio workflow; la semántica de un job omitido por `if` no se verificó en vivo; un fallo ambiental sostenido bloquea merges hasta un re-run exitoso. No se deben hacer reintentos ciegos ni desactivar la protección por fallos transitorios. La protección no acredita cobertura comercial universal ni emisión fiscal productiva.
 - Validaciones pendientes: comprobación de `e2e-commercial` como requerido en un PR `full` real, sin inferirla de `mergeStateStatus`; validación `docs_only` de este PR documental con los cuatro checks. QA-REGRESSION-1 no está CLOSED.
+
+
+### COMM-RECOVERY-1 — reconciliación durable en el cliente — candidato (2026-12-11)
+
+- Tipo: corrección frontend-only de la interpretación de respuestas del protocolo durable v1 (`sale_operations`, V27/V28), sin cambio de contrato. Base `da184ff32a1518a004ce649b67623f9d9b096a0b`, rama `fix/comm-recovery-1`.
+- Alcance implementado: helper puro `operation-outcome.ts`; `pos-page`, `quote-convert-page` y el panel de operaciones; pruebas unitarias y focales; inventario `focal-scenarios.mjs` (+5 identidades); documentación. D1 (salida de operaciones completadas), D2 (clasificación conservadora de respuestas), D3 (`RESULT_UNAVAILABLE`), D4 (caja original cerrada), D5 («Consultar ventas recientes»), D7 (contrato sin JWT).
+- Exclusiones confirmadas: backend, endpoints, DB, Flyway, Auth/JWT/cookies, interceptor, guards, infraestructura, Storefront, `.env` y secretos; D6 y COMM-RECOVERY-2; fiscal (aceptación, firma, proveedor). Sin reintentos automáticos de mutaciones comerciales; sin nuevos endpoints.
+- Contratos de seguridad preservados: propietario y credencial vinculados antes y después de cada respuesta, descarte de respuestas tardías, certificado `OPERATION_PREPARATION_REJECTED`/`NOT_STORED` sin cambios, identidad, caja y snapshot congelados.
+- Validación y evidencia: [COMM_RECOVERY_1_QA](../qa/COMM_RECOVERY_1_QA.md) y respaldo externo `C:/Users/USUARIO/InkToyBackups/COMM-RECOVERY-1-BUILD-da184ff` con manifiesto SHA-256.
+- Rollback: revertir los commits de la rama; no hay migración, configuración ni datos que deshacer.
+- Riesgos residuales y validaciones pendientes: ver el documento de QA. Gates Git, CI oficial y verificación posmerge pendientes. COMM-RECOVERY-1 no está CLOSED.

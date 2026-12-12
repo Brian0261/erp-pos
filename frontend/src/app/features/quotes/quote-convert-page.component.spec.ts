@@ -144,7 +144,9 @@ describe("P1-B quote confirmation and recovery", () => {
     const expected = operations.prepare.mock.lastCall![0];
     conversion.error(new HttpErrorResponse({ status: 504, error: { message: "Respuesta sintética perdida" } }));
     await mounted.whenStable();
-    expect(root.textContent).toContain("Respuesta sintética perdida");
+    // COMM-RECOVERY-1: an uncertain answer renders the approved wording, never the upstream detail.
+    expect(root.textContent).toContain("No se pudo confirmar si la cotización se convirtió en venta. No repitas la conversión ni el cobro.");
+    expect(root.textContent).not.toContain("Respuesta sintética perdida");
     expect(page.pendingRequest?.operationId).toBe(expected.operationId);
     expect(page.form.disabled).toBe(true);
     expect(quotes.convertToSale).toHaveBeenCalledTimes(1);
@@ -214,5 +216,48 @@ describe("P1-B quote confirmation and recovery", () => {
     page.setPaymentAmount(0, "12"); expect(page.payments[0].amount).toBe("10"); expect(page.pendingRequest).toBe(request);
     page.cancelPreparation(); await settle(); expect(operations.cancel.mock.lastCall![0]).toBe(request!.operationId);
     expect(page.pendingRequest).toBeNull(); expect(page.proposalTotal).toBeNull(); expect(page.quote!.totalAmount).toBe(8);
+  });
+  describe("COMM-RECOVERY-1 conversion outcomes", () => {
+    const UNCERTAIN = "No se pudo confirmar si la cotización se convirtió en venta. No repitas la conversión ni el cobro. Comprueba el resultado de esta operación.";
+    const lose = async (error: unknown) => {
+      page.refreshProposal(); quotes.convertToSale.mockReturnValue(throwError(() => error)); page.convert(); await settle();
+    };
+    const once = () => { expect(quotes.convertToSale).toHaveBeenCalledTimes(1); expect(operations.prepare).toHaveBeenCalledTimes(1); };
+    for (const [label, error] of [["a lost response", new HttpErrorResponse({ status: 0 })], ["a gateway timeout", new HttpErrorResponse({ status: 504 })],
+      ["throttling", new HttpErrorResponse({ status: 429 })], ["a server error", new HttpErrorResponse({ status: 500 })],
+      ["an application 404", new HttpErrorResponse({ status: 404, error: { message: "Server detail marker" } })],
+      ["an application 422", new HttpErrorResponse({ status: 422, error: { message: "Server detail marker" } })],
+      ["an uncoded 409", new HttpErrorResponse({ status: 409, error: { message: "Server detail marker" } })],
+      ["a malformed price conflict", new HttpErrorResponse({ status: 409, error: { code: "PRICE_CONFIRMATION_REQUIRED", confirmedTotal: 10 } })]] as const) {
+      it("keeps " + label + " uncertain and never asserts that the conversion failed", async () => {
+        await lose(error);
+        expect(page.errorMessage).toBe(UNCERTAIN); expect(page.pendingRequest).not.toBeNull(); once();
+      });
+    }
+    it("reports OPERATION_BUSY as possibly running", async () => {
+      await lose(new HttpErrorResponse({ status: 409, error: { code: "OPERATION_BUSY" } }));
+      expect(page.errorMessage).toContain("podría estar ejecutándose"); expect(page.errorMessage).toContain("No repitas la conversión ni el cobro"); once();
+    });
+    it("reports a registered or purged result as registered, never as a rejection", async () => {
+      await lose(new HttpErrorResponse({ status: 409, error: { code: "OPERATION_RESULT_UNAVAILABLE" } }));
+      expect(page.errorMessage).toContain("ya se registró"); expect(page.errorMessage).not.toMatch(/rechaz|No se pudo convertir/i); once();
+    });
+    it("explains a purged completed conversion with a verifiable reference and keeps the identity", async () => {
+      page.refreshProposal(); page.convert(); await settle(); const request = operations.prepare.mock.calls[0][0];
+      const purged = { ...preparedOperation(request), state: "RESULT_UNAVAILABLE" as const, saleId: null, quoteCommand: null };
+      operations.get.mockReturnValue(of(purged)); page.recoverOperation(purged, false); await settle();
+      expect(page.errorMessage).toContain("ya se registró"); expect(page.errorMessage).toContain("no repitas la conversión ni el cobro");
+      expect(page.errorMessage).toContain(request.operationId.slice(0, 8)); expect(page.pendingRequest).not.toBeNull();
+      expect(operations.prepare).toHaveBeenCalledTimes(1);
+    });
+    it("keeps an uncertain cancellation conservative and a cancelled-already-completed answer registered", async () => {
+      await lose(new HttpErrorResponse({ status: 0 }));
+      operations.cancel.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 503 })));
+      page.cancelPreparation(); await settle();
+      expect(page.errorMessage).toContain("No se pudo confirmar si la preparación se canceló"); expect(page.pendingRequest).not.toBeNull();
+      operations.cancel.mockReturnValue(throwError(() => new HttpErrorResponse({ status: 409, error: { code: "OPERATION_ALREADY_COMPLETED" } })));
+      page.cancelPreparation(); await settle();
+      expect(page.errorMessage).toContain("ya se registró"); expect(page.pendingRequest).not.toBeNull(); once();
+    });
   });
 });

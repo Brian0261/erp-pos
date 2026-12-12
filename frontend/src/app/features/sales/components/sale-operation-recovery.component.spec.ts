@@ -246,5 +246,54 @@ describe("A owner operation discovery", () => {
     panel.selected=row();await settle();expect(host.textContent).toContain('Conserva esta compra en su caja y almacén originales');
     expect(operations.get).not.toHaveBeenCalled();expect(operations.cancel).not.toHaveBeenCalled();
   });
-
+  describe("COMM-RECOVERY-1 panel", () => {
+    const text = () => (fixture.nativeElement as HTMLElement).textContent ?? "";
+    const button = (label: string) => (Array.from((fixture.nativeElement as HTMLElement).querySelectorAll("button")) as HTMLButtonElement[]).find(b => b.textContent?.trim() === label);
+    const unavailable = (): SaleOperation => ({ ...row("00000000-0000-4000-8000-0000000000aa"), state: "RESULT_UNAVAILABLE", saleId: null, command: null });
+    it("presents an unavailable result as a registered sale whose detail was retired, in every surface", async () => {
+      operations.list.mockReturnValue(of({ items: [unavailable()], page: 0, size: 10, totalItems: 1, totalPages: 1 }));
+      panel.contextual = true; panel.toggle(); panel.changeFilter(""); await settle();
+      expect(text()).toContain("Venta registrada · detalle no disponible");
+      expect(text()).toContain("La venta se registró, pero su detalle ya no está disponible. No repitas el cobro.");
+      expect(text()).not.toMatch(/Todavía no sabemos|Venta por verificar|Comprobar resultado/);
+      expect(button("Ver referencia")).toBeDefined();
+      operations.get.mockReturnValue(of(unavailable())); button("Ver referencia")!.click(); await settle();
+      expect(text()).toContain("Conserva esta referencia; no repitas el cobro."); expect(button("Consultar de nuevo")).toBeDefined();
+      expect(operations.prepare).not.toHaveBeenCalled();
+    });
+    it("uses the same registered wording outside the contextual panel", async () => {
+      expect(panel.stateLabel(unavailable())).toBe("Venta registrada · detalle no disponible");
+      panel.contextual = true; expect(panel.stateLabel(unavailable())).toBe("Venta registrada · detalle no disponible");
+    });
+    it("offers an explicit recent-sales query beside an empty or unloaded attention list and never loads by itself", async () => {
+      panel.contextual = true; panel.toggle(); await settle();
+      expect(operations.list).not.toHaveBeenCalled(); expect(button("Consultar ventas recientes")).toBeDefined();
+      expect(text()).toContain("no prueba que no haya cobros recientes");
+      panel.load(0); await settle();
+      expect(operations.list).toHaveBeenCalledTimes(1); expect(text()).toContain("No se encontraron operaciones por atender"); expect(button("Consultar ventas recientes")).toBeDefined();
+      const recent = SaleOperationRecoveryComponent.prototype; expect(typeof recent.openRecent).toBe("function");
+      operations.list.mockReturnValue(of({ items: [{ ...row(), state: "COMPLETED", saleId: 12, receiptIntent: { receiptType: "TICKET", payload: null } }], page: 0, size: 10, totalItems: 25, totalPages: 3 }));
+      button("Consultar ventas recientes")!.click(); await settle();
+      expect(operations.list.mock.lastCall).toEqual([0, expect.anything(), undefined, false]); expect(panel.filter).toBe("");
+      expect(text()).toContain("Página 1 de 3"); expect(button("Siguiente")).toBeDefined();
+      expect(operations.prepare).not.toHaveBeenCalled(); expect(operations.get).not.toHaveBeenCalled();
+    });
+    it("opens the recent list directly from an external action and never repeats it by polling", async () => {
+      panel.contextual = true; operations.list.mockReturnValue(of({ items: [], page: 0, size: 10, totalItems: 0, totalPages: 0 }));
+      panel.openRecent(); await settle();
+      expect(panel.open).toBe(true); expect(panel.filter).toBe(""); expect(operations.list).toHaveBeenCalledTimes(1);
+      expect(operations.list.mock.lastCall).toEqual([0, expect.anything(), undefined, false]);
+      await fixture.whenStable(); await settle(); expect(operations.list).toHaveBeenCalledTimes(1);
+    });
+    it("keeps the error state free of an empty-list claim and of the recent-sales guidance", async () => {
+      panel.contextual = true; panel.toggle(); operations.list.mockReturnValue(throwError(() => new Error("x"))); panel.load(0); await settle();
+      expect(text()).toContain("No pudimos consultar las operaciones"); expect(text()).not.toContain("No se encontraron operaciones por atender");
+      expect(button("Consultar ventas recientes")).toBeUndefined();
+    });
+    it("returns to an explicit session-changed state when the credential changes during a recent query", async () => {
+      panel.contextual = true; const response = new Subject<SaleOperationPage>(); operations.list.mockReturnValue(response);
+      panel.openRecent(); token = "synthetic-other-token"; response.next({ items: [row()], page: 0, size: 10, totalItems: 1, totalPages: 1 }); response.complete(); await settle();
+      expect(panel.rows).toEqual([]); expect(panel.error).not.toBe("");
+    });
+  });
 });
