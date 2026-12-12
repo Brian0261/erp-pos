@@ -1,5 +1,6 @@
 package com.erppos.backend.integration;
 
+import static com.erppos.backend.integration.SessionTestSupport.session;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.erppos.backend.erp.billing.infrastructure.persistence.BillingSeriesEntity;
@@ -80,14 +81,14 @@ class BillingSeriesOptimisticConcurrencyIntegrationTest extends AbstractHttpInte
         assertEquals(etag(created.id(), 0L), created.etag());
 
         MvcResult getResult = mockMvc.perform(get(ENDPOINT + "/{id}", created.id())
-                        .header(HttpHeaders.AUTHORIZATION, bearer(token)))
+                        .with(session(token)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.version").value(0))
                 .andReturn();
         assertEquals(created.etag(), getResult.getResponse().getHeader(HttpHeaders.ETAG));
 
         MvcResult listResult = mockMvc.perform(get(ENDPOINT)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(token)))
+                        .with(session(token)))
                 .andExpect(status().isOk())
                 .andReturn();
         assertNull(listResult.getResponse().getHeader(HttpHeaders.ETAG));
@@ -288,9 +289,9 @@ class BillingSeriesOptimisticConcurrencyIntegrationTest extends AbstractHttpInte
         CreatedSeries created = createSeries(token, false);
 
         MvcResult preflight = mockMvc.perform(options(ENDPOINT + "/{id}", created.id())
-                        .header(HttpHeaders.ORIGIN, "http://localhost:4200")
+                        .header(HttpHeaders.ORIGIN, SessionTestSupport.ORIGIN)
                         .header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "PUT")
-                        .header(HttpHeaders.ACCESS_CONTROL_REQUEST_HEADERS, "Authorization,Content-Type,If-Match"))
+                        .header(HttpHeaders.ACCESS_CONTROL_REQUEST_HEADERS, "X-Inktoy-Session,X-XSRF-TOKEN,Content-Type,If-Match"))
                 .andReturn();
         assertEquals(200, preflight.getResponse().getStatus());
         assertTrue(preflight.getResponse().getHeader(HttpHeaders.ACCESS_CONTROL_ALLOW_HEADERS)
@@ -298,11 +299,10 @@ class BillingSeriesOptimisticConcurrencyIntegrationTest extends AbstractHttpInte
                 .contains("if-match"));
 
         MvcResult response = mockMvc.perform(get(ENDPOINT + "/{id}", created.id())
-                        .header(HttpHeaders.AUTHORIZATION, bearer(token))
-                        .header(HttpHeaders.ORIGIN, "http://localhost:4200"))
+                        .with(session(token))) // session() ya envia el Origin exacto del ERP (un duplicado se rechaza)
                 .andExpect(status().isOk())
                 .andReturn();
-        assertEquals("http://localhost:4200", response.getResponse().getHeader(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN));
+        assertEquals(SessionTestSupport.ORIGIN, response.getResponse().getHeader(HttpHeaders.ACCESS_CONTROL_ALLOW_ORIGIN));
         assertTrue(response.getResponse().getHeader(HttpHeaders.ACCESS_CONTROL_EXPOSE_HEADERS)
                 .toLowerCase()
                 .contains("etag"));
@@ -405,7 +405,7 @@ class BillingSeriesOptimisticConcurrencyIntegrationTest extends AbstractHttpInte
     private CreatedSeries createSeries(String token, boolean active) throws Exception {
         String series = nextSeries();
         MvcResult result = mockMvc.perform(post(ENDPOINT)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(token))
+                        .with(session(token))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload(series, 10L, active).toString()))
                 .andExpect(status().isCreated())
@@ -427,7 +427,7 @@ class BillingSeriesOptimisticConcurrencyIntegrationTest extends AbstractHttpInte
             String ifMatch
     ) throws Exception {
         var request = put(ENDPOINT + "/{id}", id)
-                .header(HttpHeaders.AUTHORIZATION, bearer(token))
+                .with(session(token))
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(payload(series, currentNumber, active).toString());
         if (ifMatch != null) {
@@ -438,7 +438,7 @@ class BillingSeriesOptimisticConcurrencyIntegrationTest extends AbstractHttpInte
 
     private MvcResult deactivate(String token, long id, String ifMatch) throws Exception {
         var request = delete(ENDPOINT + "/{id}", id)
-                .header(HttpHeaders.AUTHORIZATION, bearer(token));
+                .with(session(token));
         if (ifMatch != null) {
             request.header(HttpHeaders.IF_MATCH, ifMatch);
         }

@@ -87,3 +87,60 @@ La revocación individual de una sesión concreta es `POST /api/v1/auth/logout` 
 - 429 en login: cuota de 60 inicios por cuenta y hora; revisar si es abuso o un cliente en bucle.
 - Registros de auditoría (`security.audit`): login, logout, rechazo, revocación y fallo de touch se emiten con `userId` y `sessionRef` (SHA-256 truncado del identificador de sesión), sin tokens, cabeceras ni contraseñas.
 - Limpieza: cada hora, lotes de 500, máximo 20 lotes (sesiones 30 días, eventos 365 días desde su fin).
+
+## 7. SEC-SESSION-1D — corte a cookie opaca (simulacro ejecutado el 2026-12-11)
+
+Referencia: [CORE-ADR-006](../adr/core/CORE-ADR-006-sesion-por-cookie-opaca.md). Este apartado no reemplaza los anteriores. El simulacro se ejecutó con **PostgreSQL 16 desechable** (contenedor propio en `127.0.0.1`, base y claves sintéticas), el jar de 1C construido desde el commit `f25de32` (`git archive`) y el jar de 1D construido desde el candidato, sin tocar bases ni claves reales. Evidencia: **39 verificaciones PASS, 2 resultados negativos esperados (`EXPECTED-NEGATIVE`, §7.3) y 0 fallos inesperados**.
+
+**Estado de aceptación (decisión del usuario, 2026-12-11).** Tras V31 el backend de 1C **no puede prestar servicio** con un rollback solo de código. Esa incompatibilidad se acepta **únicamente para integración**; **no** se acepta para producción. V31, sus constraints y Flyway no se modifican. El resultado de P4 es un **resultado negativo esperado del simulacro, no una prueba funcional satisfactoria** del rollback.
+
+### 7.1 Antes del despliegue
+
+1. Definir por entorno `APP_DEPLOYMENT_PROFILE`, `AUTH_ENVIRONMENT`, `ERP_PUBLIC_ORIGIN` (host dedicado, https salvo `*.localhost`), `AUTH_THROTTLE_KEY` (`openssl rand -base64 32`, distinta por entorno, la misma en todas las instancias) y, en perfiles productivos, `CLIENT_ADDRESS_MODE=trusted-proxy` con `TRUSTED_PROXIES` explícitos. Sin cualquiera de las cuatro primeras el backend **no arranca** (por diseño). Retirar `JWT_SECRET`, `JWT_EXPIRATION` y `CORS_ALLOWED_ORIGINS` (si siguen definidas se ignoran y se advierte por nombre).
+2. **Proxy**: sobrescribir `X-Forwarded-For` con la dirección del cliente visto por el primer proxy (nginx del repositorio: `proxy_set_header X-Forwarded-For $remote_addr`), sin compresión en `/api/v1/auth/`, sin caché de `/api/`.
+3. **Copia verificada previa al corte**: `pg_dump -Fc` con la aplicación detenida y lectura con `pg_restore -l`. Sin ella no se inicia el corte.
+4. **Corte (probado)**: el código 1D sobre la base en V30 aplica V31 (historial Flyway en 31); la sesión 1C viva queda **revocada** por V31; ninguna sesión viva carece de verificador; un bearer 1C recibe 401 sin desafío `Bearer`; dos logins por cookie funcionan, su sesión es válida, el logout devuelve 204 y la cookie cerrada es rechazada. No hay convivencia bearer/cookie.
+
+### 7.2 Régimen de vuelta atrás según el momento
+
+Antes de decidir, comprobar `flyway_schema_history` (¿versión 30 o 31?) y si se reabrió tráfico comercial. **Mientras no se acredite el régimen, no se actúa y el tráfico permanece cerrado.**
+
+**A. Antes de V31 (la historia Flyway sigue en 30).** El rollback se hace conforme al procedimiento aprobado (§2): desplegar el código anterior con una clave **nueva** (K3), sin reutilizar K1/K2 ni recuperar ninguna credencial retirada (`JWT_SECRET` anterior, `JWT_EXPIRATION`, `CORS_ALLOWED_ORIGINS`); los usuarios inician sesión de nuevo. No se ejecuta `DROP` ni se edita `flyway_schema_history`.
+
+**B. Después de V31 y antes de reabrir tráfico comercial.** No existe rollback solo de código (§7.3, P4). La restauración de la copia previa a V31 (§4) solo es admisible si se **acredita que no existen escrituras posteriores a V31 que conservar**. Condiciones, todas obligatorias:
+   - modo mantenimiento activo y tráfico drenado: ninguna instancia sirve peticiones;
+   - ausencia de operaciones incompatibles en curso (jobs, importaciones, outbox, tareas programadas) y de cualquier operación **comercial** posterior a la copia (los cambios de **seguridad** posteriores a la copia sí pueden existir y se tratan en la condición de reconciliación);
+   - copia consistente y verificada (§7.1.3), identificada por fecha y hash;
+   - clave JWT **nueva** (K4, nunca K1/K2/K3) para el código de 1C y **revocación global** (`UPDATE users SET security_version = security_version + 1`, §5);
+   - **reconciliación o neutralización de los cambios de seguridad hechos tras la copia** (altas, bajas, desactivaciones, cambios de rol y de permisos, contraseñas, bloqueos): **antes de reabrir tráfico protegido, todos deben estar reconciliados** (reaplicados y verificados contra el registro de cambios) **o neutralizados mediante una medida conservadora verificable** (cuenta desactivada o credencial invalidada hasta reconciliarla, rol mínimo, revocación global ya aplicada y comprobada). **Registrar un cambio como «pendiente» no es reconciliarlo ni neutralizarlo y no basta.** No se reabre mientras exista una cuenta que, por una reconciliación pendiente, pueda recuperar permisos, un estado activo o credenciales que fueron revocados, rebajados, desactivados o cambiados después de la copia;
+   - re-login obligatorio de todos los usuarios y verificaciones del corte (§3, puntos 3 a 6) antes de reabrir.
+   Si falta cualquiera de estas condiciones, o la evidencia de la reconciliación o de la neutralización es insuficiente, la restauración no se ejecuta (o, si ya se ejecutó, **el tráfico permanece cerrado**) y la operación queda **BLOCKED**. El volcado de preservación acredita la disponibilidad de los datos, no una reconciliación comercial completa.
+
+**C. Después de reabrir el tráfico comercial.** **No se restaura directamente una copia anterior** si con ello se perderían ventas, pagos, caja, stock, comprobantes, operaciones `PREPARED` o cambios de seguridad. Se prioriza la **recuperación hacia adelante** (corregir y desplegar sobre V31; el esquema V31 se conserva). Si la restauración es indispensable:
+   1. **Preservar primero**: cerrar el tráfico y tomar un `pg_dump -Fc` verificado de la base actual (con todo lo posterior a V31) antes de tocar nada; sin esa copia no se restaura.
+   2. **Reconciliar de forma verificable** lo perdido entre la copia restaurada y el volcado preservado: ventas, pagos, caja, stock, comprobantes y operaciones `PREPARED`, **incluidos los efectos fiscales externos ya producidos** (los comprobantes aceptados por un tercero no se revierten con la base: se conciliarán uno a uno contra el volcado preservado).
+   3. La recuperación a un punto en el tiempo (PITR) **no es una garantía automática**: exige archivado de WAL continuo, un objetivo de recuperación elegido y un ensayo previo; en este proyecto no está acreditada. No se asume.
+   4. Si no puede lograrse una recuperación consistente (sin volcado preservado, sin reconciliación verificable o con efectos fiscales externos sin conciliar), **el tráfico permanece cerrado y la operación se declara BLOCKED**.
+
+**Capacidad asignada.** La verificación de B y C (restauración cronometrada de una copia real, reconciliación, PITR si se usa) queda asignada al **gate preproductivo obligatorio** de SEC-SESSION-1D, sin infraestructura ni migraciones nuevas: no se ejecuta en esta fase y su ausencia **impide** declarar el corte listo para producción.
+
+### 7.3 Resultado del simulacro por fase
+
+| Fase | Resultado | Lectura |
+| --- | --- | --- |
+| P1 a P3 | PASS | Línea base 1C; copia verificada; corte a 1D (V31, revocación, rechazo del bearer, logins por cookie) |
+| **P4** | **EXPECTED-NEGATIVE** | Rollback solo de código: 1C **arranca** sobre el historial 31 y rechaza los tokens de la clave anterior, pero **su login se rechaza (409)**. Resultado negativo esperado; no es una prueba satisfactoria. Causa por inspección del código: el `INSERT` de 1C (`JdbcAuthSessionStore`, columnas `id, user_id, security_version, created_at, last_seen_at, expires_at`) deja `credential_hash`, `binding_id` y `revoked_at` en NULL, lo que incumple la tercera cláusula del CHECK `ck_auth_sessions_credential` de V31 (`revoked_at IS NOT NULL OR credential_hash IS NOT NULL`). El mensaje exacto de PostgreSQL no se capturó. |
+| P4b | PASS | Retorno a 1D desde ese rollback fallido: la sesión revocada antes no resucita; una sesión 1D viva seguía siendo válida hasta la revocación global, que termina todas las anteriores |
+| P5 | PASS | Restauración de la copia previa a V31 con clave nueva: la base queda en V30 sin columnas de 1D; 1C arranca con la clave nueva, rechaza el token anterior, login 200, logout 204 (régimen B) |
+| P6 | PASS | Regreso a 1D: V31 se reaplica; ninguna sesión viva sin verificador; ni el token 1C de la ventana ni la cookie del primer corte resucitan; un login fresco funciona |
+| **P7** | **EXPECTED-NEGATIVE** (+ 2 PASS) | Tras reabrir tráfico se escribió un marcador sintético (fila en `categories`, representante de una escritura comercial). Se tomó el volcado de preservación **antes** de restaurar; la restauración directa de la copia previa a V31 **perdió** el marcador (resultado negativo esperado, régimen C), y el volcado preservado seguía conteniéndolo en V31 (la reconciliación hacia adelante es posible). No se probó PITR ni reconciliación fiscal real. |
+
+Tras restaurar una copia anterior **siempre** aplicar la revocación global (§5) antes de reabrir el tráfico, porque la base restaurada puede resucitar sesiones revocadas después de la copia.
+
+### 7.4 Observación
+
+401 genérico = cookie ausente/inválida/sustituida; 403 `ORIGIN_REJECTED` = origen no autorizado (¿host o puerto distinto de `ERP_PUBLIC_ORIGIN`?); 428/409 = vinculación faltante/discrepante; 429 con `Retry-After` = throttle (ámbito solo en la auditoría `security.audit`, nunca en la respuesta); 503 = almacén de sesiones o de throttle no disponible, o capacidad de login agotada; no es un rechazo del usuario.
+
+### 7.5 Límites del simulacro
+
+Una sola instancia por régimen; sin tráfico concurrente durante el corte (la concurrencia de sesiones está cubierta por las pruebas de integración con PostgreSQL); el marcador de P7 es sintético y no ejerce las tablas comerciales reales, la restauración cronometrada ni los efectos fiscales externos; no se probó en producción ni con datos reales. El corte a 1D es **irreversible por código** (la vuelta atrás es restauración de copia + clave nueva + revocación global, solo en los regímenes A y B); su aceptación vale solo para integración y se revalida en el gate preproductivo.

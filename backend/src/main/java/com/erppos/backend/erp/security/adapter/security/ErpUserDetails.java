@@ -21,19 +21,20 @@ public class ErpUserDetails implements UserDetails {
     private final Set<RoleName> roles;
     private final UUID sessionId;
     private final long securityVersion;
+    private final UUID bindingId;
 
     public ErpUserDetails(UUID id, String username, String email, String password, boolean active, Set<RoleName> roles) {
-        this(id, username, email, password, active, roles, null, 0L);
+        this(id, username, email, password, active, roles, null, 0L, null);
     }
 
     /** Principal de login: lleva el hash (solo para verificar la contrasena) y la version leida con el. */
     public ErpUserDetails(UUID id, String username, String email, String password, boolean active, Set<RoleName> roles,
                           long securityVersion) {
-        this(id, username, email, password, active, roles, null, securityVersion);
+        this(id, username, email, password, active, roles, null, securityVersion, null);
     }
 
     private ErpUserDetails(UUID id, String username, String email, String password, boolean active, Set<RoleName> roles,
-                           UUID sessionId, long securityVersion) {
+                           UUID sessionId, long securityVersion, UUID bindingId) {
         this.id = id;
         this.username = username;
         this.email = email;
@@ -42,16 +43,22 @@ public class ErpUserDetails implements UserDetails {
         this.roles = roles;
         this.sessionId = sessionId;
         this.securityVersion = securityVersion;
+        this.bindingId = bindingId;
     }
 
     /** Principal de admision: sin hash de contrasena, con la sesion admitida y la version de seguridad vigente. */
     public static ErpUserDetails forAdmittedSession(UUID id, String username, String email, Set<RoleName> roles,
-                                                    UUID sessionId, long securityVersion) {
-        return new ErpUserDetails(id, username, email, null, true, roles, sessionId, securityVersion);
+                                                    UUID sessionId, long securityVersion, UUID bindingId) {
+        return new ErpUserDetails(id, username, email, null, true, roles, sessionId, securityVersion, bindingId);
     }
 
     public UUID getSessionId() {
         return sessionId;
+    }
+
+    /** Vinculacion publica (no secreta) de la sesion admitida; null en el principal de login. */
+    public UUID getBindingId() {
+        return bindingId;
     }
 
     public long getSecurityVersion() {

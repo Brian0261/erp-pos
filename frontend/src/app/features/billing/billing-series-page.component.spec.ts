@@ -1,3 +1,4 @@
+import '../../core/auth/testing/csrf-contract';
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { HttpErrorResponse, provideHttpClient, withInterceptors } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
@@ -224,7 +225,7 @@ describe("BillingSeriesPageComponent fiscal intent with real HTTP boundaries", (
   };
   const historical: BillingSeriesResponse = { ...active, id: 8, series: "B002", active: false };
   const rows = [active, historical];
-  const storageKey = "erp_pos_token";
+  const storageKey = 'erp_pos_session:localhost';
   const owner = "synthetic-fiscal-owner";
   const replacement = "synthetic-fiscal-replacement";
   const admin = { id: "1", username: "qa-admin", email: "admin@example.test", roles: ["ADMIN"] };
@@ -253,7 +254,7 @@ describe("BillingSeriesPageComponent fiscal intent with real HTTP boundaries", (
 
   function request(method: string, path: string) {
     const pending = http.expectOne(req => req.method === method && req.url.endsWith(path));
-    expect(pending.request.headers.get("Authorization") === "Bearer " + owner).toBe(true);
+    expect(pending.request.headers.get('X-Inktoy-Session') === owner).toBe(true);
     return pending;
   }
 
@@ -522,7 +523,7 @@ describe("BillingSeriesPageComponent fiscal intent with real HTTP boundaries", (
     expect(page.canManage).toBe(false);
     expect(page.seriesRows).toEqual([]);
     expect(page.permissionMessage).toContain("sesión");
-    expect(TestBed.inject(AuthService).getToken()).toBe(owner);
+    expect(TestBed.inject(AuthService).getBinding()).toBe(owner);
     withoutWritesOrReads();
   });
 
@@ -593,7 +594,7 @@ describe("BillingSeriesPageComponent fiscal intent with real HTTP boundaries", (
     fixture = TestBed.createComponent(BillingSeriesPageComponent);
     fixture.detectChanges();
     const profileB = http.expectOne(req => req.url.endsWith("/auth/me"));
-    expect(profileB.request.headers.get("Authorization") === "Bearer " + replacement).toBe(true);
+    expect(profileB.request.headers.get('X-Inktoy-Session') === replacement).toBe(true);
     profileB.flush({ ...admin, id: "2" });
     http.expectOne(req => req.url.endsWith("/billing/series")).flush([historical]);
     expect(fixture.componentInstance.seriesRows).toEqual([historical]);

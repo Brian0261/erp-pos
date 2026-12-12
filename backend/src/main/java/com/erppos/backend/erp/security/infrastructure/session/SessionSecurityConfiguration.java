@@ -1,5 +1,6 @@
 package com.erppos.backend.erp.security.infrastructure.session;
 
+import com.erppos.backend.erp.security.infrastructure.credential.SessionCredentialCodec;
 import java.time.Clock;
 import java.time.Duration;
 
@@ -12,7 +13,6 @@ import com.erppos.backend.erp.security.application.SecurityAuditLogger;
 import com.erppos.backend.erp.security.application.port.AuthSessionStore;
 import com.erppos.backend.erp.security.application.port.SessionTouchDispatcher;
 import com.erppos.backend.erp.security.domain.session.SessionSecurityPolicy;
-import com.erppos.backend.erp.security.infrastructure.jwt.JwtProperties;
 
 @Configuration
 @EnableScheduling
@@ -20,14 +20,19 @@ public class SessionSecurityConfiguration {
 
     /** Reloj UTC unico para emision, admision, touch, revocacion y limpieza (las pruebas lo sustituyen con un @Primary controlable). */
     @Bean
+    public SessionCredentialCodec sessionCredentialCodec() {
+        return new SessionCredentialCodec();
+    }
+
+    @Bean
     public Clock authClock() {
         return Clock.systemUTC();
     }
 
     @Bean
-    public SessionSecurityPolicy sessionSecurityPolicy(JwtProperties jwt, SessionSecurityProperties properties) {
+    public SessionSecurityPolicy sessionSecurityPolicy(SessionSecurityProperties properties) {
         return new SessionSecurityPolicy(
-                Duration.ofMillis(jwt.getExpirationMs()),
+                properties.getAbsoluteTimeout(),
                 properties.getIdleTimeout(),
                 properties.getTouchInterval(),
                 properties.getMaxSessionsPerWindow(),

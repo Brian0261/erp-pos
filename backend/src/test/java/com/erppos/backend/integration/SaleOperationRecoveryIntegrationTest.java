@@ -1,5 +1,6 @@
 package com.erppos.backend.integration;
 
+import static com.erppos.backend.integration.SessionTestSupport.session;
 import com.erppos.backend.erp.sales.domain.exception.SalesBusinessRuleException;
 import com.erppos.backend.erp.sales.domain.port.CheckoutReadPort;
 import com.erppos.backend.erp.sales.domain.port.InventorySalesPort;
@@ -159,7 +160,7 @@ class SaleOperationRecoveryIntegrationTest extends AbstractHttpIntegrationTest {
         String unauthorized = login(ALMACENERO_EMAIL, ALMACENERO_PASSWORD);
         assertEquals(403, prepare(unauthorized, quotePreparation(quote, command)).getResponse().getStatus());
         assertEquals(403, mockMvc.perform(post("/api/v1/quotes/{id}/convert-to-sale", quote)
-                .header(HttpHeaders.AUTHORIZATION, bearer(unauthorized)).contentType(MediaType.APPLICATION_JSON)
+                .with(session(unauthorized)).contentType(MediaType.APPLICATION_JSON)
                 .content(command.toString())).andReturn().getResponse().getStatus());
         Gate gate = pauseAfterCatalog(); ExecutorService pool = executor(gate, 2);
         try {
@@ -379,7 +380,7 @@ class SaleOperationRecoveryIntegrationTest extends AbstractHttpIntegrationTest {
     @Test void malformedIdentifiersAndPaginationCannotEscapeOwnerOrResourceValidation() throws Exception {
         Fixture f = fixture(1);
         assertEquals(400, mockMvc.perform(get("/api/v1/sales/operations/not-a-uuid")
-                .header(HttpHeaders.AUTHORIZATION, bearer(f.token()))).andReturn().getResponse().getStatus());
+                .with(session(f.token()))).andReturn().getResponse().getStatus());
         assertEquals(400, list(f.token(), null, -1, 20).getResponse().getStatus());
         assertEquals(400, list(f.token(), null, 0, 1001).getResponse().getStatus());
     }
@@ -556,32 +557,32 @@ class SaleOperationRecoveryIntegrationTest extends AbstractHttpIntegrationTest {
         request.set("command", command.deepCopy()); request.putObject("receiptIntent").put("receiptType", "TICKET").putNull("payload"); return request;
     }
     private MvcResult prepare(String token, ObjectNode request) throws Exception {
-        return mockMvc.perform(post("/api/v1/sales/operations").header(HttpHeaders.AUTHORIZATION, bearer(token))
+        return mockMvc.perform(post("/api/v1/sales/operations").with(session(token))
                 .contentType(MediaType.APPLICATION_JSON).content(request.toString())).andReturn();
     }
     private void prepareSuccessfully(Fixture f, ObjectNode command) throws Exception {
         assertEquals(201, prepare(f.token(), pos(command)).getResponse().getStatus());
     }
     private MvcResult execute(Fixture f, ObjectNode command) throws Exception {
-        return mockMvc.perform(post("/api/v1/sales").header(HttpHeaders.AUTHORIZATION, bearer(f.token()))
+        return mockMvc.perform(post("/api/v1/sales").with(session(f.token()))
                 .contentType(MediaType.APPLICATION_JSON).content(command.toString())).andReturn();
     }
     private MvcResult rawDetail(String token, ObjectNode command) throws Exception {
         return mockMvc.perform(get("/api/v1/sales/operations/{id}", command.path("operationId").asText())
-                .header(HttpHeaders.AUTHORIZATION, bearer(token))).andReturn();
+                .with(session(token))).andReturn();
     }
     private JsonNode detail(String token, ObjectNode command) throws Exception {
         MvcResult response = rawDetail(token, command); assertEquals(200, response.getResponse().getStatus()); assertNoStore(response); return readJson(response);
     }
     private MvcResult list(String token, String state, int page, int size) throws Exception {
         var request = get("/api/v1/sales/operations").param("page", Integer.toString(page)).param("size", Integer.toString(size))
-                .header(HttpHeaders.AUTHORIZATION, bearer(token));
+                .with(session(token));
         if (state != null) request.param("state", state);
         return mockMvc.perform(request).andReturn();
     }
     private MvcResult cancel(String token, ObjectNode command) throws Exception {
         return mockMvc.perform(post("/api/v1/sales/operations/{id}/cancel", command.path("operationId").asText())
-                .header(HttpHeaders.AUTHORIZATION, bearer(token))).andReturn();
+                .with(session(token))).andReturn();
     }
     private UUID uuid(ObjectNode command) { return UUID.fromString(command.path("operationId").asText()); }
     private long receiptSeries() {
@@ -657,7 +658,7 @@ class SaleOperationRecoveryIntegrationTest extends AbstractHttpIntegrationTest {
         var lines = body.putArray("items"); f.products().forEach(p -> lines.addObject().put("productId", p).put("quantity", 1).put("discountAmount", 0)); return body;
     }
     private long quote(Fixture f) throws Exception {
-        MvcResult response = mockMvc.perform(post("/api/v1/quotes").header(HttpHeaders.AUTHORIZATION, bearer(f.token()))
+        MvcResult response = mockMvc.perform(post("/api/v1/quotes").with(session(f.token()))
                 .contentType(MediaType.APPLICATION_JSON).content(quoteBody(f).toString())).andReturn();
         assertEquals(201, response.getResponse().getStatus()); return readJson(response).path("id").asLong();
     }
@@ -672,7 +673,7 @@ class SaleOperationRecoveryIntegrationTest extends AbstractHttpIntegrationTest {
         request.set("quoteCommand", command.deepCopy()); request.putNull("receiptIntent"); return request;
     }
     private MvcResult convert(Fixture f, long quote, ObjectNode command) throws Exception {
-        return mockMvc.perform(post("/api/v1/quotes/{id}/convert-to-sale", quote).header(HttpHeaders.AUTHORIZATION, bearer(f.token()))
+        return mockMvc.perform(post("/api/v1/quotes/{id}/convert-to-sale", quote).with(session(f.token()))
                 .contentType(MediaType.APPLICATION_JSON).content(command.toString())).andReturn();
     }
     private Gate pauseAfterCatalog() {

@@ -1,3 +1,4 @@
+import '../../core/auth/testing/csrf-contract';
 import { BOUND_AUTH_CREDENTIALS } from '../../core/auth/bound-auth-context';
 import { jwtInterceptor } from '../../core/interceptors/jwt.interceptor';
 import { HttpInterceptorFn, provideHttpClient, withInterceptors } from '@angular/common/http';
@@ -147,7 +148,7 @@ describe('ReportsDashboardPageComponent', () => {
   });
 });
 describe('S2 Reports dashboard ownership in Chromium', () => {
-  const key = 'erp_pos_token';
+  const key = 'erp_pos_session:localhost';
   const owner = 'synthetic-dashboard-owner';
   const replacement = 'synthetic-dashboard-replacement';
   const profileUrl = '/api/v1/auth/me';
@@ -222,14 +223,12 @@ describe('S2 Reports dashboard ownership in Chromium', () => {
     const request = http.expectOne(profileUrl);
     const context = request.request.context.get(BOUND_AUTH_CREDENTIALS);
     const initial = auth.getSessionId();
-    expect(request.request.headers.get('Authorization')).toBe('Bearer ' + owner);
+    expect(request.request.headers.get('X-Inktoy-Session')).toBe(owner);
     const committed = firstValueFrom(auth.login({ usernameOrEmail: 'synthetic', password: 'synthetic-only' }));
-    http.expectOne('/api/v1/auth/login').flush({ accessToken: replacement, tokenType: 'Bearer', expiresAt: '2032-12-31T00:00:00Z', user: profile });
+    http.expectOne('/api/v1/auth/login').flush({ bindingId: replacement, csrfToken: 'synthetic-csrf-token-0001', expiresAt: '2032-12-31T00:00:00Z', user: profile });
     await committed;
-    // SEC-SESSION-1C: the owner's credential was replaced and is revoked with its own bearer.
-    const revoked = http.expectOne(r => r.method === 'POST' && r.url.endsWith('/auth/logout'));
-    expect(revoked.request.headers.get('Authorization')).toBe('Bearer ' + owner);
-    revoked.flush(null, { status: 204, statusText: 'No Content' });
+    // SEC-SESSION-1D: the replacement is atomic on the server; the replaced session is never revoked afterwards.
+    http.expectNone(r => r.method === 'POST' && r.url.endsWith('/auth/logout'));
     expect(profileReleased).toHaveBeenCalledTimes(1);
     expect(request.cancelled).toBe(false);
     if (failed) request.flush({}, { status: 401, statusText: 'Synthetic' });
@@ -237,7 +236,7 @@ describe('S2 Reports dashboard ownership in Chromium', () => {
     fixture.detectChanges();
     expect.soft(context?.sessionId).toBe(initial);
     expectInactive(fixture);
-    expect(auth.getToken()).toBe(replacement);
+    expect(auth.getBinding()).toBe(replacement);
   });
 
   it.each([false, true])('S2 native storage removes visible cards or cancels pending profile, pending=%s', async pending => {
@@ -302,15 +301,13 @@ describe('S2 Reports dashboard ownership in Chromium', () => {
     expect(fixture.nativeElement.querySelectorAll('.report-card')).toHaveLength(8);
     const committed = fixture.ngZone!.run(() => {
       const login = firstValueFrom(auth.login({ usernameOrEmail: 'synthetic', password: 'synthetic-only' }));
-      http.expectOne('/api/v1/auth/login').flush({ accessToken: replacement, tokenType: 'Bearer',
+      http.expectOne('/api/v1/auth/login').flush({ bindingId: replacement, csrfToken: 'synthetic-csrf-token-0001',
         expiresAt: '2032-12-31T00:00:00Z', user: profile });
       return login;
     });
     await committed;
-    // SEC-SESSION-1C: the owner's credential was replaced and is revoked with its own bearer.
-    const revoked = http.expectOne(r => r.method === 'POST' && r.url.endsWith('/auth/logout'));
-    expect(revoked.request.headers.get('Authorization')).toBe('Bearer ' + owner);
-    revoked.flush(null, { status: 204, statusText: 'No Content' });
+    // SEC-SESSION-1D: the replacement is atomic on the server; the replaced session is never revoked afterwards.
+    http.expectNone(r => r.method === 'POST' && r.url.endsWith('/auth/logout'));
     await fixture.whenStable();
     expectInactive(fixture);
     http.expectNone(profileUrl);

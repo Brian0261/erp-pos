@@ -20,7 +20,7 @@ public final class RecoveryQaFilter extends OncePerRequestFilter {
     private static final Set<String> ROUTE_LITERALS=Set.of("api","v1","auth","login","logout","me","warehouses",
             "billing","series","documents","from-sale","send","sign","generate-xml","sales","operations","cancel",
             "quotes","convert-to-sale","cash-registers","current","open","close","pos","products","search","lookup",
-            "snapshot","inventory","stock","categories","units","customers","users","settings","dashboard","summary","payments","reports",
+            "snapshot","session","inventory","stock","categories","units","customers","users","settings","dashboard","summary","payments","reports",
             "adjustments","admin","approve","binary-import","brands","catalog","company-profile","confirm","confirm-file","db",
             "ecommerce-admin","electronic-documents","evidence-readiness","execute","health","history","import","initial-stock",
             "integrations","inventory-movements","kardex","list-items","low-stock","mark-published","online-categories","online-profile",
@@ -117,7 +117,7 @@ public final class RecoveryQaFilter extends OncePerRequestFilter {
                 ||path.matches("/api/v1/billing/documents/from-sale/[0-9]+")
                 ||path.matches("/api/v1/quotes/[0-9]+/convert-to-sale")||path.matches("/api/v1/cash-registers/[0-9]+/close");
         if(!"GET".equals(method))return false;
-        return Set.of("/api/v1/auth/me","/api/v1/warehouses","/api/v1/billing/series","/api/v1/cash-registers/current",
+        return Set.of("/api/v1/auth/me","/api/v1/auth/session","/api/v1/warehouses","/api/v1/billing/series","/api/v1/cash-registers/current",
                 "/api/v1/pos/products/search","/api/v1/pos/products/lookup","/api/v1/pos/products/snapshot","/api/v1/products",
                 "/api/v1/sales","/api/v1/sales/today","/api/v1/sales/operations","/api/v1/quotes","/api/v1/billing/documents","/api/v1/inventory/stocks").contains(path)
                 ||path.matches("/api/v1/(quotes|sales|cash-registers)/[0-9]+")

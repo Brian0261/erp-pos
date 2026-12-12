@@ -1,5 +1,6 @@
 package com.erppos.backend.integration;
 
+import static com.erppos.backend.integration.SessionTestSupport.session;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
@@ -23,7 +24,7 @@ class UnitIntegrationTest extends AbstractHttpIntegrationTest {
         updatePayload.put("name", "Unidad prueba");
 
         mockMvc.perform(put("/api/v1/units/{id}", unitId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(updatePayload.toString()))
                 .andExpect(status().isOk())
@@ -33,14 +34,14 @@ class UnitIntegrationTest extends AbstractHttpIntegrationTest {
         statusPayload.put("active", false);
 
         mockMvc.perform(patch("/api/v1/units/{id}/status", unitId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(statusPayload.toString()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.active").value(false));
 
         mockMvc.perform(get("/api/v1/units")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].code").exists());
     }
@@ -56,7 +57,7 @@ class UnitIntegrationTest extends AbstractHttpIntegrationTest {
         payload.put("name", "Unidad duplicada");
 
         mockMvc.perform(put("/api/v1/units/{id}", secondId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload.toString()))
                 .andExpect(status().isConflict());

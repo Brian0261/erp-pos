@@ -17,7 +17,7 @@ import { preparedOperation } from "./testing/sale-operation-double";
 import { PosPageComponent } from "./pos-page.component";
 
 // SEC-SESSION-1B G2: the real AuthService and interceptor govern a lost sale response in the POS.
-const storageKey = "erp_pos_token";
+const storageKey = 'erp_pos_session:localhost';
 const draftKey = "erp_pos_sales_draft_v1";
 const bearer = "synthetic-pos-resume-credential";
 const owner = { id: "qa-resume-owner", username: "qa", email: "qa@example.test", roles: ["CAJERO"] };
@@ -61,7 +61,7 @@ describe("POS legitimate resume after a lost sale response with the real session
     auth = TestBed.inject(AuthService);
     http = TestBed.inject(HttpTestingController);
     const login = firstValueFrom(auth.login({ usernameOrEmail: "qa", password: "synthetic" }));
-    http.expectOne(request => request.url.endsWith("/auth/login")).flush({ accessToken: bearer });
+    http.expectOne(request => request.url.endsWith("/auth/login")).flush({ bindingId: bearer, csrfToken: 'synthetic-csrf-token-0001' });
     await login;
     fixture = TestBed.createComponent(PosPageComponent);
     page = fixture.componentInstance;
@@ -113,7 +113,7 @@ describe("POS legitimate resume after a lost sale response with the real session
     http.expectNone(request => request.url.includes("/sales/operations/") || request.method !== "GET");
     await flushProfile();
     const lookup = http.expectOne(request => request.method === "GET" && request.url.includes(`/sales/operations/${preparation.operationId}`));
-    expect(lookup.request.headers.get("Authorization")).toBe(`Bearer ${bearer}`);
+    expect(lookup.request.headers.get('X-Inktoy-Session')).toBe(bearer);
     lookup.flush(serverResult()); await settle();
 
     expect(auth.getSessionId()).toBe(instance);

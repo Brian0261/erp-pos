@@ -102,8 +102,17 @@ abstract class AbstractSessionIntegrationTest {
 
     protected void insertSession(UUID id, UUID userId, long version, Instant createdAt, Instant lastSeenAt, Instant expiresAt,
                                  Instant revokedAt) {
-        jdbc.update("insert into auth_sessions(id,user_id,security_version,created_at,last_seen_at,expires_at,revoked_at) values(?,?,?,?,?,?,?)",
-                id, userId, version, odt(createdAt), odt(lastSeenAt), odt(expiresAt), revokedAt == null ? null : odt(revokedAt));
+        // Sesion con verificador sintetico propio (el esquema exige verificador y vinculacion para toda sesion no revocada).
+        byte[] verifier = new byte[32];
+        new java.security.SecureRandom().nextBytes(verifier);
+        jdbc.update("insert into auth_sessions(id,user_id,security_version,created_at,last_seen_at,expires_at,revoked_at,credential_hash,binding_id) values(?,?,?,?,?,?,?,?,?)",
+                id, userId, version, odt(createdAt), odt(lastSeenAt), odt(expiresAt), revokedAt == null ? null : odt(revokedAt),
+                verifier, UUID.randomUUID());
+    }
+
+    /** Login real de un usuario sintetico creado con {@link #newUser(boolean)}; devuelve el handle {@code cookie|binding|csrf}. */
+    protected String loginHandle(UUID user) throws Exception {
+        return SessionTestSupport.login(mockMvc, "s1c-" + user, "synthetic-" + user);
     }
 
     /** Sesion valida creada "ahora" segun el reloj de prueba. */

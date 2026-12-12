@@ -28,7 +28,8 @@ public class SecurityAuditLogger {
     private static final Logger LOGGER = LoggerFactory.getLogger("security.audit");
 
     private final Map<AdmissionDecision, AtomicLong> rejected = new EnumMap<>(AdmissionDecision.class);
-    private final AtomicLong invalidTokens = new AtomicLong();
+    private final Map<String, AtomicLong> guardRejections = new java.util.concurrent.ConcurrentHashMap<>();
+    private final Map<String, AtomicLong> throttled = new java.util.concurrent.ConcurrentHashMap<>();
     private final AtomicLong unavailable = new AtomicLong();
     private final AtomicLong touchFailures = new AtomicLong();
     private final AtomicLong touchDrops = new AtomicLong();
@@ -68,9 +69,20 @@ public class SecurityAuditLogger {
         LOGGER.debug("event=admission outcome=rejected cause={}", decision);
     }
 
-    public void invalidToken(String reason) {
-        invalidTokens.incrementAndGet();
-        LOGGER.debug("event=admission outcome=rejected cause=INVALID_TOKEN reason={}", reason);
+    /** Rechazo previo a la admision (origen, Fetch Metadata, Authorization legacy, credencial malformada, vinculacion...). Solo contadores. */
+    public void guardRejected(String reason) {
+        guardRejections.computeIfAbsent(reason, k -> new AtomicLong()).incrementAndGet();
+        LOGGER.debug("event=guard outcome=rejected reason={}", reason);
+    }
+
+    /** Login rechazado por limite (ambito sin identificadores ni direcciones). */
+    public void throttled(String scope) {
+        throttled.computeIfAbsent(scope, k -> new AtomicLong()).incrementAndGet();
+        LOGGER.info("event=login outcome=throttled scope={}", scope);
+    }
+
+    public void credentialDiscarded(boolean cleared) {
+        LOGGER.info("event=credential_discard cleared={}", cleared);
     }
 
     public void storeUnavailable(String operation) {
@@ -106,10 +118,12 @@ public class SecurityAuditLogger {
                 total += count;
             }
         }
-        long invalid = invalidTokens.getAndSet(0);
-        if (invalid > 0) {
-            summary.append(" INVALID_TOKEN=").append(invalid);
-            total += invalid;
+        for (Map.Entry<String, AtomicLong> entry : guardRejections.entrySet()) {
+            long count = entry.getValue().getAndSet(0);
+            if (count > 0) {
+                summary.append(' ').append(entry.getKey()).append('=').append(count);
+                total += count;
+            }
         }
         if (total > 0) {
             LOGGER.info("event=admission_summary windowSeconds=60{}", summary);

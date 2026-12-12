@@ -1,5 +1,6 @@
 package com.erppos.backend.integration;
 
+import static com.erppos.backend.integration.SessionTestSupport.session;
 import com.erppos.backend.erp.catalog.domain.model.Category;
 import com.erppos.backend.erp.catalog.domain.port.CategoryRepositoryPort;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -30,7 +31,7 @@ class CategoryIntegrationTest extends AbstractHttpIntegrationTest {
         updatePayload.put("description", "Escolares premium");
 
         mockMvc.perform(put("/api/v1/categories/{id}", categoryId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(updatePayload.toString()))
                 .andExpect(status().isOk())
@@ -40,14 +41,14 @@ class CategoryIntegrationTest extends AbstractHttpIntegrationTest {
         statusPayload.put("active", false);
 
         mockMvc.perform(patch("/api/v1/categories/{id}/status", categoryId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(statusPayload.toString()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.active").value(false));
 
         mockMvc.perform(get("/api/v1/categories")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].name").exists());
     }
@@ -62,7 +63,7 @@ class CategoryIntegrationTest extends AbstractHttpIntegrationTest {
         updatePayload.put("description", "No tocar");
 
         mockMvc.perform(put("/api/v1/categories/{id}", reserved.id())
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(updatePayload.toString()))
                 .andExpect(status().isUnprocessableEntity());
@@ -71,7 +72,7 @@ class CategoryIntegrationTest extends AbstractHttpIntegrationTest {
         statusPayload.put("active", false);
 
         mockMvc.perform(patch("/api/v1/categories/{id}/status", reserved.id())
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(statusPayload.toString()))
                 .andExpect(status().isUnprocessableEntity());

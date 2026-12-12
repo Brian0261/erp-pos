@@ -110,7 +110,7 @@ describe("A owner operation discovery", () => {
     token = "different-actor-token"; await settle();
     expect(panel.rows).toEqual([]); expect(panel.selected).toBeNull(); expect(panel.error).toContain("sesión cambió");
     panel.load(0); await settle(); expect(panel.rows.length).toBe(1);
-    panel.onStorage({ key: "erp_pos_token" } as StorageEvent); await settle();
+    panel.onStorage({ key: 'erp_pos_session:localhost' } as StorageEvent); await settle();
     expect(panel.rows).toEqual([]); expect(panel.selected).toBeNull();
   });
   it("routes a quote operation back to its original conversion rather than emitting a POS resume", async () => {

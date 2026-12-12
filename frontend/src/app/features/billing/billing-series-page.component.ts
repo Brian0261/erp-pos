@@ -21,6 +21,7 @@ import {
 import { BillingSeriesService } from "./data/billing-series.service";
 import { SeriesRecoveryService } from "./data/series-recovery.service";
 import { toHttpErrorMessage } from "./data/http-error-message";
+import { SESSION_MARKER_KEY } from '../../core/auth/session-marker';
 
 type SeriesOperation =
   | { kind: "create"; row: null; ifMatch: null; payload: Readonly<BillingSeriesRequest> }
@@ -790,7 +791,7 @@ export class BillingSeriesPageComponent implements OnInit, OnDestroy {
   onStorageChange(event: StorageEvent): void {
     const owner = this.viewContext?.get(BOUND_AUTH_CREDENTIALS)?.sessionId;
     if (owner && event.storageArea === localStorage
-      && (event.key === null || event.key === "erp_pos_token")) {
+      && (event.key === null || event.key === SESSION_MARKER_KEY)) {
       this.retireView("La sesión de Series cambió. Vuelve a abrir la pantalla.");
     }
   }

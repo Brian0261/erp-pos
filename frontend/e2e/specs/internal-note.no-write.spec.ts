@@ -3,6 +3,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import os from "node:os";
 import { noteSale } from "../../src/app/features/sales/internal-note/note-test-data";
+import { ME_HEADERS } from "../helpers/session-contract";
 
 const ciSmoke = process.env["npm_lifecycle_event"] === "e2e:internal-note:ci";
 const pdfFault = process.env["INKTOY_NOTE_QA_PDF_FAULT"];
@@ -36,7 +37,7 @@ async function setup(page: Page, sale = noteSale(), denial = 0, uncertain = fals
   });
   await page.addInitScript(({token,user,uncertain,capturePdf,pdfFault}) => {
     if (window !== window.top || location.protocol !== 'http:') return;
-    localStorage.setItem("erp_pos_token",token);
+    localStorage.setItem("erp_pos_session:"+location.hostname,token);
     const op = "00000000-0000-4000-8000-000000000081";
     sessionStorage.setItem("erp_pos_sales_draft_v1",JSON.stringify({formatVersion:2,userId:user.id,cashRegisterSessionId:7,warehouseId:3,lastWarehouseId:3,code:"",query:"",searchResults:[],cart:[],payments:[],lastSaleId:81,
       ...(uncertain ? {pendingSaleRequest:{operationId:op,confirmedTotal:10,warehouseId:3,items:[],payments:[]},receiptRecovery:{version:1,operationId:op,userId:user.id,receiptType:"TICKET",payload:null,customerAddress:"",saleId:null,documentId:null,creationState:"NOT_STARTED"}} : {})}));
@@ -58,9 +59,9 @@ async function setup(page: Page, sale = noteSale(), denial = 0, uncertain = fals
   await page.context().route("**/api/**",async route => {
     const request=route.request(), url=new URL(request.url());
     if(request.method()!=="GET") { await route.abort("blockedbyclient"); throw new Error("Unexpected commercial write: "+request.method()+" "+url.pathname); }
-    if(url.pathname.endsWith("/auth/me")) return route.fulfill({json:user});
+    if(url.pathname.endsWith("/auth/me")) return route.fulfill({headers:ME_HEADERS,json:user});
     if(url.pathname.endsWith("/sales/81")) {
-      expect(request.headers()['authorization'], 'GET ligado a la credencial sintetica').toBe('Bearer '+token);
+      expect(request.headers()['x-inktoy-session'], 'GET ligado a la sesion sintetica').toBe(token);expect(request.headers()['authorization']).toBeUndefined();
       return route.fulfill({status:denial||200,json:denial?{message:"Synthetic denial"}:sale});
     }
     if(url.pathname.endsWith("/warehouses")) return route.fulfill({json:[{id:3,code:"SYN",name:"Almacén sintético",active:true,type:"MAIN_WAREHOUSE"}]});
@@ -181,8 +182,8 @@ test("real PDF preview, A4/tickets, responsive screens, downloads and temporary 
   const bytes=await page.evaluate(async()=>Array.from(new Uint8Array(await (window as unknown as {latestSyntheticPdf:Blob}).latestSyntheticPdf.arrayBuffer())));
   await writeFile(path.join(evidence,'print-request.pdf'),Buffer.from(bytes));
   await page.evaluate(()=>{
-    localStorage.setItem("erp_pos_token","different-synthetic-session");
-    window.dispatchEvent(new StorageEvent("storage",{key:"erp_pos_token"}));
+    localStorage.setItem("erp_pos_session:"+location.hostname,"different-synthetic-session");
+    window.dispatchEvent(new StorageEvent("storage",{key:"erp_pos_session:"+location.hostname}));
   });
   await expect(page).toHaveURL(/\/dashboard$/);
   await expect(page.locator("iframe")).toHaveCount(0);
@@ -277,8 +278,8 @@ test("pending HTTP read is cancelled after a same-tab user change",ciCase('sessi
     const request=await pending;
     const cancelled=page.waitForEvent('requestfailed',{predicate:failed=>failed===request,timeout:5_000});
     await page.evaluate(()=>{
-      localStorage.setItem('erp_pos_token','synthetic-other-user');
-      window.dispatchEvent(new StorageEvent('storage',{key:'erp_pos_token'}));
+      localStorage.setItem("erp_pos_session:"+location.hostname,'synthetic-other-user');
+      window.dispatchEvent(new StorageEvent('storage',{key:"erp_pos_session:"+location.hostname}));
     });
     await expect(page).toHaveURL(/\/dashboard$/);
     expect((await cancelled).failure()?.errorText).toBe('net::ERR_ABORTED');
@@ -472,7 +473,7 @@ test('@presentation clean normal, long-name and exceptional tickets preserve val
   await page.getByRole('button',{name:'Imprimir',exact:true}).click(); await expect(page.getByText(/Impresión solicitada al visor/)).toBeVisible();
   const printBytes=await page.evaluate(async()=>Array.from(new Uint8Array(await (window as unknown as {latestSyntheticPdf:Blob}).latestSyntheticPdf.arrayBuffer())));
   await writeFile(path.join(presentationEvidence,'print-presentation.pdf'),Buffer.from(printBytes));await recordPresentation('print-presentation',sale);
-  await page.evaluate(()=>localStorage.setItem('erp_pos_token','another-synthetic-session'));
+  await page.evaluate(()=>localStorage.setItem("erp_pos_session:"+location.hostname,'another-synthetic-session'));
   await expect(page.getByText(/La sesión cambió/)).toBeVisible();await expect(page.locator('.accessible-note')).toHaveCount(0);
   await expect(page.locator('.note-page')).not.toContainText('V-SYN-0081');
   expect(await page.evaluate(()=> (window as unknown as {noteUrls:Set<string>}).noteUrls.size)).toBe(0);
@@ -527,7 +528,7 @@ test('@ticket-columns reference layout on both widths, long values, continuation
     if(profile==='ticket58')await page.getByLabel('Perfil de papel',{exact:true}).selectOption(profile);
     await ready(page);await download(page,profile+'-annulled',folder);await recordPresentation(profile+'-annulled',sale,folder);
   }
-  await page.evaluate(()=>localStorage.setItem('erp_pos_token','another-synthetic-session'));
+  await page.evaluate(()=>localStorage.setItem("erp_pos_session:"+location.hostname,'another-synthetic-session'));
   await expect(page.getByText(/La sesión cambió/)).toBeVisible();await expect(page.locator('.accessible-note')).toHaveCount(0);
   expect(await page.evaluate(()=> (window as unknown as {noteUrls:Set<string>}).noteUrls.size)).toBe(0);
   expect(methods.every(method=>method.startsWith('GET '))).toBe(true);expect(errors).toEqual([]);
@@ -566,7 +567,7 @@ test('@regular-black dark HTML preserves the data and all printable PDF formats 
   await expect(page.getByText(/Impresión solicitada al visor/)).toBeVisible();
   const printBytes=await page.evaluate(async()=>Array.from(new Uint8Array(await (window as unknown as {latestSyntheticPdf:Blob}).latestSyntheticPdf.arrayBuffer())));
   await writeFile(path.join(folder,'print-regular.pdf'),Buffer.from(printBytes));await recordPresentation('print-regular',sale,folder);
-  await page.evaluate(()=>localStorage.setItem('erp_pos_token','another-synthetic-session'));
+  await page.evaluate(()=>localStorage.setItem("erp_pos_session:"+location.hostname,'another-synthetic-session'));
   await expect(page.getByText(/La sesión cambió/)).toBeVisible();await expect(page.locator('.accessible-note')).toHaveCount(0);
   expect(await page.evaluate(()=> (window as unknown as {noteUrls:Set<string>}).noteUrls.size)).toBe(0);
   expect(methods.every(method=>method.startsWith('GET '))).toBe(true);expect(errors).toEqual([]);
@@ -602,7 +603,7 @@ test('@a4-reference framed A4 layout uses available sale data through reprint, p
   await expect(page.getByText(/Impresión solicitada al visor/)).toBeVisible();
   const printBytes=await page.evaluate(async()=>Array.from(new Uint8Array(await (window as unknown as {latestSyntheticPdf:Blob}).latestSyntheticPdf.arrayBuffer())));
   await writeFile(path.join(folder,'print-a4-reference.pdf'),Buffer.from(printBytes));await recordPresentation('print-a4-reference',sale,folder);
-  await page.evaluate(()=>localStorage.setItem('erp_pos_token','another-synthetic-session'));
+  await page.evaluate(()=>localStorage.setItem("erp_pos_session:"+location.hostname,'another-synthetic-session'));
   await expect(page.getByText(/La sesión cambió/)).toBeVisible();await expect(page.locator('.accessible-note')).toHaveCount(0);
   expect(await page.evaluate(()=> (window as unknown as {noteUrls:Set<string>}).noteUrls.size)).toBe(0);
   expect(methods.every(method=>method.startsWith('GET '))).toBe(true);expect(errors).toEqual([]);

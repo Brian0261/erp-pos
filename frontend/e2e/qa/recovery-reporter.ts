@@ -6,10 +6,12 @@ export default class RecoveryReporter implements Reporter {
   private completed: object[] = [];
   onTestEnd(test: TestCase, result: TestResult): void {
     const redact = (message: string) => {
-      for (const key of ['E2E_QA_PASSWORD', 'QA_DB_PASSWORD', 'QA_JWT_SECRET', 'QA_MARKER']) {
+      for (const key of ['E2E_QA_PASSWORD', 'QA_DB_PASSWORD', 'QA_THROTTLE_KEY', 'QA_MARKER']) {
         const value = process.env[key]; if (value) message = message.replaceAll(value, '[redacted]');
       }
-      return message.replace(/eyJ[\w-]+\.[\w-]+\.[\w-]+/g, '[redacted-jwt]').slice(0, 6000);
+      return message.replace(/eyJ[\w-]+\.[\w-]+\.[\w-]+/g, '[redacted-jwt]')
+        .replace(/__Host-inktoy-[a-z0-9]+-session=[^;\s]*/gi, '[redacted-cookie]').replace(/v1\.[\w-]{22}\.[\w-]{43}/g, '[redacted-credential]')
+        .replace(/(x-xsrf-token|x-inktoy-csrf)"?\s*[:=]\s*"?[\w-]+/gi, '$1: [redacted]').slice(0, 6000);
     };
     this.completed.push({title: test.title, status: result.status,
       errors: result.errors.map(error => redact(error.message ?? 'QA_TEST_ERROR'))});

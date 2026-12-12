@@ -13,7 +13,7 @@ describe('Commercial report bound reads', () => {
     providers: [
       provideHttpClient(withInterceptors([jwtInterceptor])),
       provideHttpClientTesting(),
-      { provide: AuthService, useValue: createAuthDouble({ getSessionId: () => 'synthetic-report-context', requestCredential: () => ({ owner: 'synthetic-report-context', token: 'synthetic-report-context' }) }) },
+      { provide: AuthService, useValue: createAuthDouble({ getSessionId: () => 'synthetic-report-context', requestCredential: () => ({ owner: 'synthetic-report-context', binding: 'synthetic-report-context', csrf: 'synthetic-csrf-token-0001' }) }) },
     ],
   }));
 
@@ -37,7 +37,7 @@ describe('Commercial report bound reads', () => {
     const req = TestBed.inject(HttpTestingController).expectOne(r => r.url.endsWith('/reports/' + kind));
     expect(req.request.method).toBe('GET');
     expect(req.request.context).toBe(context);
-    expect(req.request.headers.get('Authorization')).toBe('Bearer synthetic-report-context');
+    expect(req.request.headers.get('X-Inktoy-Session')).toBe('synthetic-report-context');
     expect(req.request.params.get('from')).toBe(kind === 'sales' ? '2032-12-31' : null);
     req.flush(kind === 'sales' ? {} : []);
   });
@@ -49,7 +49,7 @@ describe('Stock bajo transport compatibility', () => {
       providers: [
         provideHttpClient(withInterceptors([jwtInterceptor])),
         provideHttpClientTesting(),
-        { provide: AuthService, useValue: createAuthDouble({ getSessionId: () => 'synthetic-service-owner', requestCredential: () => ({ owner: 'synthetic-service-owner', token: 'synthetic-service-owner' }) }) },
+        { provide: AuthService, useValue: createAuthDouble({ getSessionId: () => 'synthetic-service-owner', requestCredential: () => ({ owner: 'synthetic-service-owner', binding: 'synthetic-service-owner', csrf: 'synthetic-csrf-token-0001' }) }) },
       ],
     });
     const service = TestBed.inject(ReportsService);
@@ -64,7 +64,7 @@ describe('Stock bajo transport compatibility', () => {
       expect(req.request.method).toBe('GET');
       expect(req.request.body).toBeNull();
       expect(req.request.params.keys()).toEqual(['threshold']);
-      expect(req.request.headers.get('Authorization')).toBe('Bearer synthetic-service-owner');
+      expect(req.request.headers.get('X-Inktoy-Session')).toBe('synthetic-service-owner');
       if (context) expect(req.request.context).toBe(context);
       req.flush([row]);
       expect(received).toEqual([row]);
@@ -81,7 +81,7 @@ describe('Cash report transport compatibility', () => {
       providers: [
         provideHttpClient(withInterceptors([jwtInterceptor])),
         provideHttpClientTesting(),
-        { provide: AuthService, useValue: createAuthDouble({ getSessionId: () => 'synthetic-cash-report-owner', requestCredential: () => ({ owner: 'synthetic-cash-report-owner', token: 'synthetic-cash-report-owner' }) }) },
+        { provide: AuthService, useValue: createAuthDouble({ getSessionId: () => 'synthetic-cash-report-owner', requestCredential: () => ({ owner: 'synthetic-cash-report-owner', binding: 'synthetic-cash-report-owner', csrf: 'synthetic-csrf-token-0001' }) }) },
       ],
     });
     const service = TestBed.inject(ReportsService);
@@ -96,7 +96,7 @@ describe('Cash report transport compatibility', () => {
       const req = http.expectOne({ method: 'GET', url: '/api/v1/reports/cash-registers/71' });
       expect(req.request.body).toBeNull();
       expect(req.request.params.keys()).toEqual([]);
-      expect(req.request.headers.get('Authorization') === 'Bearer synthetic-cash-report-owner').toBe(true);
+      expect(req.request.headers.get('X-Inktoy-Session') === 'synthetic-cash-report-owner').toBe(true);
       expect(req.request.context.get(BOUND_AUTH_CREDENTIALS)?.sessionId ?? null)
         .toBe(bound ? 'synthetic-cash-report-owner' : null);
       req.flush(dto);

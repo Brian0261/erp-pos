@@ -1,5 +1,6 @@
 package com.erppos.backend.integration;
 
+import static com.erppos.backend.integration.SessionTestSupport.session;
 import com.erppos.backend.erp.ecommerce.application.usecase.CreateProductOnlineProfileCommand;
 import com.erppos.backend.erp.ecommerce.application.usecase.EcommerceCatalogUseCase;
 import com.erppos.backend.erp.ecommerce.domain.model.ProductAsset;
@@ -90,7 +91,7 @@ class EcommerceBinaryImportWebpDerivativeIntegrationTest extends AbstractHttpInt
         mockMvc.perform(multipart("/api/v1/ecommerce-admin/products/online-profiles/primary-images/binary-import/confirm-file")
                         .file(workbookFile(new String[][]{{productSku(suffix + "jpg"), "images/primary.jpg", "JPEG alt", "OWN", "true", "", "0", "", "", "", ""}}))
                         .file(archiveFile(new ZipItem("images/primary.jpg", jpegGradientBytes(96, 72))))
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.createdRows").value(1))
                 .andExpect(jsonPath("$.rejectedRows").value(0))
@@ -115,7 +116,7 @@ class EcommerceBinaryImportWebpDerivativeIntegrationTest extends AbstractHttpInt
         mockMvc.perform(multipart("/api/v1/ecommerce-admin/products/online-profiles/primary-images/binary-import/confirm-file")
                         .file(workbookFile(new String[][]{{productSku(suffix + "jpglarge"), "images/primary-large.jpg", "JPEG large alt", "OWN", "true", "", "0", "", "", "", ""}}))
                         .file(archiveFile(new ZipItem("images/primary-large.jpg", jpegGradientBytes(1600, 1200))))
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.createdRows").value(1))
                 .andExpect(jsonPath("$.rejectedRows").value(0))
@@ -152,7 +153,7 @@ class EcommerceBinaryImportWebpDerivativeIntegrationTest extends AbstractHttpInt
         mockMvc.perform(multipart("/api/v1/ecommerce-admin/products/online-profiles/primary-images/binary-import/confirm-file")
                         .file(workbookFile(new String[][]{{productSku(suffix + "pnglarge"), "images/transparent-large.png", "PNG large alt", "OWN", "true", "", "0", "", "", "", ""}}))
                         .file(archiveFile(new ZipItem("images/transparent-large.png", transparentPngBytes(800, 800))))
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.createdRows").value(1))
                 .andExpect(jsonPath("$.rejectedRows").value(0));
@@ -181,7 +182,7 @@ class EcommerceBinaryImportWebpDerivativeIntegrationTest extends AbstractHttpInt
         mockMvc.perform(multipart("/api/v1/ecommerce-admin/products/online-profiles/primary-images/binary-import/confirm-file")
                         .file(workbookFile(new String[][]{{productSku(suffix + "png"), "images/transparent.png", "PNG alt", "OWN", "true", "", "0", "", "", "", ""}}))
                         .file(archiveFile(new ZipItem("images/transparent.png", transparentPngBytes(8, 8))))
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.createdRows").value(1))
                 .andExpect(jsonPath("$.rejectedRows").value(0));
@@ -202,7 +203,7 @@ class EcommerceBinaryImportWebpDerivativeIntegrationTest extends AbstractHttpInt
         mockMvc.perform(multipart("/api/v1/ecommerce-admin/products/online-profiles/primary-images/binary-import/confirm-file")
                         .file(workbookFile(new String[][]{{productSku(suffix + "webp"), "images/original.webp", "WebP alt", "OWN", "true", "", "0", "", "", "", ""}}))
                         .file(archiveFile(new ZipItem("images/original.webp", webpVp8Bytes(16, 12))))
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.createdRows").value(1))
                 .andExpect(jsonPath("$.rows[0].storageKey", endsWith(".webp")));
@@ -225,7 +226,7 @@ class EcommerceBinaryImportWebpDerivativeIntegrationTest extends AbstractHttpInt
         mockMvc.perform(multipart("/api/v1/ecommerce-admin/products/online-profiles/primary-images/binary-import/preview")
                         .file(workbookFile(new String[][]{{productSku(suffix + "preview"), "images/primary.jpg", "Preview alt", "OWN", "true", "", "0", "", "", "", ""}}))
                         .file(archiveFile(new ZipItem("images/primary.jpg", jpegGradientBytes(96, 72))))
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.createRows").value(1))
                 .andExpect(jsonPath("$.rejectedRows").value(0));
@@ -320,7 +321,7 @@ class EcommerceBinaryImportWebpDerivativeIntegrationTest extends AbstractHttpInt
                                 new ZipItem("images/fail.jpg", jpegGradientBytes(96, 72)),
                                 new ZipItem("images/ok.jpg", jpegGradientBytes(96, 72))
                         ))
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.createdRows").value(1))
                 .andExpect(jsonPath("$.rejectedRows").value(1))
@@ -360,7 +361,7 @@ class EcommerceBinaryImportWebpDerivativeIntegrationTest extends AbstractHttpInt
                                 new ZipItem("images/fail.jpg", jpegGradientBytes(1000, 750)),
                                 new ZipItem("images/ok.jpg", jpegGradientBytes(96, 72))
                         ))
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.createdRows").value(1))
                 .andExpect(jsonPath("$.rejectedRows").value(1))
@@ -377,7 +378,7 @@ class EcommerceBinaryImportWebpDerivativeIntegrationTest extends AbstractHttpInt
         mockMvc.perform(multipart("/api/v1/ecommerce-admin/products/online-profiles/primary-images/binary-import/confirm-file")
                         .file(workbookFile(new String[][]{{productSku(skuSuffix), imagePath, altText, "OWN", "true", "", "0", "", "", "", ""}}))
                         .file(archiveFile(new ZipItem(imagePath, imageBytes)))
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.rows[0].applied").value(true));
     }

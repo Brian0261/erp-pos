@@ -1,5 +1,6 @@
 package com.erppos.backend.integration;
 
+import static com.erppos.backend.integration.SessionTestSupport.session;
 import com.erppos.backend.erp.ecommerce.application.usecase.CreateProductOnlineProfileCommand;
 import com.erppos.backend.erp.ecommerce.application.usecase.EcommerceCatalogUseCase;
 import com.erppos.backend.erp.ecommerce.domain.model.ProductAsset;
@@ -88,7 +89,7 @@ class EcommerceManualPrimaryImageUploadDerivativeIntegrationTest extends Abstrac
                         .param("source", "OWN")
                         .param("rightsConfirmed", "true")
                         .param("displayOrder", "0")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.mimeType").value("image/jpeg"))
                 .andExpect(jsonPath("$.storageKey").value(org.hamcrest.Matchers.endsWith(".jpg")));
@@ -133,7 +134,7 @@ class EcommerceManualPrimaryImageUploadDerivativeIntegrationTest extends Abstrac
                         .param("source", "OWN")
                         .param("rightsConfirmed", "true")
                         .param("displayOrder", "0")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk());
 
         ProductAsset asset = ecommerceCatalogUseCase.getPrimaryAssetByProductId(productId).orElseThrow();

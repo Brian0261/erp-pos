@@ -1,5 +1,6 @@
 package com.erppos.backend.integration;
 
+import static com.erppos.backend.integration.SessionTestSupport.session;
 import com.erppos.backend.erp.ecommerce.application.usecase.CreateProductOnlineProfileCommand;
 import com.erppos.backend.erp.ecommerce.application.usecase.EcommerceCatalogUseCase;
 import com.erppos.backend.erp.ecommerce.domain.model.ProductAssetVariant;
@@ -78,7 +79,7 @@ class EcommerceBinaryImportWebpDerivativeFailureIntegrationTest extends Abstract
         mockMvc.perform(multipart("/api/v1/ecommerce-admin/products/online-profiles/primary-images/binary-import/confirm-file")
                         .file(workbookFile(new String[][]{{productSku(suffix + "dbfail"), "images/primary.jpg", "DB fail alt", "OWN", "true", "", "0", "", "", "", ""}}))
                         .file(archiveFile(new ZipItem("images/primary.jpg", jpegGradientBytes(96, 72))))
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.createdRows").value(0))
                 .andExpect(jsonPath("$.rejectedRows").value(1))
@@ -100,7 +101,7 @@ class EcommerceBinaryImportWebpDerivativeFailureIntegrationTest extends Abstract
         mockMvc.perform(multipart("/api/v1/ecommerce-admin/products/online-profiles/primary-images/binary-import/confirm-file")
                         .file(workbookFile(new String[][]{{productSku(suffix + "rf"), "images/primary-large.jpg", "DB fail alt", "OWN", "true", "", "0", "", "", "", ""}}))
                         .file(archiveFile(new ZipItem("images/primary-large.jpg", jpegGradientBytes(1000, 750))))
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.createdRows").value(0))
                 .andExpect(jsonPath("$.rejectedRows").value(1))

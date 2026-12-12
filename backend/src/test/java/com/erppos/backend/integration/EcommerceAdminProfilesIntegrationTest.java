@@ -1,5 +1,6 @@
 package com.erppos.backend.integration;
 
+import static com.erppos.backend.integration.SessionTestSupport.session;
 import com.erppos.backend.erp.ecommerce.application.usecase.CreateProductOnlineProfileCommand;
 import com.erppos.backend.erp.ecommerce.application.usecase.EcommerceCatalogUseCase;
 import com.erppos.backend.erp.ecommerce.domain.model.EcommerceBrand;
@@ -39,7 +40,7 @@ class EcommerceAdminProfilesIntegrationTest extends AbstractHttpIntegrationTest 
         long productId = createProductWithoutDraftProfile(adminToken, suffix, BigDecimal.valueOf(10.00));
 
         mockMvc.perform(post("/api/v1/ecommerce-admin/products/{productId}/online-profile", productId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.profileId").isNumber())
@@ -47,7 +48,7 @@ class EcommerceAdminProfilesIntegrationTest extends AbstractHttpIntegrationTest 
                 .andExpect(jsonPath("$.publicationStatus").value("DRAFT"));
 
         mockMvc.perform(get("/api/v1/ecommerce-admin/products/{productId}/online-profile", productId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.productId").value(productId))
                 .andExpect(jsonPath("$.productSku").value("SKU-IT-" + suffix))
@@ -63,12 +64,12 @@ class EcommerceAdminProfilesIntegrationTest extends AbstractHttpIntegrationTest 
         long productId = createProductWithoutDraftProfile(adminToken, suffix, BigDecimal.valueOf(10.00));
 
         mockMvc.perform(post("/api/v1/ecommerce-admin/products/{productId}/online-profile", productId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON))
                 .andExpect(status().isCreated());
 
         mockMvc.perform(post("/api/v1/ecommerce-admin/products/{productId}/online-profile", productId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON))
                 .andExpect(status().isConflict());
     }
@@ -78,7 +79,7 @@ class EcommerceAdminProfilesIntegrationTest extends AbstractHttpIntegrationTest 
         String adminToken = login(ADMIN_EMAIL, ADMIN_PASSWORD);
 
         mockMvc.perform(post("/api/v1/ecommerce-admin/products/{productId}/online-profile", 999999999L)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON))
                 .andExpect(status().isNotFound());
     }
@@ -91,7 +92,7 @@ class EcommerceAdminProfilesIntegrationTest extends AbstractHttpIntegrationTest 
         long productId = createProductWithoutDraftProfile(adminToken, suffix, BigDecimal.valueOf(10.00));
 
         mockMvc.perform(post("/api/v1/ecommerce-admin/products/{productId}/online-profile", productId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(supervisorToken))
+                        .with(session(supervisorToken))
                         .contentType(MediaType.APPLICATION_JSON))
                 .andExpect(status().isForbidden());
     }
@@ -112,7 +113,7 @@ class EcommerceAdminProfilesIntegrationTest extends AbstractHttpIntegrationTest 
         profilePayload.put("brandId", brandId);
 
         mockMvc.perform(put("/api/v1/ecommerce-admin/products/{productId}/online-profile", productId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(profilePayload.toString()))
                 .andExpect(status().isOk())
@@ -126,7 +127,7 @@ class EcommerceAdminProfilesIntegrationTest extends AbstractHttpIntegrationTest 
         seoPayload.put("indexable", true);
 
         mockMvc.perform(put("/api/v1/ecommerce-admin/products/{productId}/seo", productId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(seoPayload.toString()))
                 .andExpect(status().isOk())
@@ -141,7 +142,7 @@ class EcommerceAdminProfilesIntegrationTest extends AbstractHttpIntegrationTest 
         assetPayload.put("displayOrder", 0);
 
         mockMvc.perform(put("/api/v1/ecommerce-admin/products/{productId}/primary-asset", productId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(assetPayload.toString()))
                 .andExpect(status().isOk())
@@ -154,26 +155,26 @@ class EcommerceAdminProfilesIntegrationTest extends AbstractHttpIntegrationTest 
         pricePayload.put("reason", "Promo IT " + suffix);
 
         mockMvc.perform(put("/api/v1/ecommerce-admin/products/{productId}/price-override", productId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(pricePayload.toString()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.amount").value(8.9));
 
         mockMvc.perform(get("/api/v1/ecommerce-admin/products/{productId}/publication-validation", productId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.publishable").value(true))
                 .andExpect(jsonPath("$.errors").isArray());
 
         mockMvc.perform(post("/api/v1/ecommerce-admin/products/{productId}/publish", productId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.publicationStatus").value("PUBLISHED"));
 
         mockMvc.perform(post("/api/v1/ecommerce-admin/products/{productId}/unpublish", productId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.publicationStatus").value("UNPUBLISHED"));
@@ -187,17 +188,17 @@ class EcommerceAdminProfilesIntegrationTest extends AbstractHttpIntegrationTest 
         long productId = createProductWithDraftProfile(adminToken, suffix, BigDecimal.valueOf(12.00));
 
         mockMvc.perform(get("/api/v1/ecommerce-admin/products/online-profiles?page=0&size=20")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(supervisorToken)))
+                        .with(session(supervisorToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items").isArray());
 
         mockMvc.perform(get("/api/v1/ecommerce-admin/products/{productId}/online-profile", productId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(supervisorToken)))
+                        .with(session(supervisorToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.productId").value(productId));
 
         mockMvc.perform(get("/api/v1/ecommerce-admin/products/{productId}/publication-validation", productId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(supervisorToken)))
+                        .with(session(supervisorToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.publishable").value(false));
 
@@ -207,13 +208,13 @@ class EcommerceAdminProfilesIntegrationTest extends AbstractHttpIntegrationTest 
         pricePayload.put("active", true);
 
         mockMvc.perform(put("/api/v1/ecommerce-admin/products/{productId}/price-override", productId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(supervisorToken))
+                        .with(session(supervisorToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(pricePayload.toString()))
                 .andExpect(status().isForbidden());
 
         mockMvc.perform(post("/api/v1/ecommerce-admin/products/{productId}/publish", productId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(supervisorToken))
+                        .with(session(supervisorToken))
                         .contentType(MediaType.APPLICATION_JSON))
                 .andExpect(status().isForbidden());
     }
@@ -233,13 +234,13 @@ class EcommerceAdminProfilesIntegrationTest extends AbstractHttpIntegrationTest 
         upsertAssetForPublish(adminToken, publishedProductId, publishedSuffix);
 
         mockMvc.perform(post("/api/v1/ecommerce-admin/products/{productId}/publish", publishedProductId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk());
 
         mockMvc.perform(get("/api/v1/ecommerce-admin/products/online-profile-status")
                         .param("productIds", productWithoutProfileId + "," + draftProductId + "," + publishedProductId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(3))
                 .andExpect(jsonPath("$[0].productId").value(productWithoutProfileId))
@@ -258,13 +259,13 @@ class EcommerceAdminProfilesIntegrationTest extends AbstractHttpIntegrationTest 
         String adminToken = login(ADMIN_EMAIL, ADMIN_PASSWORD);
 
         mockMvc.perform(get("/api/v1/ecommerce-admin/products/online-profile-status")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(0));
 
         mockMvc.perform(get("/api/v1/ecommerce-admin/products/online-profile-status")
                         .param("productIds", "abc")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isBadRequest());
     }
 
@@ -277,7 +278,7 @@ class EcommerceAdminProfilesIntegrationTest extends AbstractHttpIntegrationTest 
 
         mockMvc.perform(get("/api/v1/ecommerce-admin/products/online-profile-status")
                         .param("productIds", String.valueOf(productId))
-                        .header(HttpHeaders.AUTHORIZATION, bearer(cajeroToken)))
+                        .with(session(cajeroToken)))
                 .andExpect(status().isForbidden());
     }
 
@@ -289,13 +290,13 @@ class EcommerceAdminProfilesIntegrationTest extends AbstractHttpIntegrationTest 
 
         mockMvc.perform(get("/api/v1/ecommerce-admin/products/online-profile-status")
                         .param("productIds", String.valueOf(productId))
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].productId").value(productId))
                 .andExpect(jsonPath("$[0].hasOnlineProfile").value(false));
 
         mockMvc.perform(post("/api/v1/ecommerce-admin/products/{productId}/online-profile", productId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.productId").value(productId))
@@ -307,7 +308,7 @@ class EcommerceAdminProfilesIntegrationTest extends AbstractHttpIntegrationTest 
         String adminToken = login(ADMIN_EMAIL, ADMIN_PASSWORD);
 
         mockMvc.perform(get("/api/v1/ecommerce-admin/products/{productId}/online-profile", 999999L)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isNotFound());
     }
 
@@ -322,7 +323,7 @@ class EcommerceAdminProfilesIntegrationTest extends AbstractHttpIntegrationTest 
         firstPayload.put("slug", "slug-dup-" + suffix);
 
         mockMvc.perform(put("/api/v1/ecommerce-admin/products/{productId}/online-profile", productIdA)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(firstPayload.toString()))
                 .andExpect(status().isOk());
@@ -331,7 +332,7 @@ class EcommerceAdminProfilesIntegrationTest extends AbstractHttpIntegrationTest 
         duplicatePayload.put("slug", "slug-dup-" + suffix);
 
         mockMvc.perform(put("/api/v1/ecommerce-admin/products/{productId}/online-profile", productIdB)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(duplicatePayload.toString()))
                 .andExpect(status().isConflict());
@@ -350,7 +351,7 @@ class EcommerceAdminProfilesIntegrationTest extends AbstractHttpIntegrationTest 
         upsertAssetForPublish(adminToken, productId, suffix);
 
         mockMvc.perform(post("/api/v1/ecommerce-admin/products/{productId}/publish", productId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk());
 
@@ -362,7 +363,7 @@ class EcommerceAdminProfilesIntegrationTest extends AbstractHttpIntegrationTest 
         payload.put("brandId", brandId);
 
         mockMvc.perform(put("/api/v1/ecommerce-admin/products/{productId}/online-profile", productId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload.toString()))
                 .andExpect(status().isConflict());
@@ -375,7 +376,7 @@ class EcommerceAdminProfilesIntegrationTest extends AbstractHttpIntegrationTest 
         long productId = createProductWithDraftProfile(adminToken, suffix, BigDecimal.valueOf(10.00));
 
         mockMvc.perform(post("/api/v1/ecommerce-admin/products/{productId}/publish", productId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON))
                 .andExpect(status().isUnprocessableEntity());
     }
@@ -387,7 +388,7 @@ class EcommerceAdminProfilesIntegrationTest extends AbstractHttpIntegrationTest 
         long productId = createProductWithDraftProfile(adminToken, suffix, BigDecimal.valueOf(10.00));
 
         mockMvc.perform(get("/api/v1/ecommerce-admin/products/{productId}/publication-validation", productId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.publishable").value(false))
                 .andExpect(jsonPath("$.errors").isArray())
@@ -416,14 +417,14 @@ class EcommerceAdminProfilesIntegrationTest extends AbstractHttpIntegrationTest 
         profilePayload.put("brandId", brandId);
 
         mockMvc.perform(put("/api/v1/ecommerce-admin/products/{productId}/online-profile", productId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(profilePayload.toString()))
                 .andExpect(status().isOk());
 
         mockMvc.perform(get("/api/v1/ecommerce-admin/products/online-profiles?page=0&size=50")
                         .param("q", "profile-enriched-" + suffix)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items").isArray())
                 .andExpect(jsonPath("$.items.length()").value(1))
@@ -454,7 +455,7 @@ class EcommerceAdminProfilesIntegrationTest extends AbstractHttpIntegrationTest 
         upsertSeoForPublish(adminToken, betaProductId, suffix + "beta");
         upsertAssetForPublish(adminToken, betaProductId, suffix + "beta");
         mockMvc.perform(post("/api/v1/ecommerce-admin/products/{productId}/publish", betaProductId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk());
 
@@ -462,7 +463,7 @@ class EcommerceAdminProfilesIntegrationTest extends AbstractHttpIntegrationTest 
                         .param("q", "Filter Suite " + suffix)
                         .param("page", "0")
                         .param("size", "1")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items.length()").value(1))
                 .andExpect(jsonPath("$.totalItems").value(3));
@@ -470,14 +471,14 @@ class EcommerceAdminProfilesIntegrationTest extends AbstractHttpIntegrationTest 
         mockMvc.perform(get("/api/v1/ecommerce-admin/products/online-profiles")
                         .param("q", "Filter Suite " + suffix)
                         .param("status", "DRAFT")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalItems").value(2));
 
         mockMvc.perform(get("/api/v1/ecommerce-admin/products/online-profiles")
                         .param("q", "Filter Suite " + suffix)
                         .param("brandId", String.valueOf(betaBrandId))
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalItems").value(1))
                 .andExpect(jsonPath("$.items[0].productId").value(betaProductId));
@@ -485,21 +486,21 @@ class EcommerceAdminProfilesIntegrationTest extends AbstractHttpIntegrationTest 
         mockMvc.perform(get("/api/v1/ecommerce-admin/products/online-profiles")
                         .param("q", "Filter Suite " + suffix)
                         .param("onlineCategoryId", String.valueOf(alphaCategoryId))
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalItems").value(1))
                 .andExpect(jsonPath("$.items[0].productId").value(alphaProductId));
 
         mockMvc.perform(get("/api/v1/ecommerce-admin/products/online-profiles")
                         .param("q", "filter-suite-" + suffix + "-beta")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalItems").value(1))
                 .andExpect(jsonPath("$.items[0].productId").value(betaProductId));
 
         mockMvc.perform(get("/api/v1/ecommerce-admin/products/online-profiles")
                         .param("q", "Filter Suite " + suffix + " Alpha")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalItems").value(1))
                 .andExpect(jsonPath("$.items[0].productId").value(alphaProductId));
@@ -509,7 +510,7 @@ class EcommerceAdminProfilesIntegrationTest extends AbstractHttpIntegrationTest 
                         .param("status", "PUBLISHED")
                         .param("brandId", String.valueOf(betaBrandId))
                         .param("onlineCategoryId", String.valueOf(betaCategoryId))
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalItems").value(1))
                 .andExpect(jsonPath("$.items[0].productId").value(betaProductId));
@@ -518,7 +519,7 @@ class EcommerceAdminProfilesIntegrationTest extends AbstractHttpIntegrationTest 
                         .param("q", "Filter Suite " + suffix)
                         .param("withoutBrand", "true")
                         .param("withoutOnlineCategory", "true")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalItems").value(1))
                 .andExpect(jsonPath("$.items[0].productId").value(orphanProductId));
@@ -526,13 +527,13 @@ class EcommerceAdminProfilesIntegrationTest extends AbstractHttpIntegrationTest 
         mockMvc.perform(get("/api/v1/ecommerce-admin/products/online-profiles")
                         .param("brandId", String.valueOf(betaBrandId))
                         .param("withoutBrand", "true")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isBadRequest());
 
         mockMvc.perform(get("/api/v1/ecommerce-admin/products/online-profiles")
                         .param("onlineCategoryId", String.valueOf(betaCategoryId))
                         .param("withoutOnlineCategory", "true")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isBadRequest());
     }
 
@@ -562,7 +563,7 @@ class EcommerceAdminProfilesIntegrationTest extends AbstractHttpIntegrationTest 
         upsertSeoForPublish(adminToken, publishedProductId, suffix + "published");
         upsertAssetForPublish(adminToken, publishedProductId, suffix + "published");
         mockMvc.perform(post("/api/v1/ecommerce-admin/products/{productId}/publish", publishedProductId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk());
 
@@ -570,18 +571,18 @@ class EcommerceAdminProfilesIntegrationTest extends AbstractHttpIntegrationTest 
         upsertSeoForPublish(adminToken, unpublishedProductId, suffix + "unpublished");
         upsertAssetForPublish(adminToken, unpublishedProductId, suffix + "unpublished");
         mockMvc.perform(post("/api/v1/ecommerce-admin/products/{productId}/publish", unpublishedProductId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk());
         mockMvc.perform(post("/api/v1/ecommerce-admin/products/{productId}/unpublish", unpublishedProductId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk());
 
         mockMvc.perform(get("/api/v1/ecommerce-admin/products/online-profiles")
                         .param("readinessStatus", "READY")
                         .param("q", "Readiness Suite " + suffix + " Ready")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalItems").value(1))
                 .andExpect(jsonPath("$.items[0].productId").value(readyProductId))
@@ -592,7 +593,7 @@ class EcommerceAdminProfilesIntegrationTest extends AbstractHttpIntegrationTest 
                         .param("q", "Readiness Suite " + suffix + " Incomplete")
                         .param("page", "0")
                         .param("size", "1")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items.length()").value(1))
                 .andExpect(jsonPath("$.totalItems").value(2))
@@ -604,7 +605,7 @@ class EcommerceAdminProfilesIntegrationTest extends AbstractHttpIntegrationTest 
                         .param("withoutBrand", "true")
                         .param("withoutOnlineCategory", "true")
                         .param("q", "Readiness Suite " + suffix + " Needs")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalItems").value(1))
                 .andExpect(jsonPath("$.items[0].productId").value(needsAttentionProductId))
@@ -614,7 +615,7 @@ class EcommerceAdminProfilesIntegrationTest extends AbstractHttpIntegrationTest 
                         .param("readinessStatus", "PUBLISHED")
                         .param("status", "PUBLISHED")
                         .param("q", "Lapicero online " + suffix + "published")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalItems").value(1))
                 .andExpect(jsonPath("$.items[0].productId").value(publishedProductId))
@@ -623,7 +624,7 @@ class EcommerceAdminProfilesIntegrationTest extends AbstractHttpIntegrationTest 
         mockMvc.perform(get("/api/v1/ecommerce-admin/products/online-profiles")
                         .param("readinessStatus", "UNPUBLISHED")
                         .param("q", "Lapicero online " + suffix + "unpublished")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalItems").value(1))
                 .andExpect(jsonPath("$.items[0].productId").value(unpublishedProductId))
@@ -634,7 +635,7 @@ class EcommerceAdminProfilesIntegrationTest extends AbstractHttpIntegrationTest 
                         .param("brandId", String.valueOf(brandId))
                         .param("onlineCategoryId", String.valueOf(onlineCategoryId))
                         .param("q", "Readiness Suite " + suffix + " Ready")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalItems").value(1))
                 .andExpect(jsonPath("$.items[0].productId").value(readyProductId));
@@ -643,14 +644,14 @@ class EcommerceAdminProfilesIntegrationTest extends AbstractHttpIntegrationTest 
                         .param("readinessStatus", "PUBLISHED")
                         .param("status", "DRAFT")
                         .param("q", "Lapicero online " + suffix + "published")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.items.length()").value(0))
                 .andExpect(jsonPath("$.totalItems").value(0));
 
         mockMvc.perform(get("/api/v1/ecommerce-admin/products/online-profiles")
                         .param("readinessStatus", "UNKNOWN")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isBadRequest());
     }
 
@@ -725,7 +726,7 @@ class EcommerceAdminProfilesIntegrationTest extends AbstractHttpIntegrationTest 
         }
 
         mockMvc.perform(put("/api/v1/ecommerce-admin/products/{productId}/online-profile", productId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload.toString()))
                 .andExpect(status().isOk());
@@ -740,7 +741,7 @@ class EcommerceAdminProfilesIntegrationTest extends AbstractHttpIntegrationTest 
         payload.put("indexable", true);
 
         mockMvc.perform(put("/api/v1/ecommerce-admin/products/{productId}/seo", productId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload.toString()))
                 .andExpect(status().isOk());
@@ -756,7 +757,7 @@ class EcommerceAdminProfilesIntegrationTest extends AbstractHttpIntegrationTest 
         payload.put("displayOrder", 0);
 
         mockMvc.perform(put("/api/v1/ecommerce-admin/products/{productId}/primary-asset", productId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload.toString()))
                 .andExpect(status().isOk());
@@ -769,7 +770,7 @@ class EcommerceAdminProfilesIntegrationTest extends AbstractHttpIntegrationTest 
         long productId = createProductWithDraftProfile(adminToken, suffix, BigDecimal.valueOf(10.00));
 
         mockMvc.perform(get("/api/v1/ecommerce-admin/products/online-profiles")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .param("page", "0")
                         .param("size", "20"))
                 .andExpect(status().isOk())
@@ -789,7 +790,7 @@ class EcommerceAdminProfilesIntegrationTest extends AbstractHttpIntegrationTest 
         updateProfile(adminToken, productId, slug, "Readiness incomplete " + suffix, null, null);
 
         mockMvc.perform(get("/api/v1/ecommerce-admin/products/online-profiles")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .param("q", slug))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalItems").value(1))
@@ -819,12 +820,12 @@ class EcommerceAdminProfilesIntegrationTest extends AbstractHttpIntegrationTest 
         upsertAssetForPublish(adminToken, productId, suffix);
 
         mockMvc.perform(post("/api/v1/ecommerce-admin/products/{productId}/publish", productId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk());
 
         mockMvc.perform(get("/api/v1/ecommerce-admin/products/online-profiles")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .param("q", "lapicero-online-" + suffix))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalItems").value(1))

@@ -2,6 +2,7 @@ import { HttpContext } from "@angular/common/http";
 import { Observable, Subscription, take } from "rxjs";
 import { AuthService } from "../../../core/auth/auth.service";
 import { BOUND_AUTH_CREDENTIALS, BoundAuthSessionError, createBoundAuthContext } from "../../../core/auth/bound-auth-context";
+import { SESSION_MARKER_KEY } from '../../../core/auth/session-marker';
 
 export class CatalogReadOwner {
   readonly subscriptions = new Subscription();
@@ -41,7 +42,7 @@ export class CatalogReadOwner {
   storage(event?: StorageEvent): void {
     if (!this.current()) return;
     if (event?.storageArea === localStorage
-        && (event.key === null || event.key === "erp_pos_token")) {
+        && (event.key === null || event.key === SESSION_MARKER_KEY)) {
       this.retire();
     }
   }

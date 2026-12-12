@@ -124,8 +124,8 @@ class AuthSessionConcurrencyIntegrationTest extends AbstractSessionIntegrationTe
         List<SessionCreation> results;
         try (Connection holder = rawConnection(); Statement statement = holder.createStatement()) {
             statement.execute("select 1 from users where id = '" + user + "' for no key update");
-            Future<SessionCreation> first = pool.submit(() -> store.create(user, 0));
-            Future<SessionCreation> second = pool.submit(() -> store.create(user, 0));
+            Future<SessionCreation> first = pool.submit(() -> SessionTestSupport.create(store, user, 0));
+            Future<SessionCreation> second = pool.submit(() -> SessionTestSupport.create(store, user, 0));
             awaitBlockedBackends(2);
             holder.commit();
             results = List.of(first.get(10, TimeUnit.SECONDS), second.get(10, TimeUnit.SECONDS));
@@ -142,7 +142,7 @@ class AuthSessionConcurrencyIntegrationTest extends AbstractSessionIntegrationTe
         UUID other = newUser(true);
         try (Connection holder = rawConnection(); Statement statement = holder.createStatement()) {
             statement.execute("select 1 from users where id = '" + blocked + "' for no key update");
-            SessionCreation created = pool.submit(() -> store.create(other, 0)).get(5, TimeUnit.SECONDS);
+            SessionCreation created = pool.submit(() -> SessionTestSupport.create(store, other, 0)).get(5, TimeUnit.SECONDS);
             assertEquals(SessionCreation.Outcome.CREATED, created.outcome());
             holder.rollback();
         }
@@ -159,17 +159,17 @@ class AuthSessionConcurrencyIntegrationTest extends AbstractSessionIntegrationTe
             ids.add(id);
             insertSession(id, user, 0, created, created, created.plus(policy.absoluteTtl()), null);
         }
-        SessionCreation exceeded = store.create(user, 0);
+        SessionCreation exceeded = SessionTestSupport.create(store, user, 0);
         assertEquals(SessionCreation.Outcome.QUOTA_EXCEEDED, exceeded.outcome());
         assertEquals(Duration.ofSeconds(3540), exceeded.retryAfter(), "oldest session + window - now");
 
         ids.forEach(id -> store.revoke(id, user)); // revocar no reinicia el contador
-        assertEquals(SessionCreation.Outcome.QUOTA_EXCEEDED, store.create(user, 0).outcome());
+        assertEquals(SessionCreation.Outcome.QUOTA_EXCEEDED, SessionTestSupport.create(store, user, 0).outcome());
 
         clock.advance(Duration.ofSeconds(3539));
-        assertEquals(SessionCreation.Outcome.QUOTA_EXCEEDED, store.create(user, 0).outcome(), "one second early");
+        assertEquals(SessionCreation.Outcome.QUOTA_EXCEEDED, SessionTestSupport.create(store, user, 0).outcome(), "one second early");
         clock.advance(Duration.ofSeconds(1));
-        assertEquals(SessionCreation.Outcome.CREATED, store.create(user, 0).outcome(), "exactly when the oldest leaves the window");
+        assertEquals(SessionCreation.Outcome.CREATED, SessionTestSupport.create(store, user, 0).outcome(), "exactly when the oldest leaves the window");
     }
 
     // ---------- login vs revocacion global / desactivacion ----------
@@ -180,7 +180,7 @@ class AuthSessionConcurrencyIntegrationTest extends AbstractSessionIntegrationTe
         SessionCreation result;
         try (Connection revoker = rawConnection(); Statement statement = revoker.createStatement()) {
             statement.executeUpdate("update users set security_version = security_version + 1 where id = '" + user + "'");
-            Future<SessionCreation> login = pool.submit(() -> store.create(user, 0));
+            Future<SessionCreation> login = pool.submit(() -> SessionTestSupport.create(store, user, 0));
             awaitBlockedBackends(1);
             revoker.commit();
             result = login.get(10, TimeUnit.SECONDS);
@@ -192,7 +192,7 @@ class AuthSessionConcurrencyIntegrationTest extends AbstractSessionIntegrationTe
     @Test
     void sessionCommittedBeforeTheRevocationIsRejectedByTheNextAdmission() throws Exception {
         UUID user = newUser(true);
-        SessionCreation created = store.create(user, 0);
+        SessionCreation created = SessionTestSupport.create(store, user, 0);
         assertEquals(AdmissionDecision.ADMITTED, decision(created.sessionId()));
         jdbc.update("update users set security_version = security_version + 1 where id=?", user);
         assertEquals(AdmissionDecision.VERSION_STALE, decision(created.sessionId()));
@@ -204,7 +204,7 @@ class AuthSessionConcurrencyIntegrationTest extends AbstractSessionIntegrationTe
         SessionCreation result;
         try (Connection admin = rawConnection(); Statement statement = admin.createStatement()) {
             statement.executeUpdate("update users set active = false where id = '" + user + "'");
-            Future<SessionCreation> login = pool.submit(() -> store.create(user, 0));
+            Future<SessionCreation> login = pool.submit(() -> SessionTestSupport.create(store, user, 0));
             awaitBlockedBackends(1);
             admin.commit();
             result = login.get(10, TimeUnit.SECONDS);

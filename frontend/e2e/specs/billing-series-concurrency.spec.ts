@@ -1,4 +1,5 @@
 import { expect, Page, test } from "@playwright/test";
+import { ME_HEADERS } from "../helpers/session-contract";
 
 const initialSeries = {
   id: 7,
@@ -36,10 +37,11 @@ async function openSeriesPage(
     browserErrors.push(`pageerror: ${error.message}`);
   });
 
-  await page.addInitScript(() => localStorage.setItem("erp_pos_token", "e2e-token"));
+  await page.addInitScript(() => localStorage.setItem("erp_pos_session:"+location.hostname, "e2e-token"));
   await page.route("**/api/v1/auth/me", (route) =>
     route.fulfill({
       status: 200,
+      headers: ME_HEADERS,
       contentType: "application/json",
       body: JSON.stringify({
         id: "1",

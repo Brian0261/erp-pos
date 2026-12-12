@@ -24,6 +24,7 @@ import {
 } from "./data/outbox.models";
 import { OutboxReviewService } from "./data/outbox-review.service";
 import { OutboxService } from "./data/outbox.service";
+import { SESSION_MARKER_KEY } from '../../core/auth/session-marker';
 
 const PROFILE_TIMEOUT_MS = 15_000;
 const OUTBOX_TIMEOUT_MS = 20_000;
@@ -389,7 +390,7 @@ export class OutboxEventsPageComponent implements OnInit, OnDestroy {
   onStorageChange(event: StorageEvent): void {
     const owner = this.viewContext?.get(BOUND_AUTH_CREDENTIALS)?.sessionId;
     if (owner && event.storageArea === localStorage
-      && (event.key === null || event.key === "erp_pos_token")) {
+      && (event.key === null || event.key === SESSION_MARKER_KEY)) {
       this.retireView("La sesión cambió. Vuelve a abrir Outbox.");
     }
   }

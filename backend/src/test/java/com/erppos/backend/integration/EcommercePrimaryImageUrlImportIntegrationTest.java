@@ -1,5 +1,6 @@
 package com.erppos.backend.integration;
 
+import static com.erppos.backend.integration.SessionTestSupport.session;
 import com.erppos.backend.erp.ecommerce.application.usecase.CreateProductOnlineProfileCommand;
 import com.erppos.backend.erp.ecommerce.application.usecase.EcommerceCatalogUseCase;
 import com.erppos.backend.erp.ecommerce.application.usecase.UpdateProductOnlineProfileCommand;
@@ -57,7 +58,7 @@ class EcommercePrimaryImageUrlImportIntegrationTest extends AbstractHttpIntegrat
         String adminToken = login(ADMIN_EMAIL, ADMIN_PASSWORD);
 
         mockMvc.perform(get("/api/v1/ecommerce-admin/products/online-profiles/primary-images/import/template")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(header().string(HttpHeaders.CONTENT_DISPOSITION, containsString("ecommerce-primary-images-url-import-template.xlsx")));
     }
@@ -83,7 +84,7 @@ class EcommercePrimaryImageUrlImportIntegrationTest extends AbstractHttpIntegrat
 
         mockMvc.perform(multipart("/api/v1/ecommerce-admin/products/online-profiles/primary-images/import/preview")
                         .file(file)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.createRows").value(1))
                 .andExpect(jsonPath("$.updateRows").value(1))
@@ -96,11 +97,11 @@ class EcommercePrimaryImageUrlImportIntegrationTest extends AbstractHttpIntegrat
                 .andExpect(jsonPath("$.rows[2].action").value("NO_CHANGE"));
 
         mockMvc.perform(get("/api/v1/ecommerce-admin/products/{productId}/online-profile", createProductId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.primaryAsset").doesNotExist());
         mockMvc.perform(get("/api/v1/ecommerce-admin/products/{productId}/online-profile", updateProductId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.primaryAsset.assetUrl").value("/images/products/old-" + suffix + ".jpg"));
     }
@@ -121,7 +122,7 @@ class EcommercePrimaryImageUrlImportIntegrationTest extends AbstractHttpIntegrat
 
         mockMvc.perform(multipart("/api/v1/ecommerce-admin/products/online-profiles/primary-images/import/confirm-file")
                         .file(file)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.createdRows").value(1))
                 .andExpect(jsonPath("$.updatedRows").value(0))
@@ -131,7 +132,7 @@ class EcommercePrimaryImageUrlImportIntegrationTest extends AbstractHttpIntegrat
                 .andExpect(jsonPath("$.rows[1].errors", hasItem("SKU not found")));
 
         mockMvc.perform(get("/api/v1/ecommerce-admin/products/{productId}/online-profile", productId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.primaryAsset.assetType").value("PRODUCT_IMAGE"))
                 .andExpect(jsonPath("$.primaryAsset.assetUrl").value("/images/products/imported-" + suffix + ".jpg"))
@@ -143,7 +144,7 @@ class EcommercePrimaryImageUrlImportIntegrationTest extends AbstractHttpIntegrat
                 .andExpect(jsonPath("$.primaryAsset.storageKey").doesNotExist());
 
         mockMvc.perform(get("/api/v1/products/{id}", productId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.sku").value(productSku(suffix)))
                 .andExpect(jsonPath("$.categoryId").value(categoryId))
@@ -195,7 +196,7 @@ class EcommercePrimaryImageUrlImportIntegrationTest extends AbstractHttpIntegrat
 
         mockMvc.perform(multipart("/api/v1/ecommerce-admin/products/online-profiles/primary-images/import/confirm-file")
                         .file(file)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.updatedRows").value(1))
                 .andExpect(jsonPath("$.rejectedRows").value(0));
@@ -243,7 +244,7 @@ class EcommercePrimaryImageUrlImportIntegrationTest extends AbstractHttpIntegrat
 
         mockMvc.perform(multipart("/api/v1/ecommerce-admin/products/online-profiles/primary-images/import/confirm-file")
                         .file(file)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.updatedRows").value(0))
                 .andExpect(jsonPath("$.unchangedRows").value(1))
@@ -284,7 +285,7 @@ class EcommercePrimaryImageUrlImportIntegrationTest extends AbstractHttpIntegrat
 
         mockMvc.perform(multipart("/api/v1/ecommerce-admin/products/online-profiles/primary-images/import/preview")
                         .file(file)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.rejectedRows").value(11))
                 .andExpect(jsonPath("$.rows[0].errors", hasItem("SKU is duplicated in file")))
@@ -323,7 +324,7 @@ class EcommercePrimaryImageUrlImportIntegrationTest extends AbstractHttpIntegrat
 
         mockMvc.perform(multipart("/api/v1/ecommerce-admin/products/online-profiles/primary-images/import/preview")
                         .file(rejectedFile)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.rejectedRows").value(1))
                 .andExpect(jsonPath("$.rows[0].errors", hasItem("Published profile update requires explicit confirmation")));
@@ -344,14 +345,14 @@ class EcommercePrimaryImageUrlImportIntegrationTest extends AbstractHttpIntegrat
 
         mockMvc.perform(multipart("/api/v1/ecommerce-admin/products/online-profiles/primary-images/import/confirm-file")
                         .file(confirmedFile)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.updatedRows").value(1))
                 .andExpect(jsonPath("$.warningRows").value(1))
                 .andExpect(jsonPath("$.rows[0].warnings", hasItem("Perfil publicado cambiara imagen visible publicamente.")));
 
         mockMvc.perform(get("/api/v1/ecommerce-admin/products/{productId}/online-profile", productId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.publicationStatus").value("PUBLISHED"))
                 .andExpect(jsonPath("$.primaryAsset.assetUrl").value("/images/products/published-new-" + suffix + ".jpg"));
@@ -381,7 +382,7 @@ class EcommercePrimaryImageUrlImportIntegrationTest extends AbstractHttpIntegrat
 
         mockMvc.perform(multipart("/api/v1/ecommerce-admin/products/online-profiles/primary-images/import/confirm-file")
                         .file(file)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.updatedRows").value(0))
                 .andExpect(jsonPath("$.unchangedRows").value(1))
@@ -390,7 +391,7 @@ class EcommercePrimaryImageUrlImportIntegrationTest extends AbstractHttpIntegrat
                 .andExpect(jsonPath("$.rows[0].applied").value(true));
 
         mockMvc.perform(get("/api/v1/ecommerce-admin/products/{productId}/online-profile", productId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.publicationStatus").value("PUBLISHED"))
                 .andExpect(jsonPath("$.primaryAsset.assetUrl").value("/images/products/published-old-" + suffix + ".jpg"));
@@ -445,14 +446,14 @@ class EcommercePrimaryImageUrlImportIntegrationTest extends AbstractHttpIntegrat
 
         mockMvc.perform(multipart("/api/v1/ecommerce-admin/products/online-profiles/primary-images/import/confirm-file")
                         .file(file)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.updatedRows").value(1))
                 .andExpect(jsonPath("$.rejectedRows").value(0))
                 .andExpect(jsonPath("$.rows[0].warnings", hasItem("Si reemplaza un asset con metadata S3, la importacion URL-only limpiara metadata storage del asset, pero NO borrara el objeto S3 previo en esta fase.")));
 
         mockMvc.perform(get("/api/v1/ecommerce-admin/products/{productId}/online-profile", productId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.primaryAsset.assetUrl").value("/images/products/url-only-" + suffix + ".jpg"))
                 .andExpect(jsonPath("$.primaryAsset.altText").value("URL only alt"))
@@ -474,7 +475,7 @@ class EcommercePrimaryImageUrlImportIntegrationTest extends AbstractHttpIntegrat
         String supervisorToken = login(SUPERVISOR_EMAIL, SUPERVISOR_PASSWORD);
 
         mockMvc.perform(get("/api/v1/ecommerce-admin/products/online-profiles/primary-images/import/template")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(supervisorToken)))
+                        .with(session(supervisorToken)))
                 .andExpect(status().isForbidden());
     }
 
@@ -623,7 +624,7 @@ class EcommercePrimaryImageUrlImportIntegrationTest extends AbstractHttpIntegrat
         payload.put("description", "Descripcion " + name);
 
         MvcResult result = mockMvc.perform(post("/api/v1/ecommerce-admin/online-categories")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(token))
+                        .with(session(token))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload.toString()))
                 .andExpect(status().isCreated())

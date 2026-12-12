@@ -1,5 +1,6 @@
 package com.erppos.backend.integration;
 
+import static com.erppos.backend.integration.SessionTestSupport.session;
 import com.erppos.backend.erp.admin.cleanup.domain.port.ProductCleanupExecutePort;
 import com.erppos.backend.erp.billing.domain.port.BillingSaleReadPort;
 import com.erppos.backend.erp.sales.domain.port.CashRegisterRepositoryPort;
@@ -285,7 +286,7 @@ class PosRecoveryCoordinationIntegrationTest extends AbstractHttpIntegrationTest
         return request(f.token(), "/api/v1/billing/documents/from-sale/" + sale, body);
     }
     private MvcResult request(String token, String path, ObjectNode body) throws Exception {
-        return mockMvc.perform(post(path).header(HttpHeaders.AUTHORIZATION, bearer(token)).contentType(MediaType.APPLICATION_JSON).content(body.toString())).andReturn();
+        return mockMvc.perform(post(path).with(session(token)).contentType(MediaType.APPLICATION_JSON).content(body.toString())).andReturn();
     }
     private UUID operationId(Fixture f) { return UUID.fromString(f.command().path("operationId").asText()); }
     private int saleCount(Fixture f) { return jdbc.queryForObject("select count(*) from sales where cash_register_session_id=?", Integer.class, f.cash()); }

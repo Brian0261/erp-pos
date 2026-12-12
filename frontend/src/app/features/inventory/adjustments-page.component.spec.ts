@@ -1,3 +1,4 @@
+import '../../core/auth/testing/csrf-contract';
 import { HttpInterceptorFn, HttpRequest, provideHttpClient, withInterceptors } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
 import { TestBed } from "@angular/core/testing";
@@ -11,7 +12,7 @@ import { AdjustmentsPageComponent } from "./adjustments-page.component";
 import { WarehouseResponse } from "./data/inventory.models";
 import { InventoryService } from "./data/inventory.service";
 
-const storageKey = "erp_pos_token";
+const storageKey = 'erp_pos_session:localhost';
 const ownerToken = "synthetic-adjustment-A";
 const replacedToken = "synthetic-adjustment-B";
 const renewedToken = "synthetic-adjustment-A-renewed";
@@ -93,7 +94,7 @@ describe("AdjustmentsPageComponent commercial confirmation", () => {
     const request = http.expectOne(isAdjustment);
     expect(request.request.body).toStrictEqual(expectedPayload);
     expect(request.request.context.get(BOUND_AUTH_CREDENTIALS)).toEqual({ sessionId: TestBed.inject(AuthService).getSessionId() });
-    expect(request.request.headers.get("Authorization")).toBe("Bearer " + token);
+    expect(request.request.headers.get('X-Inktoy-Session')).toBe(token);
     expect(initiated).toHaveLength(1);
     http.expectNone(isAdjustment);
     return request;

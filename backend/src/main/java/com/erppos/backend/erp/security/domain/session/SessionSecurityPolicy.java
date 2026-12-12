@@ -5,7 +5,7 @@ import java.time.Duration;
 /**
  * Politica de sesion de SEC-SESSION-1C. Valida sus invariantes al construirse (fail-fast al arrancar).
  *
- * <p>Absoluta durante 1C: 15-60 min (bearer persistente en localStorage hasta SEC-SESSION-1D). Inactividad
+ * <p>Absoluta: 15-60 min (cookie de sesion no persistente desde SEC-SESSION-1D). Inactividad
  * estrictamente menor que la absoluta. El intervalo de touch debe ser compatible con la inactividad.
  */
 public record SessionSecurityPolicy(

@@ -1,4 +1,5 @@
 import { expect, Page, Route, test } from "@playwright/test";
+import { ME_HEADERS } from "../helpers/session-contract";
 
 test.describe.configure({ mode: "parallel" });
 
@@ -15,8 +16,8 @@ const imported = { totalRows: 1, createdRows: 1, updatedRows: 0, unchangedRows: 
 const pageOf = { content: [], totalElements: 0, totalPages: 0, number: 0, size: 500 };
 const paused = (path: string, method = "POST") => {
   const requests: Route[] = [];
-  let release!: (response: { status?: number; json: unknown }) => void;
-  const response = new Promise<{ status?: number; json: unknown }>(resolve => { release = resolve; });
+  let release!: (response: { status?: number; headers?: Record<string, string>; json: unknown }) => void;
+  const response = new Promise<{ status?: number; headers?: Record<string, string>; json: unknown }>(resolve => { release = resolve; });
   return {
     requests, release,
     async intercept(route: Route) {
@@ -38,7 +39,7 @@ async function expectUnverifiedRead(page: Page, view: ReturnType<Page["locator"]
 }
 
 async function intercept(page: Page, handlers: Record<string, unknown>, origin: string) {
-  await page.addInitScript(() => { localStorage.setItem("erp_pos_token", "synthetic-zoneless"); });
+  await page.addInitScript(() => { localStorage.setItem("erp_pos_session:"+location.hostname, "synthetic-zoneless"); });
   await page.route("**/*", async route => {
     const url = new URL(route.request().url());
     if (url.origin !== origin) return route.abort();
@@ -46,7 +47,7 @@ async function intercept(page: Page, handlers: Record<string, unknown>, origin: 
     const path = url.pathname.replace(/^\/api\/v1/, "");
     const handler = handlers[path];
     if (typeof handler === "function") return handler(route);
-    if (path === "/auth/me" && route.request().method() === "GET") return route.fulfill({ json: profile });
+    if (path === "/auth/me" && route.request().method() === "GET") return route.fulfill({headers:ME_HEADERS, json: profile });
     if (handler !== undefined && route.request().method() === "GET") return route.fulfill({ json: handler });
     return route.abort();
   });
@@ -104,8 +105,8 @@ test("compras retira la confirmación pendiente cuando cambia la instancia de se
   const dialog = page.locator(".confirm-dialog");
   await expect(dialog).toBeVisible();
   await page.evaluate(() => {
-    // Deliver a storage hint while maintaining an identical synthetic bearer.
-    window.dispatchEvent(new StorageEvent("storage", { key: "erp_pos_token" }));
+    // Deliver a storage hint while maintaining an identical synthetic session marker.
+    window.dispatchEvent(new StorageEvent("storage", { key: "erp_pos_session:"+location.hostname }));
   });
   await expect(dialog).toHaveCount(0);
   await expect(view).toHaveCount(0);
@@ -665,7 +666,7 @@ for (const scenario of ["permission", "conflict"] as const) {
     let checkPermission = false;
     await intercept(page, {
       [me]: (route: Route) => checkPermission && scenario === "permission"
-        ? reread.intercept(route) : route.fulfill({ json: profile }),
+        ? reread.intercept(route) : route.fulfill({ headers: ME_HEADERS, json: profile }),
       "/categories": [], "/units": [], "/products": { ...pageOf, content: [commercialProduct], totalElements: 1, totalPages: 1 },
       "/ecommerce-admin/products/online-profile-status": [{ productId: 17, hasOnlineProfile: false }],
       [path]: write.intercept,
@@ -678,7 +679,7 @@ for (const scenario of ["permission", "conflict"] as const) {
     await action.click();
     if (scenario === "permission") {
       await reread.arrived();
-      reread.release({ json: { ...profile, roles: ["SUPERVISOR"] } });
+      reread.release({ headers: ME_HEADERS, json: { ...profile, roles: ["SUPERVISOR"] } });
       await expect(view.getByText("Ya no tienes permisos para esta acción.")).toBeVisible();
       await expect(action).toHaveCount(0);
       expect(write.requests).toHaveLength(0);
@@ -828,7 +829,7 @@ for (const flow of [
       "/auth/me": async (route: Route) => {
         // The shell verification is the only read before the page; hold the page own permission read.
         if (++profileReads > 1) await authorization;
-        await route.fulfill({ json: profile });
+        await route.fulfill({ headers: ME_HEADERS, json: profile });
       },
       [flow.path]: listing.intercept,
     }, new URL(baseURL!).origin);
@@ -858,7 +859,7 @@ for (const flow of [
     await intercept(page, {
       "/auth/me": async (route: Route) => {
         if (++profileReads > 1) await authorization;
-        await route.fulfill({ json: profile });
+        await route.fulfill({ headers: ME_HEADERS, json: profile });
       },
       [flow.path]: report.intercept,
     }, new URL(baseURL!).origin);

@@ -13,8 +13,11 @@ import { REVOCATION_CREDENTIAL } from './bound-auth-context';
  * The revocation request carries the credential of the session the user chose to close, never the current one,
  * and its outcome is reported truthfully without ever affecting a later session.
  */
+const UNCONFIRMED = 'No se pudo confirmar el cierre de la sesión en el servidor. La sesión puede seguir vigente hasta que expire y cerrar el navegador no la elimina. Reintenta el cierre o avisa al administrador.';
+
 describe('AuthService signOut (server revocation)', () => {
-  const key = 'erp_pos_token';
+  const key = 'erp_pos_session:localhost';
+  const csrf = 'synthetic-csrf-token-0001';
   const closed = 'synthetic-closed-credential';
   const other = 'synthetic-other-credential';
   const next = 'synthetic-next-credential';
@@ -38,6 +41,7 @@ describe('AuthService signOut (server revocation)', () => {
       http.verify();
     } finally {
       TestBed.resetTestingModule();
+      localStorage.removeItem('erp_pos_logout_pending:localhost');
       if (saved === null) localStorage.removeItem(key);
       else localStorage.setItem(key, saved);
     }
@@ -46,8 +50,13 @@ describe('AuthService signOut (server revocation)', () => {
   const logoutRequests = () => http.match(r => r.url.endsWith('/auth/logout'));
   const settleLocks = () => navigator.locks.request(key, () => {});
 
-  function view(): SessionView {
+  /** `learn`: the tab already knows the CSRF token of the session (verified); otherwise it must read it first. */
+  function view(learn = true): SessionView {
     auth.getSessionId(); // reconcile as the shell does on every render
+    if (learn) {
+      auth.loadCsrf(auth.getSessionId() ?? '').subscribe();
+      http.expectOne(r => r.url.endsWith('/auth/session')).flush({ bindingId: closed, csrfToken: csrf });
+    }
     const { instanceId, generation } = auth.session();
     return { instanceId, generation };
   }
@@ -57,8 +66,10 @@ describe('AuthService signOut (server revocation)', () => {
     expect(found.request.method).toBe('POST');
     expect(found.request.url).toBe('/api/v1/auth/logout');
     expect(found.request.body).toBeNull();
-    expect(found.request.headers.get('Authorization')).toBe(`Bearer ${credential}`);
-    expect(found.request.context.get(REVOCATION_CREDENTIAL)?.token).toBe(credential);
+    expect(found.request.headers.has('Authorization')).toBe(false);
+    expect(found.request.headers.get('X-Inktoy-Session')).toBe(credential);
+    expect(found.request.headers.get('X-XSRF-TOKEN')).toBe(csrf);
+    expect(found.request.context.get(REVOCATION_CREDENTIAL)?.binding).toBe(credential);
     return found;
   }
 
@@ -66,7 +77,7 @@ describe('AuthService signOut (server revocation)', () => {
     const shown = view();
     expect(auth.logoutMessage()).toBeNull();
     auth.signOut(shown);
-    expect(auth.getToken()).toBeNull();
+    expect(auth.getBinding()).toBeNull();
     expect(auth.isAuthenticated()).toBe(false);
     expect(auth.logoutMessage()).toBe('Cerrando la sesión en el servidor…');
     const request = expectRevocation(closed);
@@ -82,7 +93,7 @@ describe('AuthService signOut (server revocation)', () => {
     await settleLocks();
     expect(auth.logoutMessage()).toBe('Sesión cerrada. El servidor ya no aceptaba esta sesión.');
     expect(logoutRequests()).toHaveLength(0);
-    expect(auth.getToken()).toBeNull();
+    expect(auth.getBinding()).toBeNull();
   });
 
   for (const failure of [
@@ -94,10 +105,13 @@ describe('AuthService signOut (server revocation)', () => {
       auth.signOut(view());
       expectRevocation(closed).error(new ProgressEvent('error'), { status: failure.status, statusText: 'Synthetic' });
       await settleLocks();
-      expect(auth.logoutMessage()).toBe(
-        'Sesión cerrada en este navegador. No se pudo confirmar el cierre en el servidor. Si el equipo es compartido, avisa al administrador.');
-      expect(auth.getToken()).toBeNull();
+      expect(auth.logoutMessage()).toBe(UNCONFIRMED);
+      expect(auth.getBinding()).toBeNull();
       expect(localStorage.getItem(key)).toBeNull();
+      // El cierre no confirmado persiste como marcador no secreto y retira las vistas: solo un reintento explicito lo resuelve.
+      expect(auth.session().phase).toBe('logout-pending');
+      expect(JSON.parse(localStorage.getItem('erp_pos_logout_pending:localhost')!)).toEqual(
+        { v: 1, bindingId: closed, userId: 'unverified', autoRetries: 0 });
     });
   }
 
@@ -110,7 +124,8 @@ describe('AuthService signOut (server revocation)', () => {
     expect(request.cancelled).toBe(false);
     vi.advanceTimersByTime(1);
     expect(request.cancelled).toBe(true);
-    expect(auth.logoutMessage()).toContain('No se pudo confirmar el cierre en el servidor');
+    expect(auth.logoutMessage()).toContain('No se pudo confirmar el cierre de la sesión en el servidor');
+    expect(auth.session().phase).toBe('logout-pending');
     vi.useRealTimers();
     await settleLocks();
   });
@@ -123,21 +138,21 @@ describe('AuthService signOut (server revocation)', () => {
     expect(auth.logoutMessage()).toBeNull();
     await settleLocks();
     expect(localStorage.getItem(key)).toBe(other); // the new identity is still stored
-    expect(auth.getToken()).toBe(other); // and still the current session of this tab
+    expect(auth.getBinding()).toBe(other); // and still the current session of this tab
   });
 
   it('a stale view of A leaves the v1 identity B that another tab installed stored, verifiable and in use', async () => {
     const shown = view();
-    const installed = JSON.stringify({ version: 1, instanceId: crypto.randomUUID(), accessToken: other });
+    const installed = JSON.stringify({ version: 2, instanceId: crypto.randomUUID(), binding: other });
     localStorage.setItem(key, installed); // another tab installed B; this tab has not processed the event
     expect(auth.signOut(shown)).toBe('superseded');
     await settleLocks();
     expect(logoutRequests()).toHaveLength(0);
     expect(localStorage.getItem(key)).toBe(installed);
-    expect(auth.getToken()).toBe(other);
+    expect(auth.getBinding()).toBe(other);
     const verified = firstValueFrom(auth.verifySession());
     const read = http.expectOne(r => r.url.endsWith('/auth/me'));
-    expect(read.request.headers.get('Authorization')).toBe(`Bearer ${other}`);
+    expect(read.request.headers.get('X-Inktoy-Session')).toBe(other);
     read.flush({ id: 'synthetic-b', username: 'b', email: 'b@example.invalid', roles: ['CAJERO'] });
     expect((await verified)?.id).toBe('synthetic-b');
     expect(auth.session().phase).toBe('active');
@@ -149,9 +164,9 @@ describe('AuthService signOut (server revocation)', () => {
     localStorage.removeItem(key); // another tab signed out: nothing is left to close here
     const committed = firstValueFrom(auth.login(loginForm));
     expect(auth.signOut(shown)).toBe('closed');
-    http.expectOne(r => r.url.endsWith('/auth/login')).flush({ accessToken: next });
+    http.expectOne(r => r.url.endsWith('/auth/login')).flush({ bindingId: next, csrfToken: 'synthetic-csrf-token-0001' });
     await committed;
-    expect(auth.getToken()).toBe(next);
+    expect(auth.getBinding()).toBe(next);
     expect(logoutRequests()).toHaveLength(0);
   });
 
@@ -165,15 +180,15 @@ describe('AuthService signOut (server revocation)', () => {
     await ready;
     expect(auth.signOut(shown)).toBe('closed');
     const pending = expectRevocation(closed); // the user did close A: it is revoked with its own credential
-    const installed = JSON.stringify({ version: 1, instanceId: crypto.randomUUID(), accessToken: other });
+    const installed = JSON.stringify({ version: 2, instanceId: crypto.randomUUID(), binding: other });
     localStorage.setItem(key, installed); // another tab signs in before the queued removal gets the lock
     release();
     await held;
     await settleLocks();
     expect(localStorage.getItem(key)).toBe(installed);
-    expect(auth.getToken()).toBe(other);
+    expect(auth.getBinding()).toBe(other);
     pending.flush(null, { status: 204, statusText: 'No Content' });
-    expect(auth.getToken()).toBe(other);
+    expect(auth.getBinding()).toBe(other);
     expect(logoutRequests()).toHaveLength(0);
   });
 
@@ -192,7 +207,7 @@ describe('AuthService signOut (server revocation)', () => {
     expect(auth.signOut({ ...shown, instanceId: 'synthetic-unknown-instance' })).toBe('superseded');
     expect(logoutRequests()).toHaveLength(0);
     await settleLocks();
-    expect(auth.getToken()).toBe(closed); // a stale click closes nothing
+    expect(auth.getBinding()).toBe(closed); // a stale click closes nothing
     localStorage.removeItem(key);
     auth.signOut({ instanceId: null, generation: 0 });
     expect(logoutRequests()).toHaveLength(0);
@@ -204,12 +219,12 @@ describe('AuthService signOut (server revocation)', () => {
     const revocation = expectRevocation(closed);
     await settleLocks();
     const committed = firstValueFrom(auth.login(loginForm));
-    http.expectOne(r => r.url.endsWith('/auth/login')).flush({ accessToken: next });
+    http.expectOne(r => r.url.endsWith('/auth/login')).flush({ bindingId: next, csrfToken: 'synthetic-csrf-token-0001' });
     await committed;
     expect(auth.logoutMessage()).toBeNull();
     revocation.flush(null, { status: 204, statusText: 'No Content' });
     expect(auth.logoutMessage()).toBeNull();
-    expect(auth.getToken()).toBe(next);
+    expect(auth.getBinding()).toBe(next);
     expect(localStorage.getItem(key)).toContain(next);
     expect(logoutRequests()).toHaveLength(0);
   });
@@ -219,10 +234,10 @@ describe('AuthService signOut (server revocation)', () => {
     const revocation = expectRevocation(closed);
     await settleLocks();
     const committed = firstValueFrom(auth.login(loginForm));
-    http.expectOne(r => r.url.endsWith('/auth/login')).flush({ accessToken: next });
+    http.expectOne(r => r.url.endsWith('/auth/login')).flush({ bindingId: next, csrfToken: 'synthetic-csrf-token-0001' });
     await committed;
     revocation.flush(null, { status: 401, statusText: 'Synthetic' });
-    expect(auth.getToken()).toBe(next);
+    expect(auth.getBinding()).toBe(next);
     expect(auth.logoutMessage()).toBeNull();
   });
 
@@ -233,18 +248,44 @@ describe('AuthService signOut (server revocation)', () => {
     http.expectOne(r => r.url.endsWith('/auth/me')).flush(null, { status: 401, statusText: 'Synthetic' });
     await settleLocks();
     expect(failure instanceof HttpErrorResponse).toBe(true);
-    expect(auth.getToken()).toBeNull();
+    expect(auth.getBinding()).toBeNull();
     expect(auth.session().reason).toBe('ended');
     expect(logoutRequests()).toHaveLength(0);
     expect(auth.logoutMessage()).toBeNull();
   });
 
-  it('sends the revocation even while the session is still unverified', async () => {
-    const shown = view();
+  it('learns the CSRF token with one exact session read and then revokes, even while the session is still unverified', async () => {
+    const shown = view(false);
     expect(auth.session().phase).toBe('verifying');
     auth.signOut(shown);
+    const read = http.expectOne(r => r.url.endsWith('/auth/session'));
+    expect(read.request.method).toBe('GET');
+    expect(read.request.headers.get('X-Inktoy-Session')).toBe(closed);
+    expect(read.request.headers.has('X-XSRF-TOKEN')).toBe(false);
+    expect(read.request.headers.has('Authorization')).toBe(false);
+    read.flush({ bindingId: closed, csrfToken: csrf });
     expectRevocation(closed).flush(null, { status: 204, statusText: 'No Content' });
     await settleLocks();
+    expect(auth.logoutMessage()).toBe('Sesión cerrada.');
+  });
+
+  it('reports a session the server no longer accepts when learning the token fails with 401, with no logout request', async () => {
+    auth.signOut(view(false));
+    http.expectOne(r => r.url.endsWith('/auth/session')).flush(null, { status: 401, statusText: 'Synthetic' });
+    await settleLocks();
+    expect(logoutRequests()).toHaveLength(0);
+    expect(auth.logoutMessage()).toBe('Sesión cerrada. El servidor ya no aceptaba esta sesión.');
+    expect(auth.getBinding()).toBeNull();
+  });
+
+  it('says the closure is unconfirmed when the token cannot be learned, and never sends a logout without it', async () => {
+    auth.signOut(view(false));
+    http.expectOne(r => r.url.endsWith('/auth/session')).flush(null, { status: 503, statusText: 'Synthetic' });
+    await settleLocks();
+    expect(logoutRequests()).toHaveLength(0);
+    expect(auth.logoutMessage()).toBe(UNCONFIRMED);
+    expect(auth.session().phase).toBe('logout-pending');
+    expect(auth.getBinding()).toBeNull();
   });
 
   it('says so truthfully when the browser copy could not be removed, never claiming the browser is disconnected', async () => {

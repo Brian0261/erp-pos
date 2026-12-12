@@ -1,5 +1,6 @@
 package com.erppos.backend.integration;
 
+import static com.erppos.backend.integration.SessionTestSupport.session;
 import com.erppos.backend.erp.ecommerce.application.usecase.CreateProductOnlineProfileCommand;
 import com.erppos.backend.erp.ecommerce.application.usecase.EcommerceCatalogUseCase;
 import com.erppos.backend.erp.ecommerce.application.usecase.UpdateProductOnlineProfileCommand;
@@ -45,7 +46,7 @@ class EcommerceOnlineProfileImportIntegrationTest extends AbstractHttpIntegratio
         String adminToken = login(ADMIN_EMAIL, ADMIN_PASSWORD);
 
         mockMvc.perform(get("/api/v1/ecommerce-admin/products/online-profiles/import/template")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(header().string(HttpHeaders.CONTENT_DISPOSITION, containsString("ecommerce-online-profiles-import-template.xlsx")));
     }
@@ -71,7 +72,7 @@ class EcommerceOnlineProfileImportIntegrationTest extends AbstractHttpIntegratio
 
         mockMvc.perform(multipart("/api/v1/ecommerce-admin/products/online-profiles/import/preview")
                         .file(file)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.createRows").value(1))
                 .andExpect(jsonPath("$.rejectedRows").value(0))
@@ -82,7 +83,7 @@ class EcommerceOnlineProfileImportIntegrationTest extends AbstractHttpIntegratio
                 .andExpect(jsonPath("$.rows[0].generatedFields", hasItem("SLUG")));
 
         mockMvc.perform(get("/api/v1/ecommerce-admin/products/{productId}/online-profile", productId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isNotFound());
     }
 
@@ -106,7 +107,7 @@ class EcommerceOnlineProfileImportIntegrationTest extends AbstractHttpIntegratio
 
         mockMvc.perform(multipart("/api/v1/ecommerce-admin/products/online-profiles/import/preview")
                         .file(file)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.rows[0].slug").value("cuaderno-a4-rayado-80-hojas"))
                 .andExpect(jsonPath("$.rows[0].generatedFields", hasItem("SLUG")));
@@ -142,7 +143,7 @@ class EcommerceOnlineProfileImportIntegrationTest extends AbstractHttpIntegratio
 
         mockMvc.perform(multipart("/api/v1/ecommerce-admin/products/online-profiles/import/preview")
                         .file(file)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.updateRows").value(1))
                 .andExpect(jsonPath("$.rows[0].action").value("UPDATE"))
@@ -171,7 +172,7 @@ class EcommerceOnlineProfileImportIntegrationTest extends AbstractHttpIntegratio
 
         mockMvc.perform(multipart("/api/v1/ecommerce-admin/products/online-profiles/import/preview")
                         .file(file)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.rows[0].slug").value("lapicero-azul-sku-sku-it-" + suffix + "new"))
                 .andExpect(jsonPath("$.rows[0].generatedFields", hasItem("SLUG_COLLISION_SUFFIX")));
@@ -225,7 +226,7 @@ class EcommerceOnlineProfileImportIntegrationTest extends AbstractHttpIntegratio
 
         mockMvc.perform(multipart("/api/v1/ecommerce-admin/products/online-profiles/import/preview")
                 .file(file)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.rejectedRows").value(14))
                 .andExpect(jsonPath("$.rows[0].errors", hasItem("SKU is duplicated in file")))
@@ -258,7 +259,7 @@ class EcommerceOnlineProfileImportIntegrationTest extends AbstractHttpIntegratio
 
         mockMvc.perform(multipart("/api/v1/ecommerce-admin/products/online-profiles/import/confirm-file")
                         .file(file)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.createdRows").value(1))
                 .andExpect(jsonPath("$.updatedRows").value(0))
@@ -267,14 +268,14 @@ class EcommerceOnlineProfileImportIntegrationTest extends AbstractHttpIntegratio
                 .andExpect(jsonPath("$.rows[1].applied").value(false));
 
         mockMvc.perform(get("/api/v1/ecommerce-admin/products/{productId}/online-profile", productId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.publicationStatus").value("DRAFT"))
                 .andExpect(jsonPath("$.onlineName").value("Nombre ecommerce " + suffix))
                 .andExpect(jsonPath("$.slug").value("nombre-ecommerce-" + suffix));
 
         mockMvc.perform(get("/api/v1/products/{id}", productId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.sku").value(productSku(suffix)))
                 .andExpect(jsonPath("$.categoryId").value(categoryId))
@@ -287,7 +288,7 @@ class EcommerceOnlineProfileImportIntegrationTest extends AbstractHttpIntegratio
         String supervisorToken = login(SUPERVISOR_EMAIL, SUPERVISOR_PASSWORD);
 
         mockMvc.perform(get("/api/v1/ecommerce-admin/products/online-profiles/import/template")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(supervisorToken)))
+                        .with(session(supervisorToken)))
                 .andExpect(status().isForbidden());
     }
 
@@ -393,7 +394,7 @@ class EcommerceOnlineProfileImportIntegrationTest extends AbstractHttpIntegratio
         payload.put("description", "Descripcion " + name);
 
         MvcResult result = mockMvc.perform(post("/api/v1/ecommerce-admin/brands")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(token))
+                        .with(session(token))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload.toString()))
                 .andExpect(status().isCreated())
@@ -409,7 +410,7 @@ class EcommerceOnlineProfileImportIntegrationTest extends AbstractHttpIntegratio
         payload.put("description", "Descripcion " + name);
 
         MvcResult result = mockMvc.perform(post("/api/v1/ecommerce-admin/online-categories")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(token))
+                        .with(session(token))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload.toString()))
                 .andExpect(status().isCreated())
@@ -422,7 +423,7 @@ class EcommerceOnlineProfileImportIntegrationTest extends AbstractHttpIntegratio
         ObjectNode payload = objectMapper.createObjectNode();
         payload.put("active", active);
         mockMvc.perform(patch("/api/v1/ecommerce-admin/brands/{id}/status", brandId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(token))
+                        .with(session(token))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload.toString()))
                 .andExpect(status().isOk());
@@ -432,7 +433,7 @@ class EcommerceOnlineProfileImportIntegrationTest extends AbstractHttpIntegratio
         ObjectNode payload = objectMapper.createObjectNode();
         payload.put("active", active);
         mockMvc.perform(patch("/api/v1/ecommerce-admin/online-categories/{id}/status", categoryId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(token))
+                        .with(session(token))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload.toString()))
                 .andExpect(status().isOk());
@@ -440,7 +441,7 @@ class EcommerceOnlineProfileImportIntegrationTest extends AbstractHttpIntegratio
 
     private void deactivateProduct(String token, long productId) throws Exception {
         mockMvc.perform(delete("/api/v1/products/{id}", productId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(token)))
+                        .with(session(token)))
                 .andExpect(status().isNoContent());
     }
 }

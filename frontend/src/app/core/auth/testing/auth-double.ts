@@ -1,8 +1,8 @@
-import { signal, type Signal } from "@angular/core";
+import { computed, signal, type Signal } from "@angular/core";
 import { EMPTY, of } from "rxjs";
 import { vi, type Mock } from "vitest";
 
-import { AuthService, type SignOutResult } from "../auth.service";
+import { AuthService, type IdentityCandidate, type SignOutResult } from "../auth.service";
 import { UserProfile } from "../auth.models";
 
 /**
@@ -51,24 +51,37 @@ export function createAuthDouble(overrides: AuthOverrides = {}): AuthDouble {
     session: overrides.session ?? signal({ phase: "active" as const, generation: 1, instanceId: "synthetic-instance" }).asReadonly(),
     verifiedProfile: overrides.verifiedProfile ?? signal<UserProfile | null>(profile).asReadonly(),
     logoutMessage: overrides.logoutMessage ?? signal<string | null>(null).asReadonly(),
-    replacementMessage: overrides.replacementMessage ?? signal<string | null>(null).asReadonly(),
+    identityCandidate: overrides.identityCandidate ?? signal<IdentityCandidate | null>(null).asReadonly(),
+    switchingUser: overrides.switchingUser ?? signal(false).asReadonly(),
+    identityNotice: overrides.identityNotice ?? signal<string | null>(null).asReadonly(),
+    credentialIssue: overrides.credentialIssue ?? signal<'superseded' | null>(null).asReadonly(),
+    logoutPending: overrides.logoutPending ?? computed(() => false),
+    closureInFlight: overrides.closureInFlight ?? computed(() => false),
+    logoutNotPersisted: overrides.logoutNotPersisted ?? computed(() => false),
     credentialChanges$: overrides.credentialChanges$ ?? EMPTY,
     login: overrides.login ?? (() => EMPTY),
     me: overrides.me ?? (() => of(profile)),
     verifySession: overrides.verifySession ?? (() => of(profile)),
     getSessionId,
-    getToken: overrides.getToken ?? (() => getSessionId()),
+    getBinding: overrides.getBinding ?? (() => getSessionId()),
     isAuthenticated: overrides.isAuthenticated ?? (() => getSessionId() !== null),
     getVerifiedActorId: overrides.getVerifiedActorId ?? (() => profile.id),
     requestCredential: overrides.requestCredential ?? (() => {
       const owner = getSessionId();
-      return owner === null ? null : { owner, token: owner };
+      return owner === null ? null : { owner, binding: owner, csrf: "synthetic-csrf" };
     }),
     handleRequestFailure: overrides.handleRequestFailure ?? (() => undefined),
     resumeAfterUncertainWrite: overrides.resumeAfterUncertainWrite ?? (() => undefined),
     requireVerification: overrides.requireVerification ?? (() => undefined),
     logout: overrides.logout ?? (() => undefined),
     signOut: overrides.signOut ?? ((): SignOutResult => "closed"),
+    discardCredential: overrides.discardCredential ?? (() => of("discarded" as const)),
+    loadCsrf: overrides.loadCsrf ?? (() => of("synthetic-csrf")),
+    resumeColdStart: overrides.resumeColdStart ?? (() => undefined),
+    continueAsCandidate: overrides.continueAsCandidate ?? (() => of(defaultProfile())),
+    switchUser: overrides.switchUser ?? (() => undefined),
+    cancelSwitch: overrides.cancelSwitch ?? (() => undefined),
+    retryLogout: overrides.retryLogout ?? (() => EMPTY),
   };
 }
 
@@ -79,13 +92,19 @@ export function createMockedAuthDouble(overrides: AuthOverrides = {}): MockedAut
     session: base.session,
     verifiedProfile: base.verifiedProfile,
     logoutMessage: base.logoutMessage,
-    replacementMessage: base.replacementMessage,
+    identityCandidate: base.identityCandidate,
+    switchingUser: base.switchingUser,
+    identityNotice: base.identityNotice,
+    credentialIssue: base.credentialIssue,
+    logoutPending: base.logoutPending,
+    closureInFlight: base.closureInFlight,
+    logoutNotPersisted: base.logoutNotPersisted,
     credentialChanges$: base.credentialChanges$,
     login: vi.fn(base.login),
     me: vi.fn(base.me),
     verifySession: vi.fn(base.verifySession),
     getSessionId: vi.fn(base.getSessionId),
-    getToken: vi.fn(base.getToken),
+    getBinding: vi.fn(base.getBinding),
     isAuthenticated: vi.fn(base.isAuthenticated),
     getVerifiedActorId: vi.fn(base.getVerifiedActorId),
     requestCredential: vi.fn(base.requestCredential),
@@ -94,5 +113,12 @@ export function createMockedAuthDouble(overrides: AuthOverrides = {}): MockedAut
     requireVerification: vi.fn(base.requireVerification),
     logout: vi.fn(base.logout),
     signOut: vi.fn(base.signOut),
+    discardCredential: vi.fn(base.discardCredential),
+    loadCsrf: vi.fn(base.loadCsrf),
+    resumeColdStart: vi.fn(base.resumeColdStart),
+    continueAsCandidate: vi.fn(base.continueAsCandidate),
+    switchUser: vi.fn(base.switchUser),
+    cancelSwitch: vi.fn(base.cancelSwitch),
+    retryLogout: vi.fn(base.retryLogout),
   };
 }

@@ -1,5 +1,6 @@
 package com.erppos.backend.integration;
 
+import static com.erppos.backend.integration.SessionTestSupport.session;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -141,7 +142,7 @@ class AuthSessionTwoInstancesIntegrationTest {
         Instant now = Instant.now().truncatedTo(ChronoUnit.SECONDS);
         UUID session = UUID.randomUUID();
         Instant created = now.minusSeconds(300);
-        jdbc.update("insert into auth_sessions(id,user_id,security_version,created_at,last_seen_at,expires_at) values(?,?,0,?,?,?)",
+        jdbc.update("insert into auth_sessions(id,user_id,security_version,created_at,last_seen_at,expires_at,credential_hash,binding_id) values(?,?,0,?,?,?,decode(repeat('ab',32),'hex'),gen_random_uuid())",
                 session, user.id(), odt(created), odt(now.minusSeconds(120)), odt(created.plusSeconds(3600)));
         AuthSessionStore storeA = instanceA.getBean(AuthSessionStore.class);
         AuthSessionStore storeB = instanceB.getBean(AuthSessionStore.class);
@@ -163,7 +164,7 @@ class AuthSessionTwoInstancesIntegrationTest {
         Synthetic user = newUser();
         Instant old = Instant.now().truncatedTo(ChronoUnit.SECONDS).minusSeconds(60L * 24 * 3600);
         for (int i = 0; i < 30; i++) {
-            jdbc.update("insert into auth_sessions(id,user_id,security_version,created_at,last_seen_at,expires_at) values(?,?,0,?,?,?)",
+            jdbc.update("insert into auth_sessions(id,user_id,security_version,created_at,last_seen_at,expires_at,credential_hash,binding_id) values(?,?,0,?,?,?,decode(repeat('ab',32),'hex'),gen_random_uuid())",
                     UUID.randomUUID(), user.id(), odt(old.plusSeconds(i)), odt(old.plusSeconds(i)), odt(old.plusSeconds(i + 3600)));
         }
         Instant cutoff = Instant.now().minusSeconds(30L * 24 * 3600);
@@ -213,17 +214,20 @@ class AuthSessionTwoInstancesIntegrationTest {
 
     private static String login(ConfigurableApplicationContext instance, Synthetic user) throws Exception {
         HttpResponse<String> response = HTTP.send(HttpRequest.newBuilder(uri(instance, "/api/v1/auth/login"))
-                .header("Content-Type", "application/json")
+                .header("Content-Type", "application/json").header("Origin", SessionTestSupport.ORIGIN)
                 .POST(HttpRequest.BodyPublishers.ofString("{\"usernameOrEmail\":\"" + user.username() + "\",\"password\":\"" + user.password() + "\"}"))
                 .build(), HttpResponse.BodyHandlers.ofString());
         assertEquals(200, response.statusCode());
-        String token = JSON.readTree(response.body()).path("accessToken").asText();
+        String cookie = response.headers().firstValue("Set-Cookie").orElseThrow();
+        var body = JSON.readTree(response.body());
+        String token = new SessionTestSupport.Handle(cookie.substring(SessionTestSupport.COOKIE.length() + 1, cookie.indexOf(';')),
+                body.path("bindingId").asText(), body.path("csrfToken").asText()).value();
         assertNotNull(token);
         return token;
     }
 
     private static HttpResponse<String> call(ConfigurableApplicationContext instance, String method, String path, String token) throws Exception {
-        return HTTP.send(HttpRequest.newBuilder(uri(instance, path)).header("Authorization", "Bearer " + token)
+        return HTTP.send(SessionTestSupport.apply(HttpRequest.newBuilder(uri(instance, path)), token)
                 .method(method, HttpRequest.BodyPublishers.noBody()).build(), HttpResponse.BodyHandlers.ofString());
     }
 

@@ -8,7 +8,7 @@ import { jwtInterceptor } from '../interceptors/jwt.interceptor';
 import { AuthService } from './auth.service';
 import { BoundAuthSessionError, createBoundAuthContext } from './bound-auth-context';
 
-const key = 'erp_pos_token';
+const key = 'erp_pos_session:localhost';
 const endpoint = '/api/v1/session-probe';
 const form = { usernameOrEmail: 'synthetic-user', password: 'synthetic' };
 const profile = { id: 'synthetic-user', username: 'synthetic-user', roles: ['CAJERO'], email: 'qa@example.invalid' };
@@ -39,17 +39,14 @@ describe('Frontend session instance', () => {
   });
 
   async function login(token: string) {
-    const replaced = auth.getToken();
+    const replaced = auth.getBinding();
     const done = firstValueFrom(auth.login(form));
-    http.expectOne('/api/v1/auth/login').flush({ accessToken: token });
+    const request = http.expectOne('/api/v1/auth/login');
+    // SEC-SESSION-1D: the client declares the session it believes is replaced; the server replaces it atomically (no later revocation).
+    expect((request.request.body as { expectedBinding: string | null }).expectedBinding).toBe(replaced);
+    request.flush({ bindingId: token, csrfToken: 'synthetic-csrf-token-0001' });
     await done;
-    // SEC-SESSION-1C: a sign-in over a different stored credential revokes the replaced one with its own bearer.
-    const revocations = http.match(r => r.method === 'POST' && r.url.endsWith('/auth/logout'));
-    expect(revocations).toHaveLength(replaced !== null && replaced !== token ? 1 : 0);
-    for (const revocation of revocations) {
-      expect(revocation.request.headers.get('Authorization')).toBe('Bearer ' + replaced);
-      revocation.flush(null, { status: 204, statusText: 'No Content' });
-    }
+    http.expectNone(r => r.method === 'POST' && r.url.endsWith('/auth/logout'));
     const verified = firstValueFrom(auth.verifySession());
     http.expectOne('/api/v1/auth/me').flush(profile);
     await verified;
@@ -82,7 +79,7 @@ describe('Frontend session instance', () => {
     const actual = localStorage.getItem(key);
     window.dispatchEvent(new StorageEvent('storage', { key, newValue: old }));
     expect(localStorage.getItem(key)).toBe(actual);
-    expect(auth.getToken()).toBe('synthetic-b');
+    expect(auth.getBinding()).toBe('synthetic-b');
     expect(auth.getSessionId()).not.toBe(original);
     expect(auth.session().phase).toBe('verifying');
   });
@@ -116,7 +113,7 @@ describe('Frontend session instance', () => {
     await login('synthetic-a');
     vi.spyOn(Storage.prototype, 'setItem').mockImplementationOnce(() => { throw new Error('Storage denied'); });
     const rejected = expect(firstValueFrom(auth.login(form))).rejects.toBeInstanceOf(BoundAuthSessionError);
-    http.expectOne('/api/v1/auth/login').flush({ accessToken: 'synthetic-b' });
+    http.expectOne('/api/v1/auth/login').flush({ bindingId: 'synthetic-b', csrfToken: 'synthetic-csrf-token-0001' });
     await rejected;
     expect(auth.session().phase).toBe('blocked');
     await expect(firstValueFrom(client.get(endpoint))).rejects.toBeInstanceOf(BoundAuthSessionError);
@@ -261,7 +258,7 @@ describe('Frontend session instance', () => {
     auth.resumeAfterUncertainWrite();
     http.expectOne('/api/v1/auth/me').flush(null, { status: 401, statusText: 'Synthetic expired' });
     await vi.waitFor(() => expect(auth.session()).toMatchObject({ phase: 'signed-out', reason: 'ended' }));
-    expect(auth.getToken()).toBeNull();
+    expect(auth.getBinding()).toBeNull();
     expect(auth.verifiedProfile()).toBeNull();
     http.expectNone(endpoint);
   });

@@ -1,5 +1,6 @@
 package com.erppos.backend.integration;
 
+import static com.erppos.backend.integration.SessionTestSupport.session;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
@@ -39,7 +40,7 @@ class PosSearchIntegrationTest extends AbstractHttpIntegrationTest {
                 new BigDecimal("11.00"));
 
         mockMvc.perform(get("/api/v1/pos/products/search")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .param("q", "caja david " + marker)
                         .param("warehouseId", String.valueOf(warehouseId)))
                 .andExpect(status().isOk())
@@ -52,7 +53,7 @@ class PosSearchIntegrationTest extends AbstractHttpIntegrationTest {
                 .andExpect(jsonPath("$[1].stockAvailable").value(0));
 
         mockMvc.perform(get("/api/v1/pos/products/search")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .param("q", "david caja " + marker)
                         .param("warehouseId", String.valueOf(warehouseId)))
                 .andExpect(status().isOk())
@@ -78,7 +79,7 @@ class PosSearchIntegrationTest extends AbstractHttpIntegrationTest {
         registerInitialStock(adminToken, productId, warehouseId, new BigDecimal("3.00"), "POS exact stock");
 
         mockMvc.perform(get("/api/v1/pos/products/lookup")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .param("code", "SKU-POS-EXACT-" + suffix)
                         .param("warehouseId", String.valueOf(warehouseId)))
                 .andExpect(status().isOk())
@@ -87,7 +88,7 @@ class PosSearchIntegrationTest extends AbstractHttpIntegrationTest {
                 .andExpect(jsonPath("$.stockAvailable").value(3.00));
 
         mockMvc.perform(get("/api/v1/pos/products/lookup")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .param("code", "BC-POS-EXACT-" + suffix)
                         .param("warehouseId", String.valueOf(warehouseId)))
                 .andExpect(status().isOk())
@@ -105,7 +106,7 @@ class PosSearchIntegrationTest extends AbstractHttpIntegrationTest {
         payload.put("salePrice", salePrice);
 
         var result = mockMvc.perform(post("/api/v1/products")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(token))
+                        .with(session(token))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload.toString()))
                 .andExpect(status().isCreated())

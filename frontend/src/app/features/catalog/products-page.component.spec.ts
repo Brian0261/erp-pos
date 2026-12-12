@@ -1,3 +1,4 @@
+import '../../core/auth/testing/csrf-contract';
 import { AuthService } from "../../core/auth/auth.service";
 import { HttpInterceptorFn, provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, TestRequest, provideHttpClientTesting } from '@angular/common/http/testing';
@@ -18,7 +19,7 @@ import { CategoryService } from './data/category.service';
 import { UnitService } from './data/unit.service';
 import { ProductsPageComponent } from './products-page.component';
 
-const a = 's11-synthetic-a', b = 's11-synthetic-b', key = 'erp_pos_token';
+const a = 's11-synthetic-a', b = 's11-synthetic-b', key = 'erp_pos_session:localhost';
 const me = '/auth/me';
 const statuses = '/ecommerce-admin/products/online-profile-status';
 const actor = (name: string, roles = ['ADMIN']) => ({ id: name, username: name, email: 'fixture@example.invalid', roles });
@@ -32,7 +33,7 @@ const result = (items: unknown[] = [], page = 0, total = items.length) =>
   ({ items, content: items, number: page, size: 20, totalPages: total > items.length ? 3 : 1, totalItems: total, totalElements: total, page });
 function bound(r: TestRequest, token = a) {
   expect(r.request.context.get(BOUND_AUTH_CREDENTIALS)?.sessionId).toBe(TestBed.inject(AuthService).getSessionId());
-  expect(r.request.headers.get('Authorization')).toBe('Bearer ' + token);
+  expect(r.request.headers.get('X-Inktoy-Session')).toBe(token);
   return r;
 }
 function replace(token: string | null, event = true) {
@@ -250,7 +251,7 @@ describe('ProductsPageComponent read ownership', () => {
     expect(activeCategories.request.params.get('active')).toBe('true');
     for (const read of [activeCategories, units]) {
       expect(read.request.context.has(BOUND_AUTH_CREDENTIALS)).toBe(false);
-      expect(read.request.headers.get('Authorization')).toBe('Bearer ' + a);
+      expect(read.request.headers.get('X-Inktoy-Session')).toBe(a);
       read.flush([]);
     }
   });
@@ -672,7 +673,7 @@ describe('ProductsPageComponent action ownership', () => {
       expect(view.canView).toBe(false);
     } else {
       read('/auth/me').flush(profile());
-      expect(auth.getToken()).toBe(a);
+      expect(auth.getBinding()).toBe(a);
       expect(view.actionError).toContain('permisos');
     }
     expect(writes).toEqual(['POST']);

@@ -1,5 +1,6 @@
 const DEFAULT_BASE_URL = "http://127.0.0.1:4201";
-const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1"]);
+// erp-qa.localhost: dedicated origin of the isolated QA runs (SEC-SESSION-1D, __Host- cookie without Domain).
+const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "erp-qa.localhost"]);
 const PRODUCTION_HOST_PATTERNS = ["inktoy.pe", "www.inktoy.pe"];
 
 export function resolveE2EBaseURL(): string {

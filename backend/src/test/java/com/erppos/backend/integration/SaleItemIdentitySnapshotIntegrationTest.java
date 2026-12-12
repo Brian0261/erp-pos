@@ -1,5 +1,6 @@
 package com.erppos.backend.integration;
 
+import static com.erppos.backend.integration.SessionTestSupport.session;
 import com.erppos.backend.erp.sales.domain.exception.SalesBusinessRuleException;
 import com.erppos.backend.erp.sales.domain.port.CheckoutReadPort;
 import com.erppos.backend.erp.sales.domain.port.InventorySalesPort;
@@ -398,13 +399,13 @@ class SaleItemIdentitySnapshotIntegrationTest extends AbstractHttpIntegrationTes
     }
 
     private MvcResult execute(String token, ObjectNode command) throws Exception {
-        return mockMvc.perform(post("/api/v1/sales").header(HttpHeaders.AUTHORIZATION, bearer(token))
+        return mockMvc.perform(post("/api/v1/sales").with(session(token))
                 .contentType(MediaType.APPLICATION_JSON).content(command.toString())).andReturn();
     }
 
     private MvcResult getSale(String token, long sale) throws Exception {
         var request = get("/api/v1/sales/{id}", sale);
-        if (token != null) request.header(HttpHeaders.AUTHORIZATION, bearer(token));
+        if (token != null) request.with(session(token));
         return mockMvc.perform(request).andReturn();
     }
 
@@ -416,7 +417,7 @@ class SaleItemIdentitySnapshotIntegrationTest extends AbstractHttpIntegrationTes
     }
 
     private MvcResult voidSale(String token, long sale) throws Exception {
-        return mockMvc.perform(post("/api/v1/sales/{id}/void", sale).header(HttpHeaders.AUTHORIZATION, bearer(token))
+        return mockMvc.perform(post("/api/v1/sales/{id}/void", sale).with(session(token))
                 .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"Synthetic NOTE-1A void\"}")).andReturn();
     }
 

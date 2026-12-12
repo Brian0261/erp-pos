@@ -1,37 +1,36 @@
 package com.erppos.backend.erp.security.adapter.security;
 
-import com.erppos.backend.erp.shared.adapter.rest.ApiError;
-import com.erppos.backend.erp.shared.adapter.rest.ErrorResponseFactory;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import java.io.IOException;
+
+import org.springframework.http.HttpStatus;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.security.web.access.AccessDeniedHandler;
+import org.springframework.security.web.csrf.CsrfException;
+import org.springframework.stereotype.Component;
+
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
-import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
-import org.springframework.security.access.AccessDeniedException;
-import org.springframework.security.web.access.AccessDeniedHandler;
-import org.springframework.stereotype.Component;
 
-import java.io.IOException;
-
+/**
+ * 403 generico. Un fallo CSRF ({@link CsrfException}: token ausente o distinto) se distingue de la autorizacion con
+ * el codigo {@code CSRF_REJECTED}; ninguno revela mas. La peticion no llego al controlador ({@code not-applied}).
+ * Es el unico manejador usado por {@code CsrfFilter} y por {@code ExceptionTranslationFilter}.
+ */
 @Component
 public class RestAccessDeniedHandler implements AccessDeniedHandler {
 
-    private final ObjectMapper objectMapper;
-    private final ErrorResponseFactory errorResponseFactory;
+    private final AuthErrorWriter writer;
 
-    public RestAccessDeniedHandler(ObjectMapper objectMapper, ErrorResponseFactory errorResponseFactory) {
-        this.objectMapper = objectMapper;
-        this.errorResponseFactory = errorResponseFactory;
+    public RestAccessDeniedHandler(AuthErrorWriter writer) {
+        this.writer = writer;
     }
 
     @Override
-    public void handle(HttpServletRequest request, HttpServletResponse response, AccessDeniedException accessDeniedException)
+    public void handle(HttpServletRequest request, HttpServletResponse response, AccessDeniedException ex)
             throws IOException, ServletException {
-        ApiError apiError = errorResponseFactory.build(request, HttpStatus.FORBIDDEN, "Forbidden");
-        response.setStatus(HttpStatus.FORBIDDEN.value());
-        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-        objectMapper.writeValue(response.getOutputStream(), apiError);
+        boolean csrf = ex instanceof CsrfException;
+        writer.write(request, response, HttpStatus.FORBIDDEN, csrf ? "CSRF_REJECTED" : "FORBIDDEN",
+                csrf ? "CSRF validation failed" : "Forbidden", AuthHttp.NOT_APPLIED);
     }
 }
-

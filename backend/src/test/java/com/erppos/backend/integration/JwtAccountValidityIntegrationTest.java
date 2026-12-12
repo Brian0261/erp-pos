@@ -1,5 +1,6 @@
 package com.erppos.backend.integration;
 
+import static com.erppos.backend.integration.SessionTestSupport.session;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -36,7 +37,7 @@ class JwtAccountValidityIntegrationTest extends AbstractHttpIntegrationTest {
     @Test
     void protectedProfileRequiresAnEnabledAccount() throws Exception {
         String credential = loginSyntheticAdmin();
-        mockMvc.perform(get("/api/v1/auth/me").header(HttpHeaders.AUTHORIZATION, bearer(credential)))
+        mockMvc.perform(get("/api/v1/auth/me").with(session(credential)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.username").value(actor));
 
@@ -51,7 +52,7 @@ class JwtAccountValidityIntegrationTest extends AbstractHttpIntegrationTest {
         created = false;
 
         assertProfileDenied(credential);
-        mockMvc.perform(get("/api/v1/health").header(HttpHeaders.AUTHORIZATION, bearer(credential)))
+        mockMvc.perform(get("/api/v1/health").with(session(credential)))
                 .andExpect(status().isOk());
     }
 
@@ -59,21 +60,21 @@ class JwtAccountValidityIntegrationTest extends AbstractHttpIntegrationTest {
     void protectedOperationUsesCurrentRoles() throws Exception {
         String credential = loginSyntheticAdmin();
         mockMvc.perform(get("/api/v1/integrations/outbox-events")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(credential)))
+                        .with(session(credential)))
                 .andExpect(status().isOk());
 
         assertEquals(1, jdbc.update("delete from user_roles where user_id=?", actorId));
         assertEquals(1, jdbc.update("insert into user_roles(user_id,role_id) select ?,id from roles where name='CAJERO'", actorId));
         mockMvc.perform(get("/api/v1/integrations/outbox-events")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(credential)))
+                        .with(session(credential)))
                 .andExpect(status().isForbidden());
-        mockMvc.perform(get("/api/v1/auth/me").header(HttpHeaders.AUTHORIZATION, bearer(credential)))
+        mockMvc.perform(get("/api/v1/auth/me").with(session(credential)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.roles[0]").value("CAJERO"));
     }
 
     private void assertProfileDenied(String credential) throws Exception {
-        mockMvc.perform(get("/api/v1/auth/me").header(HttpHeaders.AUTHORIZATION, bearer(credential)))
+        mockMvc.perform(get("/api/v1/auth/me").with(session(credential)))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.username").doesNotExist())
                 .andExpect(jsonPath("$.roles").doesNotExist());

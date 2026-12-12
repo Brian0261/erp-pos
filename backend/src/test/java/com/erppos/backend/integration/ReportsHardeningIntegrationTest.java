@@ -1,5 +1,6 @@
 package com.erppos.backend.integration;
 
+import static com.erppos.backend.integration.SessionTestSupport.session;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
 import org.springframework.test.web.servlet.MvcResult;
@@ -19,7 +20,7 @@ class ReportsHardeningIntegrationTest extends AbstractHttpIntegrationTest {
         String adminToken = login(ADMIN_EMAIL, ADMIN_PASSWORD);
 
         mockMvc.perform(get("/api/v1/reports/sales")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalSalesCount").exists());
     }
@@ -29,13 +30,13 @@ class ReportsHardeningIntegrationTest extends AbstractHttpIntegrationTest {
         String adminToken = login(ADMIN_EMAIL, ADMIN_PASSWORD);
 
         mockMvc.perform(get("/api/v1/reports/sales")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .param("from", "2026-01-01")
                         .param("to", "2026-05-01"))
                 .andExpect(status().isUnprocessableEntity());
 
         mockMvc.perform(get("/api/v1/reports/inventory-movements")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .param("from", "2026-05-10")
                         .param("to", "2026-05-01"))
                 .andExpect(status().isUnprocessableEntity());
@@ -46,7 +47,7 @@ class ReportsHardeningIntegrationTest extends AbstractHttpIntegrationTest {
         String adminToken = login(ADMIN_EMAIL, ADMIN_PASSWORD);
 
         MvcResult lowStockDefault = mockMvc.perform(get("/api/v1/reports/low-stock")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .param("threshold", "999999"))
                 .andExpect(status().isOk())
                 .andReturn();
@@ -54,7 +55,7 @@ class ReportsHardeningIntegrationTest extends AbstractHttpIntegrationTest {
         assertTrue(readJson(lowStockDefault).isArray());
 
         mockMvc.perform(get("/api/v1/reports/low-stock")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .param("threshold", "10")
                         .param("limit", "1001"))
                 .andExpect(status().isUnprocessableEntity());
@@ -76,14 +77,14 @@ class ReportsHardeningIntegrationTest extends AbstractHttpIntegrationTest {
         registerInitialStock(adminToken, productIdB, warehouseId, new BigDecimal("1.00"), "BT-007 report movement B");
 
         MvcResult defaultMovements = mockMvc.perform(get("/api/v1/reports/inventory-movements")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andReturn();
 
         assertTrue(readJson(defaultMovements).isArray());
 
         MvcResult limitedMovements = mockMvc.perform(get("/api/v1/reports/inventory-movements")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .param("limit", "1"))
                 .andExpect(status().isOk())
                 .andReturn();
@@ -91,7 +92,7 @@ class ReportsHardeningIntegrationTest extends AbstractHttpIntegrationTest {
         assertTrue(readJson(limitedMovements).size() <= 1);
 
         mockMvc.perform(get("/api/v1/reports/inventory-movements")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .param("limit", "2001"))
                 .andExpect(status().isUnprocessableEntity());
     }

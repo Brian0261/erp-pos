@@ -17,7 +17,7 @@ describe('SalesService optional bound HTTP context', () => {
     payments: [{ paymentMethod: 'CASH', amount: 10 }] };
   beforeEach(() => {
     TestBed.configureTestingModule({ providers: [provideHttpClient(withInterceptors([jwtInterceptor])), provideHttpClientTesting(),
-      { provide: AuthService, useValue: createAuthDouble({ getSessionId: () => token, requestCredential: () => ({ owner: token, token }) }) }] });
+      { provide: AuthService, useValue: createAuthDouble({ getSessionId: () => token, requestCredential: () => ({ owner: token, binding: token, csrf: 'synthetic-csrf-token-0001' }) }) }] });
     service = TestBed.inject(SalesService); http = TestBed.inject(HttpTestingController);
   });
   afterEach(() => http.verify());
@@ -29,7 +29,7 @@ describe('SalesService optional bound HTTP context', () => {
     const request = http.expectOne(r => r.url === '/api/v2/sales');
     expect(request.request.method).toBe('GET');
     expect(request.request.context).toBe(context);
-    expect(request.request.headers.get('Authorization')).toBe('Bearer ' + token);
+    expect(request.request.headers.get('X-Inktoy-Session')).toBe(token);
     expect(request.request.params.keys().sort()).toEqual([
       'cashRegisterSessionId', 'createdBy', 'from', 'hasElectronicDocument', 'page', 'saleNumberPrefix', 'size', 'status',
     ]);
@@ -51,7 +51,7 @@ describe('SalesService optional bound HTTP context', () => {
     service.listItems({ status: 'VOIDED', cashRegisterSessionId: 7, createdBy: 'qa', from: '2026-10-01', to: '2026-10-31' }, context).subscribe();
     const request = http.expectOne(r => r.url.endsWith('/sales/list-items'));
     expect(request.request.method).toBe('GET'); expect(request.request.context).toBe(context);
-    expect(request.request.headers.get('Authorization')).toBe('Bearer ' + token);
+    expect(request.request.headers.get('X-Inktoy-Session')).toBe(token);
     expect(request.request.params.get('status')).toBe('VOIDED'); expect(request.request.params.get('cashRegisterSessionId')).toBe('7');
     expect(request.request.params.get('createdBy')).toBe('qa'); expect(request.request.params.get('from')).toBe('2026-10-01');
     expect(request.request.params.get('to')).toBe('2026-10-31'); request.flush([]);
@@ -62,7 +62,7 @@ describe('SalesService optional bound HTTP context', () => {
       service.create(payload, context).subscribe();
       const request = http.expectOne(r => r.url.endsWith('/sales'));
       expect(request.request.method).toBe('POST'); expect(request.request.body).toBe(payload);
-      expect(request.request.headers.get('Authorization')).toBe(`Bearer ${token}`);
+      expect(request.request.headers.get('X-Inktoy-Session')).toBe(token);
       if (context) expect(request.request.context).toBe(context);
       expect(JSON.stringify(request.request.body)).not.toContain(token); request.flush({ id: 1 });
     });
@@ -71,12 +71,12 @@ describe('SalesService optional bound HTTP context', () => {
     const context=createBoundAuthContext(token);service.list({from:'2032-12-31',to:'2032-12-31'},context).subscribe();
     const request=http.expectOne(r=>r.url.endsWith('/sales'));
     expect(request.request.method).toBe('GET');expect(request.request.context).toBe(context);expect(request.request.params.get('from')).toBe('2032-12-31');
-    expect(request.request.headers.get('Authorization')).toBe('Bearer '+token);request.flush([]);
+    expect(request.request.headers.get('X-Inktoy-Session')).toBe(token);request.flush([]);
   });
   it('reads today without client dates and with bound credentials', () => {
     const context=createBoundAuthContext(token);service.today(context).subscribe();
     const req=http.expectOne(r=>r.url.endsWith('/sales/today'));
     expect(req.request.method).toBe('GET');expect(req.request.params.keys()).toEqual([]);expect(req.request.context).toBe(context);
-    expect(req.request.headers.get('Authorization')).toBe('Bearer '+token);req.flush({});
+    expect(req.request.headers.get('X-Inktoy-Session')).toBe(token);req.flush({});
   });
 });

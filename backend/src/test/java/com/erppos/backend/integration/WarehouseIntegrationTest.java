@@ -1,5 +1,6 @@
 package com.erppos.backend.integration;
 
+import static com.erppos.backend.integration.SessionTestSupport.session;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
@@ -23,7 +24,7 @@ class WarehouseIntegrationTest extends AbstractHttpIntegrationTest {
         deactivatePayload.put("active", false);
 
         mockMvc.perform(patch("/api/v1/warehouses/{id}/status", warehouseId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(deactivatePayload.toString()))
                 .andExpect(status().isOk())
@@ -33,7 +34,7 @@ class WarehouseIntegrationTest extends AbstractHttpIntegrationTest {
         reactivatePayload.put("active", true);
 
         mockMvc.perform(patch("/api/v1/warehouses/{id}/status", warehouseId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(reactivatePayload.toString()))
                 .andExpect(status().isOk())
@@ -48,7 +49,7 @@ class WarehouseIntegrationTest extends AbstractHttpIntegrationTest {
         payload.put("active", false);
 
         mockMvc.perform(patch("/api/v1/warehouses/{id}/status", 999999L)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload.toString()))
                 .andExpect(status().isNotFound());
@@ -64,7 +65,7 @@ class WarehouseIntegrationTest extends AbstractHttpIntegrationTest {
         payload.put("name", "Warehouse Updated");
 
         mockMvc.perform(put("/api/v1/warehouses/{id}", warehouseId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload.toString()))
                 .andExpect(status().isOk())
@@ -84,13 +85,13 @@ class WarehouseIntegrationTest extends AbstractHttpIntegrationTest {
         payload.put("name", "Warehouse Updated");
 
         mockMvc.perform(put("/api/v1/warehouses/{id}", firstWarehouseId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload.toString()))
                 .andExpect(status().isConflict());
 
         mockMvc.perform(put("/api/v1/warehouses/{id}", secondWarehouseId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload.toString()))
                 .andExpect(status().isOk());
@@ -105,7 +106,7 @@ class WarehouseIntegrationTest extends AbstractHttpIntegrationTest {
         payload.put("name", "Warehouse Missing");
 
         mockMvc.perform(put("/api/v1/warehouses/{id}", 999999L)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload.toString()))
                 .andExpect(status().isNotFound());
@@ -117,11 +118,11 @@ class WarehouseIntegrationTest extends AbstractHttpIntegrationTest {
         long warehouseId = createWarehouse(adminToken, Long.toString(System.nanoTime()));
 
         mockMvc.perform(delete("/api/v1/warehouses/{id}", warehouseId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isNoContent());
 
         mockMvc.perform(get("/api/v1/warehouses/{id}", warehouseId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.active").value(false));
     }

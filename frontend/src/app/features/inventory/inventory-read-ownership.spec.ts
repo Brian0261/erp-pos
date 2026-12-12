@@ -19,7 +19,7 @@ import { WarehouseService } from './data/warehouse.service';
 import { KardexPageComponent } from './kardex-page.component';
 import { StockPageComponent } from './stock-page.component';
 
-const a = 's11i-synthetic-a', b = 's11i-synthetic-b', key = 'erp_pos_token';
+const a = 's11i-synthetic-a', b = 's11i-synthetic-b', key = 'erp_pos_session:localhost';
 const me = '/auth/me';
 const actor = (name: string, roles = ['ADMIN']) => ({ id: name, username: name, email: 'fixture@example.invalid', roles });
 const product = (id: number, name: string) => ({
@@ -31,7 +31,7 @@ const result = (items: unknown[] = [], page = 0, total = items.length) =>
   ({ items, content: items, number: page, size: 20, totalPages: total > items.length ? 3 : 1, totalItems: total, totalElements: total, page });
 function bound(r: TestRequest, token = a) {
   expect(r.request.context.get(BOUND_AUTH_CREDENTIALS)?.sessionId).toBe(TestBed.inject(AuthService).getSessionId());
-  expect(r.request.headers.get('Authorization')).toBe('Bearer ' + token);
+  expect(r.request.headers.get('X-Inktoy-Session')).toBe(token);
   return r;
 }
 function replace(token: string, event = true) {

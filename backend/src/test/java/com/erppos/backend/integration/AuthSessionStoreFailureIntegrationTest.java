@@ -28,7 +28,7 @@ class AuthSessionStoreFailureIntegrationTest extends AbstractSessionIntegrationT
         DriverManagerDataSource dead = new DriverManagerDataSource("jdbc:postgresql://127.0.0.1:1/none?connectTimeout=1", "u", "p");
         JdbcAuthSessionStore store = new JdbcAuthSessionStore(dead, new org.springframework.jdbc.datasource.DataSourceTransactionManager(dead), clock, policy, new SessionSecurityProperties());
         assertThrows(SessionStoreUnavailableException.class, () -> store.find(UUID.randomUUID()));
-        assertThrows(SessionStoreUnavailableException.class, () -> store.create(UUID.randomUUID(), 0));
+        assertThrows(SessionStoreUnavailableException.class, () -> SessionTestSupport.create(store, UUID.randomUUID(), 0));
         assertThrows(SessionStoreUnavailableException.class, () -> store.revoke(UUID.randomUUID(), UUID.randomUUID()));
         assertThrows(SessionStoreUnavailableException.class, () -> store.touch(UUID.randomUUID()));
     }

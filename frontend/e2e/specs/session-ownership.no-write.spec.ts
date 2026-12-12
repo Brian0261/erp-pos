@@ -1,4 +1,7 @@
 import { expect, test } from '@playwright/test';
+import { ME_HEADERS, SYNTHETIC_CSRF } from '../helpers/session-contract';
+
+const sessionState = (bindingId: string, user: unknown) => ({ bindingId, expiresAt: '2099-01-01T00:00:00Z', csrfToken: SYNTHETIC_CSRF, user });
 
 test.use({ channel: 'chromium', launchOptions: { ignoreDefaultArgs: ['--disable-back-forward-cache'] } });
 
@@ -14,7 +17,7 @@ const profile = (username: string) => ({
   id: username, username, email: username + '@example.invalid', roles: ['ADMIN'],
 });
 
-test('a second tab publishing the same bearer retires the first tab’s protected view until verification', async ({ context, page }) => {
+test('a second tab publishing the same binding retires the first tab’s protected view until verification', async ({ context, page }) => {
   const second = await context.newPage();
   const nextProfile = gate();
   const verificationArrived = gate();
@@ -26,7 +29,7 @@ test('a second tab publishing the same bearer retires the first tab’s protecte
     const path = new URL(request.url()).pathname;
     if (path === '/api/v1/auth/login' && request.method() === 'POST') {
       owner = request.postDataJSON().usernameOrEmail;
-      await route.fulfill({ json: { tokenType: 'Bearer', accessToken: 'synthetic-shared-bearer', user: profile(owner) } });
+      await route.fulfill({ json: sessionState('synthetic-shared-binding', profile(owner)) });
       return;
     }
     if (path === profilePath) {
@@ -34,7 +37,7 @@ test('a second tab publishing the same bearer retires the first tab’s protecte
         verificationArrived.release();
         await nextProfile.wait;
       }
-      await route.fulfill({ json: profile(owner) });
+      await route.fulfill({ headers: ME_HEADERS, json: profile(owner) });
       return;
     }
     if (request.method() !== 'GET') unexpectedWrites++;
@@ -84,23 +87,23 @@ test('the protected shell stays unavailable without browser coordination', async
 });
 
 test('reload, cached-page lifecycle and reconnect wait for the verified profile', async ({ page, context }) => {
-  const key = 'erp_pos_token';
   let verification: ReturnType<typeof gate> | undefined;
   let arrived: ReturnType<typeof gate> | undefined;
   let writes = 0;
-  await page.addInitScript(({ key }) => {
+  await page.addInitScript(() => {
+    const key = "erp_pos_session:" + location.hostname;
     if (localStorage.getItem(key) === null) {
       localStorage.setItem(key, JSON.stringify({
-        version: 1, instanceId: crypto.randomUUID(), accessToken: 'synthetic-resume',
+        version: 2, instanceId: crypto.randomUUID(), binding: 'synthetic-resume',
       }));
     }
-  }, { key });
+  });
   await context.route('**/api/**', async route => {
     if (route.request().method() !== 'GET') writes++;
     if (new URL(route.request().url()).pathname === profilePath) {
       arrived?.release();
       if (verification) await verification.wait;
-      await route.fulfill({ json: profile('synthetic-resume-owner') });
+      await route.fulfill({ headers: ME_HEADERS, json: profile('synthetic-resume-owner') });
     } else {
       await route.fulfill({ json: [] });
     }
@@ -138,7 +141,7 @@ test('back/forward restoration keeps the cached view neutral until profile verif
   const release = gate();
   let delayed = false;
   await page.addInitScript(() => {
-    if (!localStorage.getItem('erp_pos_token')) localStorage.setItem('erp_pos_token', 'synthetic-back-forward');
+    if (!localStorage.getItem("erp_pos_session:"+location.hostname)) localStorage.setItem("erp_pos_session:"+location.hostname, 'synthetic-back-forward');
     window.addEventListener('pageshow', event => {
       if (event.persisted) document.documentElement.dataset['cachedRestore'] = 'true';
     });
@@ -150,7 +153,7 @@ test('back/forward restoration keeps the cached view neutral until profile verif
         verificationArrived.release();
         await release.wait;
       }
-      await route.fulfill({ json: profile('synthetic-back-forward-owner') });
+      await route.fulfill({ headers: ME_HEADERS, json: profile('synthetic-back-forward-owner') });
     } else {
       await route.fulfill({ json: [] });
     }
@@ -181,8 +184,9 @@ async function sessionTransport(page: import('@playwright/test').Page, options: 
   logout: (request: import('@playwright/test').Request) => Promise<{ status: number } | 'lost'>;
   profileStatus?: () => number;
 }) {
-  const logouts: Array<{ authorization: string | undefined; body: string | null; search: string }> = [];
+  const logouts: Array<{ binding: string | undefined; csrf: string | undefined; body: string | null; search: string }> = [];
   const logins: string[] = [];
+  const declared: Array<string | null> = [];
   const writes: string[] = [];
   const profileReads: Array<string | undefined> = [];
   await page.route('**/api/v1/**', async route => {
@@ -191,26 +195,27 @@ async function sessionTransport(page: import('@playwright/test').Page, options: 
     if (url.pathname === '/api/v1/auth/login' && request.method() === 'POST') {
       const token = logins.length === 0 ? closedCredential : nextCredential;
       logins.push(token);
-      await route.fulfill({ json: { tokenType: 'Bearer', accessToken: token, user: profile('synthetic-1c') } });
+      declared.push(request.postDataJSON().expectedBinding ?? null);
+      await route.fulfill({ json: sessionState(token, profile('synthetic-1c')) });
       return;
     }
     if (url.pathname === '/api/v1/auth/logout' && request.method() === 'POST' && !url.search) {
-      logouts.push({ authorization: request.headers()['authorization'], body: request.postData(), search: url.search });
+      logouts.push({ binding: request.headers()['x-inktoy-session'], csrf: request.headers()['x-xsrf-token'], body: request.postData(), search: url.search });
       const outcome = await options.logout(request);
       if (outcome === 'lost') await route.abort('failed');
       else await route.fulfill({ status: outcome.status, headers: { 'cache-control': 'no-store' } });
       return;
     }
     if (url.pathname === profilePath) {
-      profileReads.push(request.headers()['authorization']);
+      profileReads.push(request.headers()['x-inktoy-session']);
       const status = options.profileStatus?.() ?? 200;
-      await route.fulfill(status === 200 ? { json: profile('synthetic-1c') } : { status, json: { message: 'Synthetic' } });
+      await route.fulfill(status === 200 ? { headers: ME_HEADERS, json: profile('synthetic-1c') } : { status, json: { message: 'Synthetic' } });
       return;
     }
     if (request.method() !== 'GET') writes.push(request.method() + ' ' + url.pathname);
     await route.fulfill({ json: [] });
   });
-  return { logouts, logins, writes, profileReads };
+  return { logouts, logins, declared, writes, profileReads };
 }
 
 async function signIn(page: import('@playwright/test').Page) {
@@ -237,9 +242,9 @@ test('SEC-SESSION-1C closing the session revokes the closed credential and repor
   await expect(notice).toHaveText(closingNotice);
   await expect(notice).toHaveAttribute('role', 'status');
   await expect(page.locator('[formcontrolname=usernameOrEmail]')).toBeFocused();
-  expect(await page.evaluate(() => localStorage.getItem('erp_pos_token'))).toBeNull();
+  expect(await page.evaluate(() => localStorage.getItem("erp_pos_session:"+location.hostname))).toBeNull();
   await expect.poll(() => transport.logouts.length).toBe(1);
-  expect(transport.logouts).toEqual([{ authorization: 'Bearer ' + closedCredential, body: null, search: '' }]);
+  expect(transport.logouts).toEqual([{ binding: closedCredential, csrf: SYNTHETIC_CSRF, body: null, search: '' }]);
   held.release();
   await expect(notice).toHaveText('Sesión cerrada.');
   expect(transport.logouts).toHaveLength(1);
@@ -265,9 +270,9 @@ test('SEC-SESSION-1C a late revocation response never touches a newer session', 
   await page.evaluate(() => fetch('/api/v1/units').then(response => response.text()));
   await expect(page.locator('app-dashboard')).toBeVisible();
   expect(page.url()).toMatch(/\/dashboard$/);
-  expect(JSON.parse((await page.evaluate(() => localStorage.getItem('erp_pos_token')))!).accessToken).toBe(nextCredential);
-  expect(transport.logouts).toEqual([{ authorization: 'Bearer ' + closedCredential, body: null, search: '' }]);
-  expect(transport.profileReads.at(-1)).toBe('Bearer ' + nextCredential);
+  expect(JSON.parse((await page.evaluate(() => localStorage.getItem("erp_pos_session:"+location.hostname)))!).binding).toBe(nextCredential);
+  expect(transport.logouts).toEqual([{ binding: closedCredential, csrf: SYNTHETIC_CSRF, body: null, search: '' }]);
+  expect(transport.profileReads.at(-1)).toBe(nextCredential);
   expect(transport.writes).toEqual([]);
 });
 
@@ -276,8 +281,12 @@ test('SEC-SESSION-1C a lost revocation response is reported as unconfirmed and t
   await signIn(page);
   await closeFromMenu(page);
   const notice = page.locator('[data-session-closing]');
-  await expect(notice).toHaveText('Sesión cerrada en este navegador. No se pudo confirmar el cierre en el servidor. Si el equipo es compartido, avisa al administrador.');
-  expect(await page.evaluate(() => localStorage.getItem('erp_pos_token'))).toBeNull();
+  await expect(notice).toHaveText('No se pudo confirmar el cierre de la sesión en el servidor. La sesión puede seguir vigente hasta que expire y cerrar el navegador no la elimina. Reintenta el cierre o avisa al administrador.');
+  expect(await page.evaluate(() => localStorage.getItem("erp_pos_session:"+location.hostname))).toBeNull();
+  const pending = JSON.parse((await page.evaluate(() => localStorage.getItem("erp_pos_logout_pending:"+location.hostname)))!);
+  expect(pending.bindingId, 'the unconfirmed closure is remembered by binding, never by credential').toBe(closedCredential);
+  expect(Object.keys(pending).sort()).toEqual(['autoRetries', 'bindingId', 'userId', 'v']);
+  await expect(page.locator('[data-logout-pending]')).toBeVisible();
   expect(transport.logouts).toHaveLength(1);
   expect(transport.writes).toEqual([]);
 });
@@ -290,7 +299,7 @@ test('SEC-SESSION-1C a 401 on session verification ends the session locally with
   await page.reload();
   await expect(page).toHaveURL(/\/login$/);
   await expect(page.getByText('Tu sesión terminó. Vuelve a iniciar sesión.', { exact: true })).toBeVisible();
-  expect(await page.evaluate(() => localStorage.getItem('erp_pos_token'))).toBeNull();
+  expect(await page.evaluate(() => localStorage.getItem("erp_pos_session:"+location.hostname))).toBeNull();
   expect(transport.logouts).toEqual([]);
   expect(transport.writes).toEqual([]);
 });
@@ -308,58 +317,52 @@ test('SEC-SESSION-1C a cold start on a restricted route with a rejected credenti
   expect(transport.writes).toEqual([]);
 });
 
-// SEC-SESSION-1C (ASVS 7.2.4): signing in over a credential that is still stored installs the new one and asks the server to
-// end the replaced session with the replaced credential's own bearer. Login has no guard, so an authenticated user can open it.
-const replacementNotice = 'Iniciaste sesión correctamente, pero no se pudo confirmar el cierre de la sesión anterior. Si utilizas un equipo compartido, avisa al administrador.';
-
+// SEC-SESSION-1D (ASVS 7.2.4): signing in over a stored session declares it (expectedBinding) and the SERVER substitutes it atomically:
+// the browser sends no revocation of the replaced session and never holds the replaced credential's authority afterwards.
 async function signInAgain(page: import('@playwright/test').Page) {
   await page.goto(loginPath);
   await page.locator('[formcontrolname=usernameOrEmail]').fill('synthetic-1c');
   await page.locator('[formcontrolname=password]').fill('synthetic-only');
-  // The revocation is answered or, when the answer is lost on purpose, it fails: either way it is settled before the checks below.
-  const isRevocation = (url: string) => new URL(url).pathname === '/api/v1/auth/logout';
-  const answered = Promise.race([
-    page.waitForResponse(response => isRevocation(response.url())),
-    page.waitForEvent('requestfailed', request => isRevocation(request.url())),
-  ]);
   await page.getByRole('button', { name: 'Ingresar' }).click();
   await expect(page).toHaveURL(/\/dashboard$/);
   await expect(page.locator('app-dashboard')).toBeVisible();
-  await answered;
-  // A later round trip is delivered after the revocation answer, so its handler has already run when this resolves.
   await page.evaluate(() => fetch('/api/v1/units').then(response => response.text()));
 }
 
-test('SEC-SESSION-1C signing in over a stored session revokes only the replaced credential and keeps the new one', async ({ page }) => {
+test('SEC-SESSION-1D signing in over a stored session declares it, installs the new binding and sends no revocation of the replaced one', async ({ page }) => {
   const transport = await sessionTransport(page, { logout: async () => ({ status: 204 }) });
   await signIn(page);
   await signInAgain(page);
   expect(transport.logins).toEqual([closedCredential, nextCredential]);
-  expect(transport.logouts).toEqual([{ authorization: 'Bearer ' + closedCredential, body: null, search: '' }]);
-  expect(JSON.parse((await page.evaluate(() => localStorage.getItem('erp_pos_token')))!).accessToken).toBe(nextCredential);
-  expect(transport.profileReads.at(-1)).toBe('Bearer ' + nextCredential);
+  expect(transport.declared).toEqual([null, closedCredential]);
+  expect(transport.logouts, 'the server ended the replaced session in the same transaction; the browser asks for nothing more').toEqual([]);
+  expect(JSON.parse((await page.evaluate(() => localStorage.getItem("erp_pos_session:"+location.hostname)))!).binding).toBe(nextCredential);
+  expect(transport.profileReads.at(-1)).toBe(nextCredential);
   await expect(page.locator('[data-session-replacement]')).toHaveCount(0);
   await expect(page.locator('[data-session-closing]')).toHaveCount(0);
   expect(page.url()).toMatch(/\/dashboard$/);
   expect(transport.writes).toEqual([]);
 });
 
-test('SEC-SESSION-1C an unconfirmed revocation of the replaced session keeps the new one and shows a notice without retrying', async ({ page }) => {
-  const transport = await sessionTransport(page, { logout: async () => 'lost' });
+test('SEC-SESSION-1D a substitution refused by the server (409) keeps the stored session, shows the message and never retries or revokes', async ({ page }) => {
+  let refuse = false;
+  const transport = await sessionTransport(page, { logout: async () => ({ status: 204 }) });
+  await page.route('**/api/v1/auth/login', async route => {
+    if (!refuse) return route.fallback();
+    await route.fulfill({ status: 409, headers: { 'cache-control': 'no-store', 'x-inktoy-auth-outcome': 'not-applied' }, json: { code: 'LOGIN_SUPERSEDED', message: 'Session already replaced' } });
+  });
   await signIn(page);
-  await signInAgain(page);
-  const notice = page.locator('[data-session-replacement]');
-  await expect(notice).toHaveText(replacementNotice);
-  await expect(notice).toHaveAttribute('role', 'status');
-  await expect(page.locator('app-dashboard')).toBeVisible();
-  expect(JSON.parse((await page.evaluate(() => localStorage.getItem('erp_pos_token')))!).accessToken).toBe(nextCredential);
-  expect(transport.logouts).toEqual([{ authorization: 'Bearer ' + closedCredential, body: null, search: '' }]);
-  expect(await notice.textContent()).not.toContain(closedCredential);
+  refuse = true;
+  await page.goto(loginPath);
+  await page.locator('[formcontrolname=usernameOrEmail]').fill('synthetic-1c');
+  await page.locator('[formcontrolname=password]').fill('synthetic-only');
+  await page.getByRole('button', { name: 'Ingresar' }).click();
+  await expect(page.locator('p.error')).toContainText('La sesión anterior de este navegador fue sustituida por otro inicio de sesión.');
+  await expect(page.locator('[data-credential-superseded]')).toBeVisible();
+  expect(JSON.parse((await page.evaluate(() => localStorage.getItem("erp_pos_session:"+location.hostname)))!).binding, 'the stored session is not touched by a refused login').toBe(closedCredential);
+  expect(transport.logins).toEqual([closedCredential]);
+  expect(transport.logouts).toEqual([]);
   expect(transport.writes).toEqual([]);
-  await page.reload();
-  await expect(page.locator('app-dashboard')).toBeVisible();
-  await expect(page.locator('[data-session-replacement]')).toHaveCount(0); // the notice belongs to that session instance only
-  expect(transport.logouts).toHaveLength(1);
 });
 
 test('SEC-SESSION-1C a close requested from a view whose identity changed in another tab leaves the new identity signed in', async ({ page }) => {
@@ -367,16 +370,16 @@ test('SEC-SESSION-1C a close requested from a view whose identity changed in ano
   await signIn(page);
   await page.getByRole('button', { name: /Abrir menú de usuario/ }).click();
   const otherCredential = 'synthetic-1c-other-tab';
-  const installed = JSON.stringify({ version: 1, instanceId: '00000000-0000-4000-8000-0000000000b1', accessToken: otherCredential });
+  const installed = JSON.stringify({ version: 2, instanceId: '00000000-0000-4000-8000-0000000000b1', binding: otherCredential });
   // Same document: writing the key raises no storage event here, exactly like a tab that has not processed the change yet.
   await page.getByRole('menuitem', { name: 'Cerrar sesion', exact: true }).evaluate((item, value) => {
-    localStorage.setItem('erp_pos_token', value);
+    localStorage.setItem("erp_pos_session:"+location.hostname, value);
     (item as HTMLElement).click();
   }, installed);
-  await expect.poll(() => transport.profileReads.at(-1)).toBe('Bearer ' + otherCredential);
+  await expect.poll(() => transport.profileReads.at(-1)).toBe(otherCredential);
   await expect(page.locator('app-dashboard')).toBeVisible();
   expect(page.url()).toMatch(/\/dashboard$/);
-  expect(await page.evaluate(() => localStorage.getItem('erp_pos_token'))).toBe(installed);
+  expect(await page.evaluate(() => localStorage.getItem("erp_pos_session:"+location.hostname))).toBe(installed);
   await expect(page.locator('[data-session-closing]')).toHaveCount(0);
   expect(transport.logouts).toEqual([]);
   expect(transport.writes).toEqual([]);
