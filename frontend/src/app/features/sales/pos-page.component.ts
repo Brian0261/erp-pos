@@ -1926,7 +1926,7 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
         this.submitting = false;
         this.preparationMissing = error instanceof HttpErrorResponse && error.status === 404;
         this.errorMessage = this.isAuthenticationRecoveryError(error) ? new BoundAuthSessionError().message
-          : this.preparationMissing ? "No se encontró una preparación propia. Puedes preparar explícitamente la misma identidad; no se ejecutó ningún cobro."
+          : this.preparationMissing ? "No se encontró esta operación en la consulta. Su resultado anterior no está confirmado. No repitas el cobro con una nueva operación."
           : toHttpErrorMessage(error, "No se pudo consultar el resultado. Conserva la misma operación.");
         this.changeDetector.markForCheck();
       },

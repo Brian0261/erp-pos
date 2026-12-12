@@ -319,6 +319,18 @@ test('COMM-RECOVERY-1 a lost confirmed checkout names the uncertainty, blocks a 
   expect(s.reads.filter(p=>p.includes('/sales/operations'))).toHaveLength(1);expect(await draft(page)).toEqual(before);
   expect(s.writes).toEqual(CHECKOUT_WRITES);clean(s);
 });
+test('COMM-RECOVERY-1 an isolated 404 on the operation lookup never claims that nothing was charged and keeps the same identity',async({page})=>{
+  const s=await setup(page);s.state.allowCheckout=true;s.state.checkoutLost=true;await page.goto('/pos');await purchaseB(page);await completeCheckout(page);
+  await page.getByRole('dialog',{name:'Cobrar venta',exact:true}).getByRole('button',{name:'Cerrar',exact:true}).click();const before=await draft(page);
+  await page.route(/\/sales\/operations\/[0-9a-f-]{36}$/,route=>route.request().method()==='GET'?route.fulfill({status:404,json:{message:'Synthetic lookup 404'}}):route.fallback());
+  await page.getByLabel('Carrito y cobro').getByRole('button',{name:'COMPROBAR RESULTADO',exact:true}).click();
+  const lookup404='No se encontró esta operación en la consulta. Su resultado anterior no está confirmado. No repitas el cobro con una nueva operación.';
+  await expect(page.getByText(lookup404,{exact:true})).toBeVisible();
+  await expect(page.locator('body')).not.toContainText(/no se ejecut[oó] ning[uú]n cobro|preparaci[oó]n propia/i);
+  await expect(page.getByRole('button',{name:'Preparar la misma operación',exact:true})).toBeVisible();
+  const after=await draft(page);expect(after.pending).toBe(before.pending);expect(after.lines).toEqual(before.lines);expect(after.payments).toEqual(before.payments);
+  expect(s.writes).toEqual(CHECKOUT_WRITES);clean(s);
+});
 test('COMM-RECOVERY-1 leaving a lost checkout the server already completed keeps the registered sale and releases only after a second confirmation',async({page})=>{
   const s=await setup(page);s.state.allowCheckout=true;s.state.checkoutLost=true;await page.goto('/pos');await purchaseB(page);await completeCheckout(page);
   await page.getByRole('dialog',{name:'Cobrar venta',exact:true}).getByRole('button',{name:'Cerrar',exact:true}).click();const before=await draft(page);

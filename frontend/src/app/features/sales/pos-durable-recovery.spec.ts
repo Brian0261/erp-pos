@@ -565,6 +565,25 @@ describe("A durable POS recovery", () => {
     const button = (label: string) => (Array.from(fixture.nativeElement.querySelectorAll("button")) as HTMLButtonElement[])
       .find(candidate => candidate.textContent?.trim() === label);
 
+    it("an isolated 404 on the operation lookup never claims that nothing was charged", async () => {
+      operations.prepare.mockReturnValue(rejected(0)); page.finalizeSale(); await settle();
+      const identity = page.pendingSaleRequest!.operationId, cart = page.cart.length, payments = JSON.stringify(page.payments);
+      operations.get.mockReturnValue(rejected(404)); page.finalizeSale(); await settle();
+      const expected = "No se encontró esta operación en la consulta. Su resultado anterior no está confirmado. No repitas el cobro con una nueva operación.";
+      expect(page.errorMessage).toBe(expected); expect(text()).toContain(expected);
+      expect(text()).not.toMatch(/no se ejecut|ning[uú]n cobro|no se cobr|no se registr/i);
+      expect(button("Preparar la misma operación")).toBeDefined();
+      expect(page.preparationMissing).toBe(true); expect(page.preparationRejected).toBe(false);
+      expect(page.pendingSaleRequest!.operationId).toBe(identity); expect(page.receiptRecovery?.operationId).toBe(identity);
+      expect(page.cart.length).toBe(cart); expect(JSON.stringify(page.payments)).toBe(payments);
+      expect(operations.prepare).toHaveBeenCalledTimes(1); expect(sales.create).not.toHaveBeenCalled();
+      page.discardRejectedPreparation(); await settle(); expect(page.pendingSaleRequest!.operationId).toBe(identity);
+      // the explicit same-identity preparation stays available and keeps the same operation id
+      sales.create.mockReturnValue(rejected(0)); page.retryMissingPreparation(); await settle();
+      expect(confirm.confirm).toHaveBeenCalled(); expect(operations.prepare).toHaveBeenCalledTimes(2);
+      expect(JSON.stringify(operations.prepare.mock.calls[1])).toContain(identity);
+      for (const call of sales.create.mock.calls) expect(call[0].operationId).toBe(identity);
+    });
     describe("D2 classification of checkout outcomes", () => {
       for (const [label, status] of [["network", 0], ["timeout", 408], ["throttled", 429], ["server", 500], ["bad gateway", 502],
         ["unavailable", 503], ["gateway timeout", 504]] as const) {
