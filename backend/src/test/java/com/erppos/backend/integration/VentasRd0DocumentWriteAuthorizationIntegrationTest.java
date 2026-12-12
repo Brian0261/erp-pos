@@ -1,5 +1,6 @@
 package com.erppos.backend.integration;
 
+import static com.erppos.backend.integration.SessionTestSupport.session;
 import com.erppos.backend.erp.billing.application.service.FiscalProviderResultClassifier;
 import com.erppos.backend.erp.billing.application.service.FiscalSendTransactionService;
 import com.erppos.backend.erp.billing.application.usecase.ElectronicDocumentUseCase;
@@ -230,7 +231,8 @@ class VentasRd0DocumentWriteAuthorizationIntegrationTest extends AbstractHttpInt
 
     private MvcResult write(Actor actor, Document doc, String operation) throws Exception {
         var request = post("/api/v1/billing/documents/{id}/{operation}", doc.id(), operation);
-        if (actor != null) request.header(HttpHeaders.AUTHORIZATION, bearer(actor.token()));
+        if (actor != null) request.with(session(actor.token()));
+        else request.with(SessionTestSupport.origin()); // sin sesion: el origen del ERP permite llegar a la autenticacion (401)
         return mockMvc.perform(request).andReturn();
     }
 

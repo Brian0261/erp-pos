@@ -1,5 +1,6 @@
 package com.erppos.backend.integration;
 
+import static com.erppos.backend.integration.SessionTestSupport.session;
 import com.erppos.backend.erp.sales.domain.exception.SalesConflictException;
 import com.erppos.backend.erp.sales.domain.model.PaymentMethod;
 import com.erppos.backend.erp.sales.domain.model.Sale;
@@ -157,7 +158,7 @@ class VentasRd0PaymentHistoryIntegrationTest extends AbstractHttpIntegrationTest
         payments.addObject().put("paymentMethod", "TRANSFER").put("amount", 20).put("reference", "RD0-transfer");
         confirmSalePayload(body);
         assertNull(prepareSaleFixture(token, body));
-        var created = mockMvc.perform(post("/api/v1/sales").header(HttpHeaders.AUTHORIZATION, bearer(token))
+        var created = mockMvc.perform(post("/api/v1/sales").with(session(token))
                 .contentType(MediaType.APPLICATION_JSON).content(body.toString())).andExpect(status().isCreated()).andReturn();
         JsonNode sale = readJson(created);
         assertEquals(new BigDecimal("110.00"), sale.path("paidAmount").decimalValue().setScale(2));
@@ -169,7 +170,7 @@ class VentasRd0PaymentHistoryIntegrationTest extends AbstractHttpIntegrationTest
     }
 
     private MvcResult voidSale(Fixture f) throws Exception {
-        return mockMvc.perform(post("/api/v1/sales/{id}/void", f.sale()).header(HttpHeaders.AUTHORIZATION, bearer(f.token()))
+        return mockMvc.perform(post("/api/v1/sales/{id}/void", f.sale()).with(session(f.token()))
                 .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"Synthetic VENTAS-RD-0A\"}")).andReturn();
     }
 

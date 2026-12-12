@@ -1,3 +1,4 @@
+import '../../core/auth/testing/csrf-contract';
 import { provideHttpClient, withInterceptors } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
 import { provideZonelessChangeDetection } from "@angular/core";
@@ -15,7 +16,7 @@ import { WarehouseService } from "./data/warehouse.service";
 import { TransfersPageComponent } from "./transfers-page.component";
 
 describe("TransfersPageComponent confirmation ownership", () => {
-  const storageKey = "erp_pos_token";
+  const storageKey = 'erp_pos_session:localhost';
   const actorA = "synthetic-transfer-A";
   const actorB = "synthetic-transfer-B";
   const profile: UserProfile = {
@@ -105,7 +106,7 @@ describe("TransfersPageComponent confirmation ownership", () => {
   async function authorize(roles = profile.roles, owner = actorA) {
     await accept();
     const read = identity();
-    expect(read.request.headers.get("Authorization") === "Bearer " + owner).toBe(true);
+    expect(read.request.headers.get('X-Inktoy-Session') === owner).toBe(true);
     read.flush({ ...profile, roles });
   }
 
@@ -148,7 +149,7 @@ describe("TransfersPageComponent confirmation ownership", () => {
     form.dispatchEvent(new Event("submit", { bubbles: true, cancelable: true }));
     identity().flush(profile);
     const write = post();
-    expect(write.request.headers.get("Authorization") === "Bearer " + actorA).toBe(true);
+    expect(write.request.headers.get('X-Inktoy-Session') === actorA).toBe(true);
     expect(write.request.body).toEqual(dto);
     expect(Object.isFrozen(write.request.body.items[0])).toBe(true);
     expect(Object.isFrozen(write.request.body.items)).toBe(true);
@@ -198,12 +199,10 @@ describe("TransfersPageComponent confirmation ownership", () => {
     view.submit();
     const signedIn = firstValueFrom(auth.login({ usernameOrEmail: "qa", password: "synthetic-only" }));
     http.expectOne(r => r.method === "POST" && r.url.endsWith("/auth/login"))
-      .flush({ accessToken: actorB, user: profile });
+      .flush({ bindingId: actorB, csrfToken: 'synthetic-csrf-token-0001', user: profile });
     await signedIn;
-    // SEC-SESSION-1C: the sign-in replaced A's credential, which is revoked with its own bearer.
-    const revoked = http.expectOne(r => r.method === "POST" && r.url.endsWith("/auth/logout"));
-    expect(revoked.request.headers.get("Authorization") === "Bearer " + actorA).toBe(true);
-    revoked.flush(null, { status: 204, statusText: "No Content" });
+    // SEC-SESSION-1D: the replacement is atomic on the server; the replaced session is never revoked afterwards.
+    http.expectNone(r => r.method === 'POST' && r.url.endsWith('/auth/logout'));
     await accept();
     http.expectNone(r => r.url.endsWith("/auth/me"));
     noDispatch();
@@ -212,7 +211,7 @@ describe("TransfersPageComponent confirmation ownership", () => {
     fresh.view.submit();
     await authorize(["ADMIN"], actorB);
     const write = post();
-    expect(write.request.headers.get("Authorization") === "Bearer " + actorB).toBe(true);
+    expect(write.request.headers.get('X-Inktoy-Session') === actorB).toBe(true);
     write.flush({ id: 503 }, { status: 201, statusText: "Created" });
   });
 
@@ -464,7 +463,7 @@ describe("TransfersPageComponent confirmation ownership", () => {
     dialog.confirmAction();
     await Promise.resolve();
     const read = identity();
-    expect(read.request.headers.get("Authorization") === "Bearer " + actorA).toBe(true);
+    expect(read.request.headers.get('X-Inktoy-Session') === actorA).toBe(true);
     read.flush(profile);
     const write = post();
     expect(write.request.body).toEqual(dto);

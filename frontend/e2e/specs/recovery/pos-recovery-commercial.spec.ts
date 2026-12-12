@@ -44,7 +44,7 @@ test("E2E 3 committed sale response lost: empty new browser context discovers sa
   await confirmSale(page,await posCart(page,f));await expect(page.getByRole("dialog",{name:"Cobrar venta",exact:true}).getByRole("alert").filter({hasText:/^No hay conexion con el servidor\. Verifica que el backend este activo\.$/})).toBeVisible();
   await screenshot(page,"03-sale-uncertain-modal");
   const original=await snapshot(page,3,id);expect(original.sales).toBe(1);expect(original.operation!.state).toBe("COMPLETED");
-  const fresh=await browser.newContext({baseURL:"http://127.0.0.1:4201",viewport:{width:1366,height:768},serviceWorkers:"block"});
+  const fresh=await browser.newContext({baseURL:"http://erp-qa.localhost:4201",viewport:{width:1366,height:768},serviceWorkers:"block"});
   const violations:string[]=[],pageErrors:string[]=[];await guardContext(fresh,violations,pageErrors);const restored=await fresh.newPage();
   const afterPosts:string[]=[];restored.on("request",r=>{if(r.method()==="POST"&&new URL(r.url()).pathname!=="/api/v1/auth/login")afterPosts.push(new URL(r.url()).pathname);});
   try{await login(restored,f.username);expect(await restored.evaluate(()=>sessionStorage.length)).toBe(0);await restored.goto("/pos");

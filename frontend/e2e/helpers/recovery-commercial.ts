@@ -1,5 +1,6 @@
 import { test as base, expect, Page, Locator, BrowserContext, Request as PlaywrightRequest } from "@playwright/test";
 import { requireIsolatedQa } from "../guards/environment.guard";
+import { browserSession, status as sessionStatus } from "./session-http";
 
 export const DIAG="/api/v1/health/recovery-e2e";
 export interface CaseFixture {username:string;actor_id:string;cash_id:number;product_id:number;product_name:string;warehouse_id:number;quote_id:number|null;}
@@ -10,8 +11,9 @@ export type Snapshot={runId:string;cash_id:number;cash_status:string;expected_ca
 // SEC-SESSION-1C revocation accounting. Two flows can emit the exact logout POST (the user menu and the replacement of a stored
 // session), so it is counted apart from commercial writes (`posts` excludes it and its exact assertions are untouched) and a
 // revocation is accepted only when a scenario claims it first (`logout(page)` below). Anything else is aborted and flagged.
-// The ledger lives in memory only: the bearer is compared there and never reaches a report, an artifact or an assertion message.
-export interface Revocation{bearer:string|null;status:number|null;request:PlaywrightRequest;}
+// The ledger lives in memory only: the binding of the closed session is compared there and neither it nor the credential ever reaches a
+// report, an artifact or an assertion message (SEC-SESSION-1D: the credential is an HttpOnly cookie, the binding is not a secret).
+export interface Revocation{binding:string|null;status:number|null;request:PlaywrightRequest;}
 export interface RevocationLedger{expected:number;claimed:number;observed:Revocation[];}
 const ledgers=new WeakMap<BrowserContext,RevocationLedger>();
 export function revocationLedger(context:BrowserContext):RevocationLedger{
@@ -26,12 +28,12 @@ export async function guardContext(context:BrowserContext,violations:string[],pa
   const runId=requireIsolatedQa();
   await context.route("**/*",async route=>{
     const url=new URL(route.request().url()),method=route.request().method();
-    if(url.origin!=="http://127.0.0.1:4201"){violations.push("EXTERNAL_REQUEST");return route.abort();}
+    if(url.origin!=="http://erp-qa.localhost:4201"){violations.push("EXTERNAL_REQUEST");return route.abort();}
     if(url.pathname.startsWith("/api/")&&!["GET","POST"].includes(method)){violations.push("UNAPPROVED_METHOD");return route.abort();}
     if(method==="POST"&&url.pathname==="/api/v1/auth/logout"){
       const exact=!/[?#]/.test(route.request().url())&&!url.username&&!url.password,ledger=revocationLedger(context);
       if(!exact||ledger.expected<=0){violations.push(exact?"UNEXPECTED_REVOCATION":"UNAPPROVED_POST");return route.abort();}
-      ledger.expected--;ledger.observed.push({bearer:route.request().headers()["authorization"]??null,status:null,request:route.request()});
+      ledger.expected--;ledger.observed.push({binding:route.request().headers()["x-inktoy-session"]??null,status:null,request:route.request()});
       return route.continue();
     }
     if(method==="POST"&&!(["/api/v1/auth/login","/api/v1/sales","/api/v1/sales/operations"].includes(url.pathname)
@@ -70,18 +72,22 @@ export function fixture(qa:QaIdentity,n:number):CaseFixture {const row=qa.cases.
 export async function browserApi(page:Page,method:string,path:string,body?:unknown):Promise<{status:number;body:any;noStore:string|null}>{
   return page.evaluate(async({method,path,body})=>{
     if(!path.startsWith("/api/"))throw Error("QA_RELATIVE_API_REQUIRED");
-    const raw = localStorage.getItem("erp_pos_token");
-    let token = raw;
-    if (raw?.startsWith("{")) {
-      const record: { version?: unknown; instanceId?: unknown; accessToken?: unknown } = JSON.parse(raw);
-      if (record.version !== 1 || typeof record.instanceId !== "string"
-          || !/^[0-9a-f-]{36}$/i.test(record.instanceId) || typeof record.accessToken !== "string") {
-        throw Error("QA_SESSION_RECORD_INVALID");
+    // SEC-SESSION-1D: the credential is the HttpOnly cookie (sent by the browser); the page only supplies the binding of its marker
+    // and, for an unsafe method, the CSRF token the server derives for that credential (read from the verified profile).
+    const headers:Record<string,string>={"Content-Type":"application/json"};
+    const raw=localStorage.getItem("erp_pos_session:"+location.hostname);
+    if(raw){
+      const record:{version?:unknown;binding?:unknown}=JSON.parse(raw);
+      if(record.version!==2||typeof record.binding!=="string"||!/^[0-9a-f-]{36}$/i.test(record.binding))throw Error("QA_SESSION_RECORD_INVALID");
+      headers["X-Inktoy-Session"]=record.binding;
+      if(method!=="GET"){
+        // The CSRF token comes from the approved bootstrap (cookie sent by the browser); it must name the same binding.
+        const state=await fetch("/api/v1/auth/session");const session:{bindingId?:string;csrfToken?:string}=state.status===200?await state.json():{};
+        if(session.bindingId!==record.binding||!session.csrfToken)throw Error("QA_CSRF_UNAVAILABLE");
+        headers["X-XSRF-TOKEN"]=session.csrfToken;
       }
-      token = record.accessToken;
     }
-    if (token !== null && (!token || /\s/.test(token))) throw Error("QA_SESSION_RECORD_INVALID");
-    const response=await fetch(path,{method,headers:{"Content-Type":"application/json",...(token?{Authorization:`Bearer ${token}`}:{})},...(body===undefined?{}:{body:JSON.stringify(body)})});
+    const response=await fetch(path,{method,headers,...(body===undefined?{}:{body:JSON.stringify(body)})});
     return {status:response.status,body:await response.json(),noStore:response.headers.get("cache-control")};
   },{method,path,body});
 }
@@ -93,21 +99,20 @@ export async function login(page:Page,username:string){
 // SEC-SESSION-1C: closing the session revokes it on the real backend. The helper proves it: the exact POST answers 204 with
 // no-store and the closed credential is then rejected by the real admission (a protected-path replay never reaches commercial state).
 export async function logout(page:Page){
-  const closed=await page.evaluate(()=>{const raw=localStorage.getItem("erp_pos_token");if(!raw)return null;
-    if(!raw.startsWith("{"))return raw;const record=JSON.parse(raw);return typeof record.accessToken==="string"?record.accessToken:null;});
-  expect(closed).not.toBeNull();
+  const closed=await browserSession(page);
+  expect(closed).not.toBeNull();expect(await sessionStatus("/api/v1/auth/me",closed!)).toBe(200);
   const ledger=revocationLedger(page.context()),before=ledger.observed.length;ledger.expected++;
   const revocation=page.waitForResponse(r=>new URL(r.url()).pathname==="/api/v1/auth/logout"&&r.request().method()==="POST");
   await page.getByRole("button",{name:/Abrir menú de usuario/}).click();await page.getByRole("menuitem",{name:"Cerrar sesion",exact:true}).click();
   const response=await revocation;expect(response.status()).toBe(204);
-  // Exactly one revocation for this close, made with the credential of the session that was closed (booleans: no token in a message).
-  expect(ledger.observed.length).toBe(before+1);expect(ledger.observed[before].bearer===`Bearer ${closed}`).toBe(true);
+  // Exactly one revocation for this close, made with the binding of the session that was closed (booleans: nothing printed).
+  expect(ledger.observed.length).toBe(before+1);expect(ledger.observed[before].binding===closed!.binding).toBe(true);
   expect(ledger.observed[before].status).toBe(204);ledger.claimed++;
   // RecoveryQaFilter pre-sets no-store on every response, so this backend may repeat the directive; nothing weaker passes.
   expect(response.headers()["cache-control"]).toMatch(/^no-store(, no-store)?$/);
   await expect(page).toHaveURL(/\/login$/);
-  const replay=await page.evaluate(async token=>(await fetch("/api/v1/auth/me",{headers:{Authorization:`Bearer ${token}`}})).status,closed);
-  expect(replay).toBe(401);
+  // The browser no longer holds the cookie: the replay presents the closed credential itself, as a stolen copy would.
+  expect(await sessionStatus("/api/v1/auth/me",closed!)).toBe(401);
 }
 export async function snapshot(page:Page,n:number,id?:string):Promise<Snapshot>{
   const response=await browserApi(page,"GET",DIAG+`/snapshot?case=${n}`+(id?`&operationId=${encodeURIComponent(id)}`:""));expect(response.status).toBe(200);

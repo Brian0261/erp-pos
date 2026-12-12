@@ -1,12 +1,12 @@
 import { CommonModule } from "@angular/common";
 import { HttpErrorResponse } from "@angular/common/http";
-import { afterNextRender, ChangeDetectorRef, Component, DestroyRef, ElementRef, inject } from "@angular/core";
+import { afterEveryRender, afterNextRender, ChangeDetectorRef, Component, DestroyRef, ElementRef, inject } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { finalize } from "rxjs";
 import { FormBuilder, ReactiveFormsModule, Validators } from "@angular/forms";
 import { Router } from "@angular/router";
 
-import { AuthService } from "../../core/auth/auth.service";
+import { AuthService, LoginUncertainError } from "../../core/auth/auth.service";
 
 @Component({
     selector: "app-login",
@@ -29,11 +29,50 @@ import { AuthService } from "../../core/auth/auth.service";
           <p class="brand-note">Uso interno autorizado.</p>
         </aside>
 
+        @if (candidate(); as who) {
+          @if (!switching()) {
+            <section class="card" aria-labelledby="identity-title" data-identity-confirmation>
+              <header class="card-header">
+                <h2 id="identity-title" tabindex="-1" data-focus-target>Este navegador ya tiene una sesión</h2>
+                <p class="muted">El servidor reconoce una sesión activa. No se mostrará nada protegido hasta que lo confirmes.</p>
+              </header>
+              @if (notice(); as identityNotice) {
+                <p role="status">{{ identityNotice }}</p>
+              }
+              <p data-identity-user><strong>{{ who.user.username }}</strong> ({{ who.user.email }})</p>
+              <button type="button" (click)="continueAs()" [disabled]="loading">Continuar como {{ who.user.username }}</button>
+              <button type="button" class="secondary" (click)="switchUser()" [disabled]="loading">Cambiar de usuario</button>
+              @if (errorMessage) {
+                <p class="error" role="alert">{{ errorMessage }}</p>
+              }
+            </section>
+          }
+        }
+        @if (!candidate() || switching()) {
         <form [formGroup]="form" (ngSubmit)="submit()" class="card">
           <header class="card-header">
             <h2>Iniciar sesion</h2>
             <p class="muted">Ingresa con tu usuario o email registrado.</p>
           </header>
+
+          @if (switching(); as _) {
+            <p role="status" data-switching>Al ingresar, la sesión actual de este navegador se cierra y se reemplaza por la tuya.</p>
+            <button type="button" class="secondary" (click)="cancelSwitch()">Volver a la sesión actual</button>
+          }
+          @if (logoutPending() && !closureInFlight()) {
+            <button type="button" data-logout-pending data-focus-target (click)="retryLogout()" [disabled]="retrying">Reintentar cierre</button>
+          }
+          @if (issue() === 'superseded') {
+            <div role="status" data-credential-superseded>
+              <p tabindex="-1" data-focus-target>La sesión anterior de este navegador fue sustituida por otro inicio de sesión. Descártala para poder ingresar de nuevo.</p>
+              <button type="button" (click)="discard()" [disabled]="discarding">Descartar sesión anterior</button>
+            </div>
+          }
+          @if (notice(); as identityNotice) {
+            @if (!candidate()) {
+              <p role="status" data-identity-notice>{{ identityNotice }}</p>
+            }
+          }
 
           @if (closing(); as closingMessage) {
             <p role="status" data-session-closing>{{ closingMessage }}</p>
@@ -71,6 +110,7 @@ import { AuthService } from "../../core/auth/auth.service";
             <p>InkToy - Sistema ERP/POS</p>
           </footer>
         </form>
+        }
       </div>
     </section>
   `,
@@ -265,8 +305,18 @@ export class LoginComponent {
   readonly sessionNotice = inject(Router).currentNavigation()?.extras.state?.['sessionNotice'] as string | undefined;
   /** Truthful progress and outcome of the sign-out the user just performed (pending, confirmed, rejected, unconfirmed). */
   readonly closing = inject(AuthService).logoutMessage;
+  private readonly auth = inject(AuthService);
+  readonly candidate = this.auth.identityCandidate;
+  readonly switching = this.auth.switchingUser;
+  readonly notice = this.auth.identityNotice;
+  readonly issue = this.auth.credentialIssue;
+  readonly logoutPending = this.auth.logoutPending;
+  readonly closureInFlight = this.auth.closureInFlight;
   loading = false;
+  retrying = false;
+  discarding = false;
   errorMessage = "";
+  private focused: string | null = null;
 
   readonly form = this.formBuilder.nonNullable.group({
     usernameOrEmail: ["", Validators.required],
@@ -280,6 +330,67 @@ export class LoginComponent {
   ) {
     const element = inject(ElementRef<HTMLElement>);
     if (this.sessionNotice || this.closing()) afterNextRender(() => element.nativeElement.querySelector('input')?.focus());
+    // Arranque en frio: antes de mostrar nada se pregunta al servidor quien es este navegador (o si un cierre quedo pendiente).
+    this.authService.resumeColdStart();
+    // Accesibilidad: cuando aparece una confirmacion o un estado pendiente el foco pasa a su encabezado, una vez por estado.
+    afterEveryRender(() => {
+      const target = this.candidate() && !this.switching() ? `identity:${this.candidate()!.binding}`
+        : this.logoutPending() && !this.closureInFlight() ? 'logout-pending' : this.issue() ? 'superseded' : null;
+      if (target === null) { this.focused = null; return; }
+      if (target !== this.focused) {
+        this.focused = target;
+        element.nativeElement.querySelector('[data-focus-target]')?.focus();
+      }
+    });
+  }
+
+  continueAs(): void {
+    if (this.loading) return;
+    this.loading = true;
+    this.errorMessage = "";
+    this.authService.continueAsCandidate().pipe(
+      takeUntilDestroyed(this.destroyRef),
+      finalize(() => {
+        if (this.destroyRef.destroyed) return;
+        this.loading = false;
+        this.changeDetector.markForCheck();
+      }),
+    ).subscribe({
+      next: profile => {
+        if (profile) void this.router.navigate(["/dashboard"]);
+        else this.errorMessage = "La sesión de este navegador cambió. Revisa la identidad actual.";
+      },
+      error: () => { this.errorMessage = "No se pudo confirmar la sesión. Comprueba la conexión e inténtalo de nuevo."; },
+    });
+  }
+
+  switchUser(): void { this.authService.switchUser(); }
+  cancelSwitch(): void { this.authService.cancelSwitch(); }
+
+  retryLogout(): void {
+    if (this.retrying) return;
+    this.retrying = true;
+    this.authService.retryLogout().pipe(
+      takeUntilDestroyed(this.destroyRef),
+      finalize(() => {
+        if (this.destroyRef.destroyed) return;
+        this.retrying = false;
+        this.changeDetector.markForCheck();
+      }),
+    ).subscribe();
+  }
+
+  discard(): void {
+    if (this.discarding) return;
+    this.discarding = true;
+    this.authService.discardCredential().pipe(
+      takeUntilDestroyed(this.destroyRef),
+      finalize(() => {
+        if (this.destroyRef.destroyed) return;
+        this.discarding = false;
+        this.changeDetector.markForCheck();
+      }),
+    ).subscribe();
   }
 
   submit(): void {
@@ -302,9 +413,18 @@ export class LoginComponent {
     ).subscribe({
       next: () => { void this.router.navigate(["/dashboard"]); },
       error: error => {
+        if (error instanceof LoginUncertainError) {
+          this.errorMessage = error.message;
+          return;
+        }
         const status = error instanceof HttpErrorResponse ? error.status : null;
+        const code = (error instanceof HttpErrorResponse ? (error.error as { code?: unknown } | null)?.code : null) ?? null;
         this.errorMessage = status === 401 ? "Credenciales invalidas"
-          : status === 429 ? "Se alcanzó el límite de inicios de sesión de esta cuenta. Espera unos minutos o avisa al administrador."
+          : status === 429 ? "Se alcanzó el límite de inicios de sesión. Espera unos minutos o avisa al administrador."
+          : code === "LOGIN_SUPERSEDED" ? "La sesión anterior de este navegador fue sustituida por otro inicio de sesión. Descártala y vuelve a intentarlo."
+          : code === "LOGIN_SESSION_PRESENT" ? "Este navegador ya tiene una sesión activa. Confirma a quién pertenece antes de continuar."
+          : status === 409 ? "La sesión de este navegador cambió. Confirma la identidad actual antes de continuar."
+          : status === 503 ? "El servicio de inicio de sesión no está disponible o está ocupado. Espera unos segundos e inténtalo de nuevo."
           : "No se pudo iniciar la sesión. Comprueba la conexión y el almacenamiento del navegador.";
       },
     });

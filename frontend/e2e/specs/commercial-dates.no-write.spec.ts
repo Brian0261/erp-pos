@@ -3,6 +3,7 @@ import { mkdir } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { noteSale } from '../../src/app/features/sales/internal-note/note-test-data';
+import { ME_HEADERS } from "../helpers/session-contract";
 
 for(const zone of ['UTC','America/Lima','Asia/Tokyo']) test.describe(zone,()=>{
   test.use({timezoneId:zone,serviceWorkers:'block'});
@@ -15,12 +16,12 @@ for(const zone of ['UTC','America/Lima','Asia/Tokyo']) test.describe(zone,()=>{
     const row={id:sale.id,saleNumber:sale.saleNumber,soldAt:sale.soldAt,status:sale.status,totalAmount:21,createdBy:'qa',cashRegisterSessionId:7,
       billingSummary:{hasElectronicDocument:false,documentId:null,documentType:null,fullNumber:null,status:null,environment:null}};
     page.on('pageerror',e=>errors.push(e.message));
-    await page.addInitScript(token=>{localStorage.setItem('erp_pos_token',token);localStorage.setItem('erp_pos_theme','dark');},token);
+    await page.addInitScript(token=>{localStorage.setItem("erp_pos_session:"+location.hostname,token);localStorage.setItem('erp_pos_theme','dark');},token);
     await page.context().route('**/api/**',async route=>{
       const request=route.request(),url=new URL(request.url());queries.push(url);
       if(request.method()!=='GET'){writes.push(request.method()+' '+url.pathname);return route.abort('blockedbyclient');}
-      expect(request.headers()['authorization']).toBe('Bearer '+token);
-      if(url.pathname.endsWith('/auth/me'))return route.fulfill({json:{id:'f3-admin',username:'qa',email:'qa@example.invalid',roles:['ADMIN']}});
+      expect(request.headers()['x-inktoy-session']).toBe(token);expect(request.headers()['authorization']).toBeUndefined();
+      if(url.pathname.endsWith('/auth/me'))return route.fulfill({headers:ME_HEADERS,json:{id:'f3-admin',username:'qa',email:'qa@example.invalid',roles:['ADMIN']}});
       if(url.pathname==='/api/v2/sales'){
         expect(url.searchParams.get('from')).toBe('2026-10-31');expect(url.searchParams.get('to')).toBe('2026-10-31');
         return route.fulfill({json:{items:[row],page:0,size:20,totalItems:1,totalPages:1}});

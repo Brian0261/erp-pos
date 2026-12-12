@@ -1,5 +1,6 @@
 package com.erppos.backend.integration;
 
+import static com.erppos.backend.integration.SessionTestSupport.session;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
@@ -31,14 +32,14 @@ class ProductFiltersIntegrationTest extends AbstractHttpIntegrationTest {
         deactivateProduct(adminToken, inactive, categoryB, unitId, "SKU-C-" + suffix, "BC-C-" + suffix, "Plumones " + suffix, BigDecimal.valueOf(14));
 
         mockMvc.perform(get("/api/v1/products")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .param("page", "0")
                         .param("size", "10"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content").isArray());
 
         mockMvc.perform(get("/api/v1/products")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .param("page", "0")
                         .param("size", "10")
                         .param("q", "Mochila")
@@ -50,7 +51,7 @@ class ProductFiltersIntegrationTest extends AbstractHttpIntegrationTest {
                 .andExpect(jsonPath("$.content[0].id").value(withoutBarcode));
 
         mockMvc.perform(get("/api/v1/products")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .param("page", "0")
                         .param("size", "10")
                         .param("categoryId", String.valueOf(categoryA))
@@ -60,7 +61,7 @@ class ProductFiltersIntegrationTest extends AbstractHttpIntegrationTest {
                 .andExpect(jsonPath("$.content[0].id").value(withBarcode));
 
         mockMvc.perform(get("/api/v1/products")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .param("page", "0")
                         .param("size", "10")
                         .param("categoryId", String.valueOf(categoryB))
@@ -81,7 +82,7 @@ class ProductFiltersIntegrationTest extends AbstractHttpIntegrationTest {
         createProduct(adminToken, category, unitId, "SKU-MT-LIST-2-" + suffix, null, "TEMPERA AZUL " + suffix, BigDecimal.valueOf(19));
 
         mockMvc.perform(get("/api/v1/products")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .param("page", "0")
                         .param("size", "10")
                         .param("q", "caja david")
@@ -104,7 +105,7 @@ class ProductFiltersIntegrationTest extends AbstractHttpIntegrationTest {
         deactivateProduct(adminToken, inactive, category, unitId, "SKU-LK-I-" + suffix, "BC-LK-I-" + suffix, "Cartulina Inactiva " + suffix, BigDecimal.valueOf(11));
 
         mockMvc.perform(get("/api/v1/products/lookup")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .param("q", "Cartulina")
                         .param("limit", "10"))
                 .andExpect(status().isOk())
@@ -113,7 +114,7 @@ class ProductFiltersIntegrationTest extends AbstractHttpIntegrationTest {
                 .andExpect(jsonPath("$[0].active").value(true));
 
         mockMvc.perform(get("/api/v1/products/lookup")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .param("q", "sku-lk-a-" + suffix)
                         .param("limit", "10"))
                 .andExpect(status().isOk())
@@ -121,7 +122,7 @@ class ProductFiltersIntegrationTest extends AbstractHttpIntegrationTest {
                 .andExpect(jsonPath("$[0].id").value(active));
 
         mockMvc.perform(get("/api/v1/products/lookup")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .param("q", "bc-lk-a-" + suffix)
                         .param("limit", "10"))
                 .andExpect(status().isOk())
@@ -129,7 +130,7 @@ class ProductFiltersIntegrationTest extends AbstractHttpIntegrationTest {
                 .andExpect(jsonPath("$[0].id").value(active));
 
         mockMvc.perform(get("/api/v1/products/lookup")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .param("q", "Cartulina")
                         .param("active", "false")
                         .param("limit", "10"))
@@ -138,14 +139,14 @@ class ProductFiltersIntegrationTest extends AbstractHttpIntegrationTest {
                 .andExpect(jsonPath("$[0].id").value(inactive));
 
         mockMvc.perform(get("/api/v1/products/lookup")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .param("q", "C")
                         .param("limit", "10"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(0));
 
         mockMvc.perform(get("/api/v1/products/lookup")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .param("q", "Cartulina")
                         .param("limit", "1"))
                 .andExpect(status().isOk())
@@ -163,7 +164,7 @@ class ProductFiltersIntegrationTest extends AbstractHttpIntegrationTest {
         long productId = createProduct(adminToken, category, unitId, "SKU-MT-" + suffix, "BC-MT-" + suffix, "TEMPERA CAJA X7 C/PINCEL DAVID " + marker, BigDecimal.valueOf(18));
 
         mockMvc.perform(get("/api/v1/products/lookup")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .param("q", "caja david " + marker)
                         .param("limit", "10"))
                 .andExpect(status().isOk())
@@ -186,7 +187,7 @@ class ProductFiltersIntegrationTest extends AbstractHttpIntegrationTest {
         payload.put("salePrice", salePrice);
 
         MvcResult result = mockMvc.perform(post("/api/v1/products")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(token))
+                        .with(session(token))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload.toString()))
                 .andExpect(status().isCreated())
@@ -207,7 +208,7 @@ class ProductFiltersIntegrationTest extends AbstractHttpIntegrationTest {
         payload.put("active", false);
 
         mockMvc.perform(put("/api/v1/products/{id}", productId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(token))
+                        .with(session(token))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload.toString()))
                 .andExpect(status().isOk());

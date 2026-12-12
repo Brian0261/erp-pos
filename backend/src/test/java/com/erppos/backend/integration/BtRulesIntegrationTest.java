@@ -1,5 +1,6 @@
 package com.erppos.backend.integration;
 
+import static com.erppos.backend.integration.SessionTestSupport.session;
 import com.fasterxml.jackson.databind.JsonNode;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
@@ -25,7 +26,7 @@ class BtRulesIntegrationTest extends AbstractHttpIntegrationTest {
         long firstSessionId = openCash(cajeroToken, BigDecimal.ZERO, "bt001-first");
 
         MvcResult secondOpen = mockMvc.perform(post("/api/v1/cash-registers/open")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(cajeroToken))
+                        .with(session(cajeroToken))
                         .contentType("application/json")
                         .content("{\"openingAmount\":0,\"notes\":\"bt001-second\"}"))
                 .andExpect(status().isConflict())
@@ -53,7 +54,7 @@ class BtRulesIntegrationTest extends AbstractHttpIntegrationTest {
         registerInitialStock(adminToken, productId, warehouseId, new BigDecimal("7.00"), "BT-003 first stock");
 
         MvcResult secondInitialStock = mockMvc.perform(post("/api/v1/inventory/initial-stock")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType("application/json")
                         .content("{\"productId\":" + productId + ",\"warehouseId\":" + warehouseId + ",\"quantity\":3,\"reason\":\"BT-003 second stock\"}"))
                 .andExpect(status().isUnprocessableEntity())
@@ -62,7 +63,7 @@ class BtRulesIntegrationTest extends AbstractHttpIntegrationTest {
         assertTrue(secondInitialStock.getResponse().getStatus() != 500);
 
         MvcResult kardex = mockMvc.perform(get("/api/v1/inventory/kardex")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .param("productId", String.valueOf(productId))
                         .param("warehouseId", String.valueOf(warehouseId)))
                 .andExpect(status().isOk())
@@ -78,7 +79,7 @@ class BtRulesIntegrationTest extends AbstractHttpIntegrationTest {
         assertEquals(1, initialStockCount);
 
         MvcResult stocks = mockMvc.perform(get("/api/v1/inventory/stocks")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .param("productId", String.valueOf(productId))
                         .param("warehouseId", String.valueOf(warehouseId)))
                 .andExpect(status().isOk())
@@ -102,7 +103,7 @@ class BtRulesIntegrationTest extends AbstractHttpIntegrationTest {
         String[] invalidQuantities = {"0", "-1", "0.5", "1.25"};
         for (String quantity : invalidQuantities) {
             MvcResult result = mockMvc.perform(post("/api/v1/inventory/initial-stock")
-                            .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                            .with(session(adminToken))
                             .contentType("application/json")
                             .content("{\"productId\":" + productId + ",\"warehouseId\":" + warehouseId + ",\"quantity\":" + quantity + ",\"reason\":\"BT-003 invalid qty\"}"))
                     .andExpect(status().isBadRequest())
@@ -127,7 +128,7 @@ class BtRulesIntegrationTest extends AbstractHttpIntegrationTest {
         LocalDate today = LocalDate.now(ZoneOffset.UTC);
 
         JsonNode fromOnly = readJson(mockMvc.perform(get("/api/v1/inventory/kardex")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .param("productId", String.valueOf(productId))
                         .param("from", today.minusDays(1).toString()))
                 .andExpect(status().isOk())
@@ -140,25 +141,25 @@ class BtRulesIntegrationTest extends AbstractHttpIntegrationTest {
         assertEquals("WIT" + suffix, fromOnly.get(0).path("warehouseCode").asText());
 
         assertEquals(200, mockMvc.perform(get("/api/v1/inventory/kardex")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .param("productId", String.valueOf(productId))
                         .param("to", today.plusDays(1).toString()))
                 .andReturn().getResponse().getStatus());
 
         assertEquals(200, mockMvc.perform(get("/api/v1/inventory/kardex")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .param("productId", String.valueOf(productId))
                         .param("from", today.minusDays(1).toString())
                         .param("to", today.plusDays(1).toString()))
                 .andReturn().getResponse().getStatus());
 
         assertEquals(200, mockMvc.perform(get("/api/v1/inventory/kardex")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .param("productId", String.valueOf(productId)))
                 .andReturn().getResponse().getStatus());
 
         assertEquals(422, mockMvc.perform(get("/api/v1/inventory/kardex")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .param("productId", String.valueOf(productId))
                         .param("from", today.plusDays(1).toString())
                         .param("to", today.toString()))

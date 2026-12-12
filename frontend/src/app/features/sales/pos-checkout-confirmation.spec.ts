@@ -742,7 +742,7 @@ describe("P1-B POS authentication binding with the real HTTP interceptor", () =>
       await settle(); return;
     }
     const read = http.expectOne(r => r.method === "GET" && r.url.endsWith("/sales/77"));
-    expect(read.request.headers.get("Authorization")).toBe(`Bearer ${expectedToken}`);
+    expect(read.request.headers.get('X-Inktoy-Session')).toBe(expectedToken);
     expect(read.request.context.get(BOUND_AUTH_CREDENTIALS)?.sessionId).toBe(expectedToken);
     if (denied) read.flush({}, { status: 403, statusText: "Synthetic note access denied" });
     else read.flush(sale());
@@ -774,7 +774,7 @@ describe("P1-B POS authentication binding with the real HTTP interceptor", () =>
     auth = TestBed.inject(AuthService);
     // The isolated POS fixture supplies the verified shell identity at the interceptor boundary.
     vi.spyOn(auth, "getSessionId").mockImplementation(() => token);
-    vi.spyOn(auth, "requestCredential").mockImplementation(() => token ? { owner: token, token } : null);
+    vi.spyOn(auth, "requestCredential").mockImplementation(() => token ? { owner: token, binding: token, csrf: 'synthetic-csrf-token-0001' } : null);
     http = TestBed.inject(HttpTestingController); fixture = TestBed.createComponent(PosPageComponent); page = fixture.componentInstance;
     fixture.changeDetectorRef.markForCheck(); fixture.detectChanges(); me().flush(owner); await settle();
     page.cart = [{ productId: 101, sku: "QA", barcode: null, name: "Synthetic", salePrice: 10, stockAvailable: 10,
@@ -797,15 +797,15 @@ describe("P1-B POS authentication binding with the real HTTP interceptor", () =>
   it("dispatches verification and checkout with the same credential without persisting it", async () => {
     const localWrite = observeStorageWrites(localStorage);
     page.finalizeSale(); await settle(); const verification = me();
-    expect(verification.request.headers.get("Authorization")).toBe(`Bearer ${firstToken}`); verification.flush(owner);
+    expect(verification.request.headers.get('X-Inktoy-Session')).toBe(firstToken); verification.flush(owner);
     const preparationRequest = confirmPreparation();
     expect(preparationRequest.request.context).toBe(verification.request.context);
-    expect(preparationRequest.request.headers.get("Authorization")).toBe(verification.request.headers.get("Authorization"));
+    expect(preparationRequest.request.headers.get('X-Inktoy-Session')).toBe(verification.request.headers.get('X-Inktoy-Session'));
     const request = salePost();
-    expect(request.request.headers.get("Authorization")).toBe(verification.request.headers.get("Authorization"));
+    expect(request.request.headers.get('X-Inktoy-Session')).toBe(verification.request.headers.get('X-Inktoy-Session'));
     expect(request.request.context).toBe(verification.request.context);
     expect(JSON.stringify(request.request.body)).not.toContain(firstToken); expect(rawDraft()).not.toContain(firstToken);
-    token = otherToken; expect(request.request.headers.get("Authorization")).toBe(`Bearer ${firstToken}`);
+    token = otherToken; expect(request.request.headers.get('X-Inktoy-Session')).toBe(firstToken);
     request.flush(sale()); await settle();
     expect(page.cart.length).toBe(1); expect(page.lastSaleId).toBeNull(); expect(page.pendingSaleRequest).not.toBeNull();
     expect(localWrite).not.toHaveBeenCalled();
@@ -815,13 +815,13 @@ describe("P1-B POS authentication binding with the real HTTP interceptor", () =>
     const first = await startSale(); const request = first.request.body;
     first.error(new ProgressEvent("error")); await settle(); const pending = rawDraft();
     token = otherToken; page.finalizeSale(); await settle(); const verification = me();
-    expect(verification.request.headers.get("Authorization")).toBe(`Bearer ${otherToken}`); verification.flush(other); await settle();
+    expect(verification.request.headers.get('X-Inktoy-Session')).toBe(otherToken); verification.flush(other); await settle();
     noPost(); expect(rawDraft()).toBe(pending); expect(page.errorMessage).toContain("usuario original");
     token = renewedToken; page.finalizeSale(); await settle(); const renewed = me(); renewed.flush(owner);
-    const lookup = operationGet(); expect(lookup.request.headers.get("Authorization")).toBe(renewed.request.headers.get("Authorization"));
+    const lookup = operationGet(); expect(lookup.request.headers.get('X-Inktoy-Session')).toBe(renewed.request.headers.get('X-Inktoy-Session'));
     lookup.flush(preparedOperation(preparation)); await settle(); noPost(); const replay = await resume(); expect(replay.request.body).toEqual(request);
     expect(replay.request.body.operationId).toBe(request.operationId);
-    expect(replay.request.headers.get("Authorization")).toBe(renewed.request.headers.get("Authorization"));
+    expect(replay.request.headers.get('X-Inktoy-Session')).toBe(renewed.request.headers.get('X-Inktoy-Session'));
     replay.flush(sale()); await settleConfirmedNote(renewedToken); expect(page.pendingSaleRequest).toBeNull(); expect(page.cart).toEqual([]);
   });
   it("blocks a session substitution at the verification-to-dispatch boundary without losing the operation", async () => {
@@ -853,10 +853,10 @@ describe("P1-B POS authentication binding with the real HTTP interceptor", () =>
       token = renewedToken; page.finalizeSale(); await settle(); const verification = me(); verification.flush(owner);
       operationGet().flush(preparedOperation(preparation)); await settle(); noPost();
       const replay = await resume(); expect(replay.request.body).toEqual(original);
-      expect(replay.request.headers.get("Authorization")).toBe(`Bearer ${renewedToken}`);
+      expect(replay.request.headers.get('X-Inktoy-Session')).toBe(renewedToken);
       replay.flush(sale()); const docVerification = me(); docVerification.flush(owner);
       const creation = http.expectOne(r => r.url.endsWith("/billing/documents/from-sale/77"));
-      expect(creation.request.headers.get("Authorization")).toBe(docVerification.request.headers.get("Authorization"));
+      expect(creation.request.headers.get('X-Inktoy-Session')).toBe(docVerification.request.headers.get('X-Inktoy-Session'));
       expect(creation.request.context).toBe(docVerification.request.context);
       creation.flush(document()); await settleConfirmedNote(renewedToken); expect(page.receiptRecovery).toBeNull(); noPost();
     });
@@ -884,7 +884,7 @@ describe("P1-B POS authentication binding with the real HTTP interceptor", () =>
     lookup.flush(serverResult()); await settle(); noPost();
     page.finalizeSale(); await settle(); const verification = me(); verification.flush(owner);
     const creation = http.expectOne(r => r.url.endsWith("/billing/documents/from-sale/77"));
-    expect(creation.request.headers.get("Authorization")).toBe(verification.request.headers.get("Authorization"));
+    expect(creation.request.headers.get('X-Inktoy-Session')).toBe(verification.request.headers.get('X-Inktoy-Session'));
     expect(creation.request.context).toBe(verification.request.context);
     expect(JSON.parse(rawDraft()!).receiptRecovery.creationState).toBe("POSSIBLY_SENT");
     expect(creation.request.body).toEqual({ documentType: "INVOICE", billingSeriesId: 21,
@@ -900,14 +900,14 @@ describe("P1-B POS authentication binding with the real HTTP interceptor", () =>
     const lookup = operationGet();
     expect(lookup.request.method).toBe("GET"); expect(lookup.request.url).toContain(preparation.operationId);
     expect(lookup.request.context).toBe(verification.request.context);
-    expect(lookup.request.headers.get("Authorization")).toBe(verification.request.headers.get("Authorization"));
+    expect(lookup.request.headers.get('X-Inktoy-Session')).toBe(verification.request.headers.get('X-Inktoy-Session'));
     lookup.flush(serverResult()); await settleConfirmedNote(firstToken); const pending = rawDraft();
     expect(page.receiptRecovery!.creationState).toBe("POSSIBLY_SENT"); expect(page.successMessage).toBe("");
     token = otherToken; page.finalizeSale(); await settle(); me().flush(other); await settle();
     http.expectNone(() => true); expect(rawDraft()).toBe(pending);
     token = renewedToken; page.finalizeSale(); await settle(); const renewed = me(); renewed.flush(owner);
     const recovered = operationGet();
-    expect(recovered.request.headers.get("Authorization")).toBe(`Bearer ${renewedToken}`);
+    expect(recovered.request.headers.get('X-Inktoy-Session')).toBe(renewedToken);
     recovered.error(new ProgressEvent("error")); await settle();
     expect(rawDraft()).toBe(pending); noPost();
     page.finalizeSale(); await settle(); me().flush(owner);

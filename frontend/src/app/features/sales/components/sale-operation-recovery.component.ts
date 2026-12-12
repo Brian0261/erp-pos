@@ -8,6 +8,7 @@ import { AuthService } from "../../../core/auth/auth.service";
 import { BoundAuthSessionError, createBoundAuthContext } from "../../../core/auth/bound-auth-context";
 import { SaleOperation, SaleOperationPage, SaleOperationsService } from "../data/sale-operations.service";
 import { toHttpErrorMessage } from "../data/http-error-message";
+import { SESSION_MARKER_KEY } from '../../../core/auth/session-marker';
 
 @Component({
   selector: "app-sale-operation-recovery",
@@ -207,7 +208,7 @@ export class SaleOperationRecoveryComponent implements OnInit, OnDestroy, DoChec
   }
   @HostListener("window:storage", ["$event"])
   onStorage(event: StorageEvent): void {
-    if (event.key === "erp_pos_token" || event.key === null) this.invalidateSession();
+    if (event.key === SESSION_MARKER_KEY || event.key === null) this.invalidateSession();
   }
   private invalidateSession(): void {
     this.selectionChange.emit();

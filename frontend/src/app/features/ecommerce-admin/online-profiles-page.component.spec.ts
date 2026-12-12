@@ -13,7 +13,7 @@ import { RouterTestingHarness } from '@angular/router/testing';
 import { EcommerceAdminService } from './data/ecommerce-admin.service';
 import { OnlineProfilesPageComponent } from './online-profiles-page.component';
 
-const a = 's11-synthetic-a', b = 's11-synthetic-b', key = 'erp_pos_token';
+const a = 's11-synthetic-a', b = 's11-synthetic-b', key = 'erp_pos_session:localhost';
 const me = '/auth/me', brands = '/ecommerce-admin/brands', onlineCategories = '/ecommerce-admin/online-categories';
 const profiles = '/ecommerce-admin/products/online-profiles', statuses = '/ecommerce-admin/products/online-profile-status';
 const actor = (name: string, roles = ['ADMIN']) => ({ id: name, username: name, email: 'fixture@example.invalid', roles });
@@ -26,7 +26,7 @@ const online = (id: number, name: string, state = 'DRAFT') => ({
 });
 function bound(r: TestRequest, token = a) {
   expect(r.request.context.get(BOUND_AUTH_CREDENTIALS)?.sessionId).toBe(TestBed.inject(AuthService).getSessionId());
-  expect(r.request.headers.get('Authorization')).toBe('Bearer ' + token);
+  expect(r.request.headers.get('X-Inktoy-Session')).toBe(token);
   return r;
 }
 function replace(token: string, event = true) {

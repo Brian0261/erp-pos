@@ -1,5 +1,6 @@
 package com.erppos.backend.integration;
 
+import static com.erppos.backend.integration.SessionTestSupport.session;
 import com.erppos.backend.erp.billing.application.usecase.FiscalEvidenceAvailabilityStatus;
 import com.erppos.backend.erp.billing.application.usecase.FiscalEvidenceIntegrityStatus;
 import com.erppos.backend.erp.billing.application.usecase.FiscalEvidenceReadiness;
@@ -56,7 +57,7 @@ class BillingEvidenceReadinessIntegrationTest extends AbstractHttpIntegrationTes
     void almaceneroShouldNotReadFiscalEvidenceReadiness() throws Exception {
         String token = login(ALMACENERO_EMAIL, ALMACENERO_PASSWORD);
 
-        mockMvc.perform(get(ENDPOINT, DOCUMENT_ID).header(HttpHeaders.AUTHORIZATION, bearer(token)))
+        mockMvc.perform(get(ENDPOINT, DOCUMENT_ID).with(session(token)))
                 .andExpect(status().isForbidden());
     }
 
@@ -72,7 +73,7 @@ class BillingEvidenceReadinessIntegrationTest extends AbstractHttpIntegrationTes
         when(evidenceReadinessUseCase.getByDocumentId(999999L))
                 .thenThrow(new BillingNotFoundException("Electronic document not found"));
 
-        mockMvc.perform(get(ENDPOINT, 999999L).header(HttpHeaders.AUTHORIZATION, bearer(token)))
+        mockMvc.perform(get(ENDPOINT, 999999L).with(session(token)))
                 .andExpect(status().isNotFound())
                 .andExpect(jsonPath("$.status").value(404))
                 .andExpect(jsonPath("$.error").value("Not Found"))
@@ -86,7 +87,7 @@ class BillingEvidenceReadinessIntegrationTest extends AbstractHttpIntegrationTes
         String token = login(ADMIN_EMAIL, ADMIN_PASSWORD);
 
         MvcResult result = mockMvc.perform(get(ENDPOINT, DOCUMENT_ID)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(token)))
+                        .with(session(token)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.documentId").value(DOCUMENT_ID))
                 .andExpect(jsonPath("$.simulated").value(true))
@@ -137,7 +138,7 @@ class BillingEvidenceReadinessIntegrationTest extends AbstractHttpIntegrationTes
         when(evidenceReadinessUseCase.getByDocumentId(DOCUMENT_ID))
                 .thenReturn(new FiscalEvidenceReadiness(DOCUMENT_ID, true, 0, null, List.of()));
 
-        mockMvc.perform(get(ENDPOINT, DOCUMENT_ID).header(HttpHeaders.AUTHORIZATION, bearer(token)))
+        mockMvc.perform(get(ENDPOINT, DOCUMENT_ID).with(session(token)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.evidenceCount").value(0))
                 .andExpect(jsonPath("$.evidence").isEmpty())
@@ -145,7 +146,7 @@ class BillingEvidenceReadinessIntegrationTest extends AbstractHttpIntegrationTes
     }
 
     private void assertRoleCanRead(String token) throws Exception {
-        mockMvc.perform(get(ENDPOINT, DOCUMENT_ID).header(HttpHeaders.AUTHORIZATION, bearer(token)))
+        mockMvc.perform(get(ENDPOINT, DOCUMENT_ID).with(session(token)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.downloadAllowed").doesNotExist())
                 .andExpect(jsonPath("$.evidence[0].downloadAllowed").value(false));

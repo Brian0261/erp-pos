@@ -6,14 +6,15 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.stereotype.Component;
 
 /**
- * Configuracion de sesion y mantenimiento (prefijo {@code app.security.session}). La expiracion absoluta se
- * mantiene en {@code app.security.jwt.expiration-ms} (JWT_EXPIRATION). La validacion ocurre en
+ * Configuracion de sesion y mantenimiento (prefijo {@code app.security.session}). La expiracion absoluta es
+ * {@code absolute-timeout} (SESSION_ABSOLUTE_TIMEOUT, 15-60 min). La validacion ocurre en
  * {@link com.erppos.backend.erp.security.domain.session.SessionSecurityPolicy} y {@link SessionMaintenancePolicy}.
  */
 @Component
 @ConfigurationProperties(prefix = "app.security.session")
 public class SessionSecurityProperties {
 
+    private Duration absoluteTimeout = Duration.ofMinutes(60);
     private Duration idleTimeout = Duration.ofMinutes(15);
     private Duration touchInterval = Duration.ofSeconds(60);
     private int maxSessionsPerWindow = 60;
@@ -24,6 +25,8 @@ public class SessionSecurityProperties {
     private boolean touchAsync = true;
     private final Cleanup cleanup = new Cleanup();
 
+    public Duration getAbsoluteTimeout() { return absoluteTimeout; }
+    public void setAbsoluteTimeout(Duration absoluteTimeout) { this.absoluteTimeout = absoluteTimeout; }
     public Duration getIdleTimeout() { return idleTimeout; }
     public void setIdleTimeout(Duration idleTimeout) { this.idleTimeout = idleTimeout; }
     public Duration getTouchInterval() { return touchInterval; }

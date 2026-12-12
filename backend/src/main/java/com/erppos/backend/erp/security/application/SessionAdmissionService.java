@@ -2,8 +2,8 @@ package com.erppos.backend.erp.security.application;
 
 import java.time.Clock;
 import java.time.Instant;
-import java.time.temporal.ChronoUnit;
 import java.util.Optional;
+import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -15,14 +15,14 @@ import com.erppos.backend.erp.security.domain.session.AdmissionDecision;
 import com.erppos.backend.erp.security.domain.session.SessionAdmissionPolicy;
 import com.erppos.backend.erp.security.domain.session.SessionRecord;
 import com.erppos.backend.erp.security.domain.session.SessionSecurityPolicy;
-import com.erppos.backend.erp.security.infrastructure.jwt.SessionTokenClaims;
+import com.erppos.backend.erp.security.infrastructure.credential.SessionCredentialCodec;
 
 /**
- * Admision de una credencial ya validada criptograficamente: un unico SELECT (G1-G3) y, si la actividad cuenta y
- * es elegible, un touch posterior que no participa en la decision. Sin cache positiva ni locks durante la
- * ejecucion comercial. El instante de evaluacion (y del touch) se toma DESPUES de leer la fila, de modo que la
- * espera por una conexion o por el resultado nunca admite una sesion vencida durante esa espera; una operacion ya
- * admitida legitimamente conserva su contrato vigente.
+ * Admision de una credencial opaca ya parseada: un unico SELECT (G1-G3), verificacion en tiempo constante del
+ * verificador y evaluacion con el instante tomado DESPUES de leer la fila (la espera por una conexion o por el
+ * resultado nunca admite una sesion vencida durante esa espera). La admision NO escribe: el touch se difiere hasta
+ * que la peticion supere origen, vinculacion, CSRF y autorizacion y termine sin rechazo
+ * ({@link #recordActivity(UUID, Instant)}), de modo que una peticion rechazada jamas extiende la inactividad.
  */
 @Service
 public class SessionAdmissionService {
@@ -49,44 +49,55 @@ public class SessionAdmissionService {
         this.touchDispatcher = touchDispatcher;
     }
 
-    public Admission admit(SessionTokenClaims claims, boolean countsAsActivity) {
-        Optional<SessionRecord> found = store.find(claims.sessionId());
+    public Admission admit(SessionCredentialCodec.Parsed credential) {
+        Optional<SessionRecord> found = store.find(credential.sessionId());
         if (found.isEmpty()) {
-            return Admission.rejected(AdmissionDecision.NOT_FOUND);
+            return Admission.rejected(AdmissionDecision.NOT_FOUND, false);
         }
         SessionRecord record = found.get();
-        if (!record.userId().equals(claims.userId())
-                || !record.expiresAt().truncatedTo(ChronoUnit.SECONDS).equals(claims.expiresAt())
-                || !record.createdAt().truncatedTo(ChronoUnit.SECONDS).equals(claims.issuedAt())) {
-            return Admission.rejected(AdmissionDecision.TOKEN_MISMATCH);
+        // El verificador se comprueba antes de revelar nada sobre el estado de la sesion.
+        if (!SessionCredentialCodec.matches(record.credentialHash(), credential.secret())) {
+            return Admission.rejected(AdmissionDecision.TOKEN_MISMATCH, false);
         }
-        // La vigencia se evalua con el instante posterior a la lectura: la espera de una conexion o del resultado no
-        // puede admitir una sesion que expiro mientras esperaba. Sigue siendo una sola consulta y una sola lectura del reloj.
         Instant now = clock.instant();
         AdmissionDecision decision = SessionAdmissionPolicy.evaluate(record, now, policy);
         if (decision != AdmissionDecision.ADMITTED) {
-            return Admission.rejected(decision);
+            return Admission.rejected(decision, record.replacedBy() != null);
         }
-        if (countsAsActivity && SessionAdmissionPolicy.touchEligible(record, now, policy)) {
-            touchQuietly(record, now);
-        }
-        return new Admission(AdmissionDecision.ADMITTED, ErpUserDetails.forAdmittedSession(
-                record.userId(), record.username(), record.email(), record.roles(), record.sessionId(),
-                record.userVersion()));
+        ErpUserDetails principal = ErpUserDetails.forAdmittedSession(record.userId(), record.username(), record.email(),
+                record.roles(), record.sessionId(), record.userVersion(), record.bindingId());
+        return new Admission(AdmissionDecision.ADMITTED, principal, SessionCredentialCodec.csrf(credential.secret()),
+                now, record.expiresAt(), SessionAdmissionPolicy.touchEligible(record, now, policy), false);
     }
 
-    private void touchQuietly(SessionRecord record, Instant now) {
+    /** Registra la actividad de una peticion ya completada (nunca falla ni retrasa la peticion). */
+    public void recordActivity(UUID sessionId, Instant admittedAt) {
         try {
-            touchDispatcher.touch(record.sessionId(), now);
+            touchDispatcher.touch(sessionId, admittedAt);
         } catch (RuntimeException ex) {
-            // La peticion ya fue admitida: el touch nunca la hace fallar ni la retrasa.
-            audit.touchFailed(record.sessionId(), ex.getClass().getSimpleName());
+            audit.touchFailed(sessionId, ex.getClass().getSimpleName());
         }
     }
 
-    public record Admission(AdmissionDecision decision, ErpUserDetails principal) {
-        static Admission rejected(AdmissionDecision decision) {
-            return new Admission(decision, null);
+    /**
+     * Resultado de la admision. {@code ended}/{@code superseded} solo son true cuando el verificador fue acreditado
+     * (nadie sin el secreto aprende el estado de una sesion). {@code csrfToken} no debe registrarse.
+     */
+    public record Admission(AdmissionDecision decision, ErpUserDetails principal, String csrfToken, Instant admittedAt,
+                            Instant expiresAt, boolean touchEligible, boolean superseded) {
+        static Admission rejected(AdmissionDecision decision, boolean superseded) {
+            return new Admission(decision, null, null, null, null, false, superseded);
+        }
+
+        /** Credencial verificada pero terminada (revocada, expirada, inactiva, cuenta o version cambiadas). */
+        public boolean ended() {
+            return decision != AdmissionDecision.ADMITTED && decision != AdmissionDecision.NOT_FOUND
+                    && decision != AdmissionDecision.TOKEN_MISMATCH;
+        }
+
+        @Override
+        public String toString() {
+            return "Admission[" + decision + "]";
         }
     }
 }

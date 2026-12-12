@@ -13,45 +13,35 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 
 class SecurityConfigTest {
 
+    private static final String ORIGIN = "http://erp-test.localhost:4200";
+
     @Test
-    void shouldLoadAllowedOriginsFromConfigurationCsv() {
-        SecurityConfig securityConfig = new SecurityConfig(
-                null,
-                null,
-                null,
-                "http://localhost:4200, http://127.0.0.1:4200"
-        );
+    void shouldAllowExactlyTheErpOriginAndNothingElse() {
+        CorsConfiguration corsConfiguration = resolveCorsConfiguration();
 
-        CorsConfiguration corsConfiguration = resolveCorsConfiguration(securityConfig);
-
-        assertEquals(List.of("http://localhost:4200", "http://127.0.0.1:4200"), corsConfiguration.getAllowedOrigins());
+        assertEquals(List.of(ORIGIN), corsConfiguration.getAllowedOrigins());
     }
 
     @Test
-    void shouldConfigureCorsPoliciesForJwtApi() {
-        SecurityConfig securityConfig = new SecurityConfig(
-                null,
-                null,
-                null,
-                "http://localhost:4200,http://127.0.0.1:4200"
-        );
-
-        CorsConfiguration corsConfiguration = resolveCorsConfiguration(securityConfig);
+    void shouldConfigureCorsPoliciesForTheCookieSessionApi() {
+        CorsConfiguration corsConfiguration = resolveCorsConfiguration();
 
         assertEquals(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"), corsConfiguration.getAllowedMethods());
         assertEquals(
-                List.of("Authorization", "Content-Type", "Accept", "Origin", "X-Trace-Id", "If-Match"),
+                List.of("Content-Type", "Accept", "Origin", "X-Trace-Id", "If-Match", "X-Inktoy-Session", "X-XSRF-TOKEN"),
                 corsConfiguration.getAllowedHeaders()
         );
+        assertFalse(corsConfiguration.getAllowedHeaders().contains("Authorization"), "the bearer no longer exists");
         assertEquals(List.of("ETag"), corsConfiguration.getExposedHeaders());
+        // Las credenciales (cookies) viajan same-origin por el proxy; CORS nunca las habilita entre origenes.
         assertFalse(Boolean.TRUE.equals(corsConfiguration.getAllowCredentials()));
     }
 
-    private CorsConfiguration resolveCorsConfiguration(SecurityConfig securityConfig) {
+    private CorsConfiguration resolveCorsConfiguration() {
+        SecurityConfig securityConfig = new SecurityConfig(null, null, null, null, null, TestAuthSettings.settings());
         CorsConfigurationSource source = securityConfig.corsConfigurationSource();
         MockHttpServletRequest request = new MockHttpServletRequest("OPTIONS", "/api/v1/auth/login");
         request.setRequestURI("/api/v1/auth/login");
         return source.getCorsConfiguration(request);
     }
 }
-

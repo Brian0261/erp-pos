@@ -1,5 +1,6 @@
 package com.erppos.backend.integration;
 
+import static com.erppos.backend.integration.SessionTestSupport.session;
 import com.erppos.backend.erp.catalog.infrastructure.persistence.ProductJpaRepository;
 import com.erppos.backend.erp.sales.domain.port.CheckoutReadPort;
 import com.erppos.backend.erp.sales.domain.port.InventorySalesPort;
@@ -314,7 +315,7 @@ class CheckoutConfirmationIntegrationTest extends AbstractHttpIntegrationTest {
             Future<MvcResult> edit = executor.submit(() -> {
                 var route = action.equals("update") ? put("/api/v1/quotes/{id}", quote) : post("/api/v1/quotes/{id}/" + action, quote);
                 ObjectNode body = action.equals("update") ? quoteBody(f) : objectMapper.createObjectNode().put("comment", "Synthetic concurrency");
-                return mockMvc.perform(route.header(HttpHeaders.AUTHORIZATION, bearer(f.token())).contentType(MediaType.APPLICATION_JSON).content(body.toString())).andReturn();
+                return mockMvc.perform(route.with(session(f.token())).contentType(MediaType.APPLICATION_JSON).content(body.toString())).andReturn();
             });
             awaitBlockedBy(gate.pid().get()); gate.release().countDown();
             assertEquals(200, first.get(15, TimeUnit.SECONDS).getResponse().getStatus());
@@ -335,14 +336,14 @@ class CheckoutConfirmationIntegrationTest extends AbstractHttpIntegrationTest {
     @Test void snapshotIsReadOnlyAndUsesExistingPosPermissions() throws Exception {
         Fixture f = fixture(1); var before = snapshot(f);
         MvcResult snapshot = mockMvc.perform(get("/api/v1/pos/products/snapshot").param("productIds", f.products().get(0).toString())
-                .param("warehouseId", Long.toString(f.warehouse())).header(HttpHeaders.AUTHORIZATION, bearer(f.token()))).andReturn();
+                .param("warehouseId", Long.toString(f.warehouse())).with(session(f.token()))).andReturn();
         assertEquals(200, snapshot.getResponse().getStatus()); assertEquals(10, readJson(snapshot).get(0).path("salePrice").asInt());
         assertEquals(10, readJson(snapshot).get(0).path("stockAvailable").asInt());
         assertEquals("WHOLE", readJson(snapshot).get(0).path("quantityPolicy").asText());
         assertEquals(401, mockMvc.perform(get("/api/v1/pos/products/snapshot").param("productIds", f.products().get(0).toString()).param("warehouseId", Long.toString(f.warehouse()))).andReturn().getResponse().getStatus());
         String denied = login(ALMACENERO_EMAIL, ALMACENERO_PASSWORD);
         assertEquals(403, mockMvc.perform(get("/api/v1/pos/products/snapshot").param("productIds", f.products().get(0).toString()).param("warehouseId", Long.toString(f.warehouse()))
-                .header(HttpHeaders.AUTHORIZATION, bearer(denied))).andReturn().getResponse().getStatus());
+                .with(session(denied))).andReturn().getResponse().getStatus());
         assertEquals(before, snapshot(f));
     }
 
@@ -362,14 +363,14 @@ class CheckoutConfirmationIntegrationTest extends AbstractHttpIntegrationTest {
     private MvcResult submit(Fixture f, ObjectNode request) throws Exception {
         MvcResult preparationFailure = prepareSaleFixture(f.token(), request);
         if (preparationFailure != null) return preparationFailure;
-        return mockMvc.perform(post("/api/v1/sales").header(HttpHeaders.AUTHORIZATION,bearer(f.token())).contentType(MediaType.APPLICATION_JSON).content(request.toString())).andReturn();
+        return mockMvc.perform(post("/api/v1/sales").with(session(f.token())).contentType(MediaType.APPLICATION_JSON).content(request.toString())).andReturn();
     }
     private ObjectNode quoteBody(Fixture f) {
         ObjectNode body=objectMapper.createObjectNode().put("customerName","Synthetic checkout").put("expiresAt",LocalDate.now().plusDays(1).toString());
         var lines=body.putArray("items"); f.products().forEach(p -> lines.addObject().put("productId",p).put("quantity",1).put("discountAmount",0)); return body;
     }
     private long quote(Fixture f) throws Exception {
-        MvcResult result=mockMvc.perform(post("/api/v1/quotes").header(HttpHeaders.AUTHORIZATION,bearer(f.token())).contentType(MediaType.APPLICATION_JSON).content(quoteBody(f).toString())).andReturn();
+        MvcResult result=mockMvc.perform(post("/api/v1/quotes").with(session(f.token())).contentType(MediaType.APPLICATION_JSON).content(quoteBody(f).toString())).andReturn();
         assertEquals(201,result.getResponse().getStatus()); return readJson(result).path("id").asLong();
     }
     private ObjectNode conversion(Fixture f,long quote) {
@@ -380,7 +381,7 @@ class CheckoutConfirmationIntegrationTest extends AbstractHttpIntegrationTest {
     private MvcResult convert(Fixture f,long quote,ObjectNode body) throws Exception {
         MvcResult preparationFailure = prepareQuoteFixture(f.token(), quote, body);
         if (preparationFailure != null) return preparationFailure;
-        return mockMvc.perform(post("/api/v1/quotes/{id}/convert-to-sale",quote).header(HttpHeaders.AUTHORIZATION,bearer(f.token())).contentType(MediaType.APPLICATION_JSON).content(body.toString())).andReturn();
+        return mockMvc.perform(post("/api/v1/quotes/{id}/convert-to-sale",quote).with(session(f.token())).contentType(MediaType.APPLICATION_JSON).content(body.toString())).andReturn();
     }
     private Map<String,Object> quoteAmounts(long quote) {
         return Map.of("header",jdbc.queryForMap("select subtotal_amount,discount_amount,total_amount from quotes where id=?",quote),

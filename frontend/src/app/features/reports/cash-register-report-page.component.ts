@@ -13,6 +13,7 @@ import {
 import { toHttpErrorMessage } from "./data/http-error-message";
 import { CashRegisterReportResponse } from "./data/reports.models";
 import { ReportsService } from "./data/reports.service";
+import { SESSION_MARKER_KEY } from '../../core/auth/session-marker';
 
 @Component({
     selector: "app-cash-register-report-page",
@@ -269,7 +270,7 @@ export class CashRegisterReportPageComponent implements OnInit, OnDestroy, DoChe
   checkSession(event?: StorageEvent): void {
     if (!this.ownsView()) return;
     if (event?.storageArea === localStorage
-      && (event.key === null || event.key === "erp_pos_token")) {
+      && (event.key === null || event.key === SESSION_MARKER_KEY)) {
       this.retire("La sesión cambió. Vuelve a abrir el reporte.");
     }
   }

@@ -13,7 +13,7 @@ describe('AuthService credential-bound verification', () => {
   let auth: AuthService; let http: HttpTestingController;
   let token: string;
   let saved: string | null;
-  const key = 'erp_pos_token';
+  const key = 'erp_pos_session:localhost';
   const original = 'synthetic-original-credential', renewed = 'synthetic-renewed-credential';
   const user = { id: 'synthetic-owner', username: 'qa', email: 'qa@example.test', roles: ['CAJERO'] };
   const payload: CreateSaleRequest = { operationId: '00000000-0000-4000-8000-000000000001', warehouseId: 1,
@@ -41,11 +41,11 @@ describe('AuthService credential-bound verification', () => {
       expect(profile.id).toBe(user.id); TestBed.inject(SalesService).create(payload, context).subscribe();
     });
     const verification = http.expectOne(r => r.url.endsWith('/auth/me'));
-    expect(verification.request.headers.get('Authorization')).toBe(`Bearer ${original}`);
-    expect(verification.request.context).toBe(context); verification.flush(user);
+    expect(verification.request.headers.get('X-Inktoy-Session')).toBe(original);
+    expect(verification.request.context).toBe(context); verification.flush(user, { headers: { 'X-Inktoy-Csrf': 'synthetic-csrf-token-0001' } });
     const sale = http.expectOne(r => r.url.endsWith('/sales'));
     expect(sale.request.context).toBe(context);
-    expect(sale.request.headers.get('Authorization')).toBe(verification.request.headers.get('Authorization'));
+    expect(sale.request.headers.get('X-Inktoy-Session')).toBe(verification.request.headers.get('X-Inktoy-Session'));
     expect(sale.request.body).toStrictEqual(payload); expect(JSON.stringify(sale.request.body)).not.toContain(original);
     sale.flush({ id: 1 });
   });
@@ -65,9 +65,41 @@ describe('AuthService credential-bound verification', () => {
       expect(profile.id).toBe(user.id); TestBed.inject(SalesService).create(payload, context).subscribe();
     });
     const verification = http.expectOne(r => r.url.endsWith('/auth/me'));
-    expect(verification.request.headers.get('Authorization')).toBe(`Bearer ${renewed}`); verification.flush(user);
+    expect(verification.request.headers.get('X-Inktoy-Session')).toBe(renewed); verification.flush(user, { headers: { 'X-Inktoy-Csrf': 'synthetic-csrf-token-0001' } });
     const sale = http.expectOne(r => r.url.endsWith('/sales'));
-    expect(sale.request.headers.get('Authorization')).toBe(`Bearer ${renewed}`); sale.flush({ id: 1 });
+    expect(sale.request.headers.get('X-Inktoy-Session')).toBe(renewed);
+    expect(sale.request.headers.get('X-XSRF-TOKEN')).toBe('synthetic-csrf-token-0001'); sale.flush({ id: 1 });
+  });
+  it('learns the CSRF token with one exact session read before the first mutation of a freshly loaded tab', () => {
+    const context = createBoundAuthContext(auth.getSessionId());
+    auth.me(context).subscribe(() => TestBed.inject(SalesService).create(payload, context).subscribe());
+    http.expectOne(r => r.url.endsWith('/auth/me')).flush(user); // no CSRF header: the token is still unknown to this tab
+    const learn = http.expectOne(r => r.url.endsWith('/auth/session'));
+    expect(learn.request.method).toBe('GET');
+    expect(learn.request.headers.get('X-Inktoy-Session')).toBe(original);
+    expect(learn.request.headers.has('X-XSRF-TOKEN')).toBe(false);
+    http.expectNone(r => r.url.endsWith('/sales')); // nothing is sent before the token is known
+    learn.flush({ bindingId: original, csrfToken: 'synthetic-csrf-token-0001', expiresAt: '2030-01-01T00:00:00Z' });
+    const sale = http.expectOne(r => r.url.endsWith('/sales'));
+    expect(sale.request.headers.get('X-XSRF-TOKEN')).toBe('synthetic-csrf-token-0001');
+    expect(sale.request.headers.get('X-Inktoy-Session')).toBe(original);
+    sale.flush({ id: 1 });
+  });
+  it('never sends the mutation when the session read of the cold start names a different binding', () => {
+    const context = createBoundAuthContext(auth.getSessionId()); let failure: unknown;
+    auth.me(context).subscribe(() => TestBed.inject(SalesService).create(payload, context).subscribe({ error: error => failure = error }));
+    http.expectOne(r => r.url.endsWith('/auth/me')).flush(user);
+    http.expectOne(r => r.url.endsWith('/auth/session'))
+      .flush({ bindingId: renewed, csrfToken: 'synthetic-csrf-token-0001' });
+    http.expectNone(r => r.url.endsWith('/sales'));
+    expect(failure).toBeDefined();
+    expect(auth.getBinding()).toBeNull(); // nothing is adopted silently: the tab retires its views
+    // The server is then asked who this browser is: the answer waits for an explicit decision.
+    http.expectOne(r => r.method === 'GET' && r.url.endsWith('/auth/session'))
+      .flush({ bindingId: renewed, csrfToken: 'synthetic-csrf-token-0001', user });
+    expect(auth.session().phase).toBe('confirming');
+    expect(auth.identityCandidate()?.binding).toBe(renewed);
+    expect(auth.getBinding()).toBeNull();
   });
   it('retains the existing me() contract for ordinary consumers', () => {
     auth.me().subscribe(profile => expect(profile).toStrictEqual(user));
@@ -78,7 +110,7 @@ describe('AuthService credential-bound verification', () => {
 
 
 describe('AuthService login ownership', () => {
-  const storageKey = 'erp_pos_token';
+  const storageKey = 'erp_pos_session:localhost';
   const loginForm = { usernameOrEmail: 'synthetic-user', password: 'synthetic-input' };
   const firstToken = 'synthetic-first-token';
   const secondToken = 'synthetic-second-token';
@@ -125,11 +157,11 @@ describe('AuthService login ownership', () => {
     expect(first.cancelled).toBe(true);
     expect(next).not.toHaveBeenCalled();
     expect(complete).toHaveBeenCalledTimes(1);
-    expect(second.request.body).toEqual(loginForm);
-    second.flush({ accessToken: secondToken });
+    expect(second.request.body).toEqual({ ...loginForm, expectedBinding: null });
+    second.flush({ bindingId: secondToken, csrfToken: 'synthetic-csrf-token-0001' });
     await committed;
 
-    expect(auth.getToken()).toBe(secondToken);
+    expect(auth.getBinding()).toBe(secondToken);
     expect(onCredentialChange.mock.calls).toEqual([[undefined]]);
   });
 
@@ -147,7 +179,7 @@ describe('AuthService login ownership', () => {
     } finally {
       second.unsubscribe();
     }
-    expect(auth.getToken()).toBeNull();
+    expect(auth.getBinding()).toBeNull();
     expect(onCredentialChange).not.toHaveBeenCalled();
   });
 
@@ -160,14 +192,14 @@ describe('AuthService login ownership', () => {
       const request = loginRequest();
 
       localStorage.setItem(storageKey, secondToken);
-      if (result === 'success') request.flush({ accessToken: firstToken });
+      if (result === 'success') request.flush({ bindingId: firstToken, csrfToken: 'synthetic-csrf-token-0001' });
       else request.flush(null, { status: 401, statusText: 'Synthetic denial' });
 
       await settled;
       expect(next).not.toHaveBeenCalled();
       expect(error).not.toHaveBeenCalled();
       expect(complete).toHaveBeenCalledTimes(1);
-      expect(auth.getToken()).toBe(secondToken);
+      expect(auth.getBinding()).toBe(secondToken);
       expect(onCredentialChange).toHaveBeenCalledTimes(1);
     });
   }
@@ -197,13 +229,11 @@ describe('AuthService login ownership', () => {
 
     for (const bearer of [firstToken, firstToken, secondToken]) {
       const committed = firstValueFrom(auth.login(loginForm));
-      loginRequest().flush({ accessToken: bearer });
+      loginRequest().flush({ bindingId: bearer, csrfToken: 'synthetic-csrf-token-0001' });
       await committed;
     }
-    // SEC-SESSION-1C: only the third sign-in replaced a different credential; the repeated bearer replaced nothing.
-    const revoked = http.expectOne(r => r.method === 'POST' && r.url.endsWith('/auth/logout'));
-    expect(revoked.request.headers.get('Authorization')).toBe('Bearer ' + firstToken);
-    revoked.flush(null, { status: 204, statusText: 'No Content' });
+    // SEC-SESSION-1D: the replacement is atomic on the server; the client never revokes the replaced session afterwards.
+    http.expectNone(r => r.method === 'POST' && r.url.endsWith('/auth/logout'));
     auth.logout();
     auth.logout();
     await navigator.locks.request(storageKey, () => {});
@@ -225,7 +255,7 @@ describe('AuthService login ownership', () => {
 
     expect(pending.cancelled).toBe(true);
     expect(onCredentialChange).toHaveBeenCalledTimes(1);
-    expect(auth.getToken()).toBe(secondToken);
+    expect(auth.getBinding()).toBe(secondToken);
   });
 
   it('suppresses login delivery when a notification subscriber logs out synchronously', async () => {
@@ -236,11 +266,11 @@ describe('AuthService login ownership', () => {
     const complete = vi.fn();
 
     const settled = new Promise<void>(resolve => auth.login(loginForm).subscribe({ next, complete: () => { complete(); resolve(); } }));
-    loginRequest().flush({ accessToken: firstToken });
+    loginRequest().flush({ bindingId: firstToken, csrfToken: 'synthetic-csrf-token-0001' });
     await settled;
     await navigator.locks.request(storageKey, () => {});
 
-    expect(auth.getToken()).toBeNull();
+    expect(auth.getBinding()).toBeNull();
     expect(next).not.toHaveBeenCalled();
     expect(complete).toHaveBeenCalledTimes(1);
     expect(onCredentialChange).toHaveBeenCalledTimes(2);
@@ -260,10 +290,10 @@ describe('AuthService login ownership', () => {
     auth.logout();
     const replacement = loginRequest();
     expect(previous.cancelled).toBe(true);
-    replacement.flush({ accessToken: secondToken });
+    replacement.flush({ bindingId: secondToken, csrfToken: 'synthetic-csrf-token-0001' });
     await committed;
 
-    expect(auth.getToken()).toBe(secondToken);
+    expect(auth.getBinding()).toBe(secondToken);
     expect(onCredentialChange).toHaveBeenCalledTimes(2);
   });
 });

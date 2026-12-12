@@ -1,5 +1,6 @@
 package com.erppos.backend.integration;
 
+import static com.erppos.backend.integration.SessionTestSupport.session;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
 
@@ -21,7 +22,7 @@ class PaginationContractIntegrationTest extends AbstractHttpIntegrationTest {
         createProduct(adminToken, categoryId, unitId, suffix, new BigDecimal("12.50"));
 
         mockMvc.perform(get("/api/v2/products")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .param("page", "0")
                         .param("size", "10"))
                 .andExpect(status().isOk())
@@ -33,7 +34,7 @@ class PaginationContractIntegrationTest extends AbstractHttpIntegrationTest {
                 .andExpect(jsonPath("$.content").doesNotExist());
 
         mockMvc.perform(get("/api/v1/products")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .param("page", "0")
                         .param("size", "10"))
                 .andExpect(status().isOk())
@@ -52,7 +53,7 @@ class PaginationContractIntegrationTest extends AbstractHttpIntegrationTest {
         registerInitialStock(adminToken, productId, warehouseId, new BigDecimal("3.00"), "BT-006 v2 stock");
 
         mockMvc.perform(get("/api/v2/inventory/stocks")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .param("productId", String.valueOf(productId))
                         .param("warehouseId", String.valueOf(warehouseId))
                         .param("page", "0")
@@ -68,7 +69,7 @@ class PaginationContractIntegrationTest extends AbstractHttpIntegrationTest {
                 .andExpect(jsonPath("$.content").doesNotExist());
 
         mockMvc.perform(get("/api/v1/inventory/stocks")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .param("productId", String.valueOf(productId))
                         .param("warehouseId", String.valueOf(warehouseId))
                         .param("page", "0")

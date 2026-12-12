@@ -1,5 +1,6 @@
 package com.erppos.backend.integration;
 
+import static com.erppos.backend.integration.SessionTestSupport.session;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.Test;
@@ -66,7 +67,7 @@ class PosMoneyIntegrationTest extends AbstractHttpIntegrationTest {
         money(paid, response.path("paidAmount").decimalValue());
         money(change, response.path("changeAmount").decimalValue());
         MvcResult fetched = mockMvc.perform(get("/api/v1/sales/{id}", saleId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(f.token())))
+                        .with(session(f.token())))
                 .andExpect(status().isOk()).andReturn();
         money(paid, readJson(fetched).path("paidAmount").decimalValue());
         money(change, readJson(fetched).path("changeAmount").decimalValue());
@@ -127,7 +128,7 @@ class PosMoneyIntegrationTest extends AbstractHttpIntegrationTest {
         assertEquals(201, voidable.getResponse().getStatus());
         long voidId = readJson(voidable).path("id").asLong();
         mockMvc.perform(post("/api/v1/sales/{id}/void", voidId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(f.token()))
+                        .with(session(f.token()))
                         .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"Synthetic money QA\"}"))
                 .andExpect(status().isOk());
         assertEquals(201, createSale(f, List.of(new Payment("CARD", 80), new Payment("CASH", 30)))
@@ -165,7 +166,7 @@ class PosMoneyIntegrationTest extends AbstractHttpIntegrationTest {
         MvcResult preparationFailure = prepareSaleFixture(f.token(), payload);
         if (preparationFailure != null) return preparationFailure;
         return mockMvc.perform(post("/api/v1/sales")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(f.token()))
+                        .with(session(f.token()))
                         .contentType(MediaType.APPLICATION_JSON).content(payload.toString())).andReturn();
     }
 
@@ -184,7 +185,7 @@ class PosMoneyIntegrationTest extends AbstractHttpIntegrationTest {
         ObjectNode payload = objectMapper.createObjectNode();
         payload.put("countedAmount", expected);
         MvcResult result = mockMvc.perform(post("/api/v1/cash-registers/{id}/close", f.cash())
-                        .header(HttpHeaders.AUTHORIZATION, bearer(f.token()))
+                        .with(session(f.token()))
                         .contentType(MediaType.APPLICATION_JSON).content(payload.toString()))
                 .andExpect(status().isOk()).andReturn();
         money(expected, readJson(result).path("expectedCashAmount").decimalValue());

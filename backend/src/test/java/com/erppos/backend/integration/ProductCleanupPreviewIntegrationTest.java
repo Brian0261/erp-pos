@@ -1,5 +1,6 @@
 package com.erppos.backend.integration;
 
+import static com.erppos.backend.integration.SessionTestSupport.session;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.AfterEach;
@@ -57,7 +58,7 @@ class ProductCleanupPreviewIntegrationTest extends AbstractHttpIntegrationTest {
         String cajeroToken = login(CAJERO_EMAIL, CAJERO_PASSWORD);
 
         mockMvc.perform(post("/api/v1/admin/test-data-cleanup/products/preview")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(cajeroToken))
+                        .with(session(cajeroToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(previewPayload(999999L).toString()))
                 .andExpect(status().isForbidden());
@@ -73,7 +74,7 @@ class ProductCleanupPreviewIntegrationTest extends AbstractHttpIntegrationTest {
         deactivateProduct(adminToken, productId);
 
         mockMvc.perform(post("/api/v1/admin/test-data-cleanup/products/preview")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(previewPayload(productId).toString()))
                 .andExpect(status().isOk())
@@ -89,7 +90,7 @@ class ProductCleanupPreviewIntegrationTest extends AbstractHttpIntegrationTest {
         String cajeroToken = login(CAJERO_EMAIL, CAJERO_PASSWORD);
 
         mockMvc.perform(post("/api/v1/admin/test-data-cleanup/products/execute")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(cajeroToken))
+                        .with(session(cajeroToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(executePayload(999999L, "ELIMINAR PRUEBAS").toString()))
                 .andExpect(status().isForbidden());
@@ -113,7 +114,7 @@ class ProductCleanupPreviewIntegrationTest extends AbstractHttpIntegrationTest {
         Counts before = snapshotCounts();
 
         mockMvc.perform(post("/api/v1/admin/test-data-cleanup/products/preview")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(previewPayload(targetProductId).toString()))
                 .andExpect(status().isOk())
@@ -135,7 +136,7 @@ class ProductCleanupPreviewIntegrationTest extends AbstractHttpIntegrationTest {
         long saleId = fixture.saleId;
 
         mockMvc.perform(post("/api/v1/admin/test-data-cleanup/products/preview")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(previewPayload(productId).toString()))
                 .andExpect(status().isOk())
@@ -158,7 +159,7 @@ class ProductCleanupPreviewIntegrationTest extends AbstractHttpIntegrationTest {
         deactivateProduct(adminToken, productId);
 
         mockMvc.perform(post("/api/v1/admin/test-data-cleanup/products/preview")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(previewPayload(productId).toString()))
                 .andExpect(status().isOk())
@@ -187,7 +188,7 @@ class ProductCleanupPreviewIntegrationTest extends AbstractHttpIntegrationTest {
         deactivateProduct(adminToken, productId);
 
         mockMvc.perform(post("/api/v1/admin/test-data-cleanup/products/preview")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(previewPayload(productId).toString()))
                 .andExpect(status().isOk())
@@ -212,7 +213,7 @@ class ProductCleanupPreviewIntegrationTest extends AbstractHttpIntegrationTest {
         deactivateProduct(adminToken, targetProductId);
 
         mockMvc.perform(post("/api/v1/admin/test-data-cleanup/products/preview")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(previewPayload(targetProductId).toString()))
                 .andExpect(status().isOk())
@@ -238,7 +239,7 @@ class ProductCleanupPreviewIntegrationTest extends AbstractHttpIntegrationTest {
         deactivateProduct(adminToken, targetProductId);
 
         mockMvc.perform(post("/api/v1/admin/test-data-cleanup/products/preview")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(previewPayload(targetProductId).toString()))
                 .andExpect(status().isOk())
@@ -257,7 +258,7 @@ class ProductCleanupPreviewIntegrationTest extends AbstractHttpIntegrationTest {
         deactivateProduct(adminToken, productId);
 
         mockMvc.perform(post("/api/v1/admin/test-data-cleanup/products/execute")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(executePayload(productId, "ELIMINAR PRUEBAS").toString()))
                 .andExpect(status().isOk())
@@ -280,7 +281,7 @@ class ProductCleanupPreviewIntegrationTest extends AbstractHttpIntegrationTest {
         long productId = createProduct(adminToken, categoryId, unitId, suffix, BigDecimal.valueOf(9.99));
 
         mockMvc.perform(post("/api/v1/admin/test-data-cleanup/products/execute")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(executePayload(productId, "ELIMINAR PRUEBAS").toString()))
                 .andExpect(status().isUnprocessableEntity())
@@ -302,7 +303,7 @@ class ProductCleanupPreviewIntegrationTest extends AbstractHttpIntegrationTest {
         Counts before = snapshotCounts();
 
         mockMvc.perform(post("/api/v1/admin/test-data-cleanup/products/execute")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(executePayload(productId, "BORRAR").toString()))
                 .andExpect(status().isUnprocessableEntity())
@@ -326,7 +327,7 @@ class ProductCleanupPreviewIntegrationTest extends AbstractHttpIntegrationTest {
         deactivateProduct(adminToken, productId);
 
         mockMvc.perform(post("/api/v1/admin/test-data-cleanup/products/execute")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(executePayload(productId, "ELIMINAR PRUEBAS").toString()))
                 .andExpect(status().isOk())
@@ -357,7 +358,7 @@ class ProductCleanupPreviewIntegrationTest extends AbstractHttpIntegrationTest {
         deactivateProduct(adminToken, productId);
 
         mockMvc.perform(post("/api/v1/admin/test-data-cleanup/products/execute")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(executePayload(productId, "ELIMINAR PRUEBAS").toString()))
                 .andExpect(status().isOk())
@@ -379,7 +380,7 @@ class ProductCleanupPreviewIntegrationTest extends AbstractHttpIntegrationTest {
         String adminToken = login(ADMIN_EMAIL, ADMIN_PASSWORD);
 
         mockMvc.perform(post("/api/v1/admin/test-data-cleanup/products/execute")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(previewPayload(999999L).toString()))
                 .andExpect(status().isBadRequest())
@@ -393,7 +394,7 @@ class ProductCleanupPreviewIntegrationTest extends AbstractHttpIntegrationTest {
         payload.put("confirmationText", "ELIMINAR PRUEBAS");
 
         mockMvc.perform(post("/api/v1/admin/test-data-cleanup/products/execute")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload.toString()))
                 .andExpect(status().isUnprocessableEntity())
@@ -406,7 +407,7 @@ class ProductCleanupPreviewIntegrationTest extends AbstractHttpIntegrationTest {
         Counts before = snapshotCounts();
 
         mockMvc.perform(post("/api/v1/admin/test-data-cleanup/products/execute")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(executePayload(999999L, "ELIMINAR PRUEBAS").toString()))
                 .andExpect(status().isUnprocessableEntity())
@@ -433,7 +434,7 @@ class ProductCleanupPreviewIntegrationTest extends AbstractHttpIntegrationTest {
         Counts before = snapshotCounts();
 
         mockMvc.perform(post("/api/v1/admin/test-data-cleanup/products/execute")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(executePayload(targetProductId, "ELIMINAR PRUEBAS").toString()))
                 .andExpect(status().isUnprocessableEntity())
@@ -460,7 +461,7 @@ class ProductCleanupPreviewIntegrationTest extends AbstractHttpIntegrationTest {
         Counts before = snapshotCounts();
 
         mockMvc.perform(post("/api/v1/admin/test-data-cleanup/products/execute")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(executePayload(targetProductId, "ELIMINAR PRUEBAS").toString()))
                 .andExpect(status().isUnprocessableEntity())
@@ -491,7 +492,7 @@ class ProductCleanupPreviewIntegrationTest extends AbstractHttpIntegrationTest {
         Counts before = snapshotCounts();
 
         mockMvc.perform(post("/api/v1/admin/test-data-cleanup/products/execute")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(executePayload(targetProductId, "ELIMINAR PRUEBAS").toString()))
                 .andExpect(status().isUnprocessableEntity())
@@ -514,7 +515,7 @@ class ProductCleanupPreviewIntegrationTest extends AbstractHttpIntegrationTest {
         Counts before = snapshotCounts();
 
         mockMvc.perform(post("/api/v1/admin/test-data-cleanup/products/execute")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(executePayload(productId, "ELIMINAR PRUEBAS").toString()))
                 .andExpect(status().isUnprocessableEntity())
@@ -549,7 +550,7 @@ class ProductCleanupPreviewIntegrationTest extends AbstractHttpIntegrationTest {
         long balancesBefore = countByColumn("stock_balances", "product_id", productId);
 
         mockMvc.perform(post("/api/v1/admin/test-data-cleanup/products/execute")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(executePayload(productId, "ELIMINAR PRUEBAS").toString()))
                 .andExpect(status().isOk())
@@ -592,7 +593,7 @@ class ProductCleanupPreviewIntegrationTest extends AbstractHttpIntegrationTest {
 
     private void deactivateProduct(String token, long productId) throws Exception {
         mockMvc.perform(delete("/api/v1/products/{id}", productId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(token)))
+                        .with(session(token)))
                 .andExpect(status().isNoContent());
     }
 
@@ -616,7 +617,7 @@ class ProductCleanupPreviewIntegrationTest extends AbstractHttpIntegrationTest {
         org.junit.jupiter.api.Assertions.assertNull(prepareSaleFixture(token, payload), "Synthetic cleanup sale must be durably prepared");
 
         MvcResult result = mockMvc.perform(post("/api/v1/sales")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(token))
+                        .with(session(token))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload.toString()))
                 .andExpect(status().isCreated())
@@ -631,7 +632,7 @@ class ProductCleanupPreviewIntegrationTest extends AbstractHttpIntegrationTest {
         payload.put("name", "Proveedor QA " + suffix);
 
         MvcResult result = mockMvc.perform(post("/api/v1/suppliers")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(token))
+                        .with(session(token))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload.toString()))
                 .andExpect(status().isCreated())
@@ -653,7 +654,7 @@ class ProductCleanupPreviewIntegrationTest extends AbstractHttpIntegrationTest {
         }
 
         MvcResult result = mockMvc.perform(post("/api/v1/purchase-orders")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(token))
+                        .with(session(token))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload.toString()))
                 .andExpect(status().isCreated())
@@ -670,7 +671,7 @@ class ProductCleanupPreviewIntegrationTest extends AbstractHttpIntegrationTest {
 
     private void approvePurchaseOrder(String token, long purchaseOrderId) throws Exception {
         mockMvc.perform(post("/api/v1/purchase-orders/{id}/approve", purchaseOrderId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(token)))
+                        .with(session(token)))
                 .andExpect(status().isOk());
     }
 
@@ -684,7 +685,7 @@ class ProductCleanupPreviewIntegrationTest extends AbstractHttpIntegrationTest {
         }
 
         mockMvc.perform(post("/api/v1/purchase-orders/{id}/receive", purchaseOrderId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(token))
+                        .with(session(token))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload.toString()))
                 .andExpect(status().isOk());

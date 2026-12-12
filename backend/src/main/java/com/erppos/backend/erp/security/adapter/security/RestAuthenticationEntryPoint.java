@@ -2,59 +2,56 @@ package com.erppos.backend.erp.security.adapter.security;
 
 import java.io.IOException;
 
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.MediaType;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.stereotype.Component;
-
-import com.erppos.backend.erp.shared.adapter.rest.ApiError;
-import com.erppos.backend.erp.shared.adapter.rest.ErrorResponseFactory;
-import com.fasterxml.jackson.databind.ObjectMapper;
 
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 
 /**
- * Responde segun la causa marcada por el filtro: 401 (sin credenciales o credencial no admisible, con
- * WWW-Authenticate de RFC 6750), 503 (almacen de sesiones no disponible) o 500 (defecto). Cuerpos genericos
- * (no revelan la causa) y {@code Cache-Control: no-store}.
+ * Responde segun la causa marcada por el filtro: 401 (sin credencial o credencial no admisible), 503 (almacen de
+ * sesiones no disponible) o 500 (defecto). Cuerpos genericos con un codigo estable; solo el bootstrap
+ * ({@code GET /api/v1/auth/session}) distingue ausente/invalida/terminada/sustituida, y nunca revela datos de otra
+ * sesion. Sin {@code Set-Cookie} (invariante I-1) y con {@code Cache-Control: no-store}. La peticion no llego al
+ * controlador: {@code X-Inktoy-Auth-Outcome: not-applied}.
  */
 @Component
 public class RestAuthenticationEntryPoint implements AuthenticationEntryPoint {
 
-    private final ObjectMapper objectMapper;
-    private final ErrorResponseFactory errorResponseFactory;
+    private final AuthErrorWriter writer;
 
-    public RestAuthenticationEntryPoint(ObjectMapper objectMapper, ErrorResponseFactory errorResponseFactory) {
-        this.objectMapper = objectMapper;
-        this.errorResponseFactory = errorResponseFactory;
+    public RestAuthenticationEntryPoint(AuthErrorWriter writer) {
+        this.writer = writer;
     }
 
     @Override
     public void commence(HttpServletRequest request, HttpServletResponse response, AuthenticationException authException)
             throws IOException, ServletException {
         AuthFailure failure = AuthFailure.of(request);
-        HttpStatus status;
-        String message;
+        boolean bootstrap = AuthHttp.SESSION_PATH.equals(AuthHttp.pathOf(request));
+        HttpStatus status = HttpStatus.UNAUTHORIZED;
+        String code = "UNAUTHORIZED";
+        String message = "Unauthorized";
         if (failure == AuthFailure.UNAVAILABLE) {
             status = HttpStatus.SERVICE_UNAVAILABLE;
+            code = "AUTH_UNAVAILABLE";
             message = "Session verification unavailable";
         } else if (failure == AuthFailure.ERROR) {
             status = HttpStatus.INTERNAL_SERVER_ERROR;
+            code = "INTERNAL_ERROR";
             message = "Unexpected error";
-        } else {
-            status = HttpStatus.UNAUTHORIZED;
-            message = "Unauthorized";
-            response.setHeader(HttpHeaders.WWW_AUTHENTICATE,
-                    failure == AuthFailure.INVALID_TOKEN ? "Bearer error=\"invalid_token\"" : "Bearer");
+        } else if (failure == AuthFailure.LEGACY_CREDENTIAL) {
+            code = "LEGACY_CREDENTIAL_REJECTED";
+        } else if (failure == AuthFailure.AMBIGUOUS) {
+            code = "AMBIGUOUS_CREDENTIAL";
+        } else if (bootstrap) {
+            code = failure == null ? "NO_CREDENTIAL"
+                    : failure == AuthFailure.SUPERSEDED ? "CREDENTIAL_SUPERSEDED"
+                    : failure == AuthFailure.ENDED ? "CREDENTIAL_ENDED" : "CREDENTIAL_INVALID";
         }
-        ApiError apiError = errorResponseFactory.build(request, status, message);
-        response.setStatus(status.value());
-        response.setHeader(HttpHeaders.CACHE_CONTROL, "no-store");
-        response.setContentType(MediaType.APPLICATION_JSON_VALUE);
-        objectMapper.writeValue(response.getOutputStream(), apiError);
+        writer.write(request, response, status, code, message, AuthHttp.NOT_APPLIED);
     }
 }

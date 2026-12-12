@@ -1,5 +1,6 @@
 package com.erppos.backend.integration;
 
+import static com.erppos.backend.integration.SessionTestSupport.session;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -49,16 +50,18 @@ class AuthAuditLoggingIntegrationTest extends AbstractSessionIntegrationTest {
         UUID user = newUser(true);
         String username = "s1c-" + user;
         String password = "synthetic-" + user;
-        String token = new ObjectMapper().readTree(mockMvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON)
-                .content("{\"usernameOrEmail\":\"" + username + "\",\"password\":\"" + password + "\"}")).andReturn().getResponse().getContentAsString())
-                .path("accessToken").asText();
+        String token = SessionTestSupport.login(mockMvc, username, password);
+        SessionTestSupport.Handle parts = SessionTestSupport.Handle.parse(token);
+        String secret = parts.cookie().substring(parts.cookie().lastIndexOf('.') + 1);
+        String tampered = new SessionTestSupport.Handle(parts.cookie().substring(0, parts.cookie().length() - 1)
+                + (parts.cookie().endsWith("A") ? "B" : "A"), parts.binding(), parts.csrf()).value(); // mismo selector, verificador distinto
         UUID sid = jdbc.queryForObject("select id from auth_sessions where user_id=?", UUID.class, user);
-        mockMvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON)
+        mockMvc.perform(post("/api/v1/auth/login").header("Origin", SessionTestSupport.ORIGIN).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"usernameOrEmail\":\"" + username + "\",\"password\":\"wrong-" + password + "\"}"));
-        mockMvc.perform(get("/api/v1/auth/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + token));
-        mockMvc.perform(get("/api/v1/auth/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + token + "tampered"));
-        mockMvc.perform(post("/api/v1/auth/logout").header(HttpHeaders.AUTHORIZATION, "Bearer " + token));
-        mockMvc.perform(get("/api/v1/auth/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + token));
+        mockMvc.perform(get("/api/v1/auth/me").with(session(token)));
+        mockMvc.perform(get("/api/v1/auth/me").with(session(tampered)));
+        mockMvc.perform(post("/api/v1/auth/logout").with(session(token)));
+        mockMvc.perform(get("/api/v1/auth/me").with(session(token)));
 
         List<String> lines = appender.list.stream().map(e -> e.getFormattedMessage() + throwableText(e)).toList();
         String all = String.join("\n", lines);
@@ -68,8 +71,8 @@ class AuthAuditLoggingIntegrationTest extends AbstractSessionIntegrationTest {
         assertTrue(all.contains("event=login outcome=rejected reason=BAD_CREDENTIALS"));
         assertTrue(all.contains("event=session_revoked actorUserId=" + user + " affectedUserId=" + user + " sessionRef=" + sessionRef + " effective=true reason=LOGOUT"));
         assertTrue(all.contains("event=admission outcome=rejected cause=REVOKED"));
-        assertTrue(all.contains("event=admission outcome=rejected cause=INVALID_TOKEN"));
-        for (String forbidden : new String[]{token, token.split("\\.")[1], "Bearer ", "Authorization", password, "wrong-" + password, username,
+        assertTrue(all.contains("event=admission outcome=rejected cause=TOKEN_MISMATCH"));
+        for (String forbidden : new String[]{parts.cookie(), secret, parts.csrf(), parts.binding(), tampered, "Bearer ", "Authorization", "Set-Cookie", password, "wrong-" + password, username,
                 username + "@synthetic.invalid", sid.toString()}) {
             List<String> offenders = appender.list.stream().filter(e -> (e.getFormattedMessage() + throwableText(e)).contains(forbidden))
                     .map(e -> e.getLoggerName() + ": " + e.getFormattedMessage().replace(forbidden, "<REDACTED>")).distinct().toList();

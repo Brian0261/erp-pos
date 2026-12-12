@@ -1,5 +1,6 @@
 package com.erppos.backend.integration;
 
+import static com.erppos.backend.integration.SessionTestSupport.session;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.persistence.EntityManagerFactory;
@@ -445,7 +446,7 @@ class SalesListV2IntegrationTest {
     }
 
     private static MockHttpServletRequestBuilder request(Actor actor, String path) {
-        return get(path).header(HttpHeaders.AUTHORIZATION, "Bearer " + actor.token());
+        return get(path).with(session(actor.token()));
     }
 
     private static void assertPage(JsonNode response, int page, int size, long total, int pages, List<Long> expected) {
@@ -481,9 +482,9 @@ class SalesListV2IntegrationTest {
                 values(?,now(),now(),0,'CLOSED') returning id
                 """, Long.class, id);
         var payload = json.createObjectNode().put("usernameOrEmail", email).put("password", secret);
-        var login = http.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON)
+        var login = http.perform(post("/api/v1/auth/login").header("Origin", SessionTestSupport.ORIGIN).contentType(MediaType.APPLICATION_JSON)
                         .content(payload.toString())).andExpect(status().isOk()).andReturn();
-        return new Actor(username, cash, body(login.getResponse().getContentAsString()).path("accessToken").asText());
+        return new Actor(username, cash, SessionTestSupport.handleOf(login));
     }
 
     private long sale(Actor owner, String number, String soldAt, String saleStatus) {

@@ -1,5 +1,6 @@
 package com.erppos.backend.integration;
 
+import static com.erppos.backend.integration.SessionTestSupport.session;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -68,15 +69,13 @@ class AuthSessionPoolExhaustionIntegrationTest extends AbstractSessionIntegratio
         assertEquals(30_000L, new com.zaxxer.hikari.HikariConfig().getConnectionTimeout(), "library default acquisition timeout (productive)");
         assertEquals(10, new com.zaxxer.hikari.HikariConfig().getMaximumPoolSize(), "library default pool size (productive)");
         UUID user = newUser(true);
-        String token = json.readTree(mockMvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"usernameOrEmail\":\"s1c-" + user + "\",\"password\":\"synthetic-" + user + "\"}"))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).path("accessToken").asText();
+        String token = SessionTestSupport.login(mockMvc, "s1c-" + user, "synthetic-" + user);
         int sessionsBefore = jdbc.queryForObject("select count(*) from auth_sessions where user_id=?", Integer.class, user);
 
         try (Connection first = dataSource.getConnection(); Connection second = dataSource.getConnection()) {
             // Admission (every protected request) waits for the connection, then answers 503 explicitly: never 401, never 200.
             long started = System.nanoTime();
-            MvcResult protectedRead = mockMvc.perform(get("/api/v1/auth/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+            MvcResult protectedRead = mockMvc.perform(get("/api/v1/auth/me").with(session(token)))
                     .andExpect(status().isServiceUnavailable()).andReturn();
             Duration waited = Duration.ofNanos(System.nanoTime() - started);
             assertTrue(waited.compareTo(ACQUISITION_TIMEOUT.minusMillis(300)) >= 0,
@@ -86,13 +85,13 @@ class AuthSessionPoolExhaustionIntegrationTest extends AbstractSessionIntegratio
 
             // A commercial write never reaches its controller: admission fails first (no validation, no side effects).
             mockMvc.perform(post("/api/v1/sales").contentType(MediaType.APPLICATION_JSON).content("{}")
-                            .header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+                            .with(session(token)))
                     .andExpect(status().isServiceUnavailable());
             // Logout cannot be confirmed: 503, and the session is NOT revoked (checked through an independent connection).
-            mockMvc.perform(post("/api/v1/auth/logout").header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+            mockMvc.perform(post("/api/v1/auth/logout").with(session(token)))
                     .andExpect(status().isServiceUnavailable());
             // A new login cannot create a session half-way: it answers 503 without issuing a credential.
-            String loginBody = mockMvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON)
+            String loginBody = mockMvc.perform(post("/api/v1/auth/login").header("Origin", SessionTestSupport.ORIGIN).contentType(MediaType.APPLICATION_JSON)
                             .content("{\"usernameOrEmail\":\"s1c-" + user + "\",\"password\":\"synthetic-" + user + "\"}"))
                     .andExpect(status().isServiceUnavailable()).andReturn().getResponse().getContentAsString();
             assertFalse(loginBody.contains("accessToken"));
@@ -106,9 +105,9 @@ class AuthSessionPoolExhaustionIntegrationTest extends AbstractSessionIntegratio
         }
 
         // Pool released: the same credential is admitted again and nothing stays blocked.
-        mockMvc.perform(get("/api/v1/auth/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + token)).andExpect(status().isOk());
-        mockMvc.perform(post("/api/v1/auth/logout").header(HttpHeaders.AUTHORIZATION, "Bearer " + token)).andExpect(status().isNoContent());
-        mockMvc.perform(get("/api/v1/auth/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + token)).andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/v1/auth/me").with(session(token))).andExpect(status().isOk());
+        mockMvc.perform(post("/api/v1/auth/logout").with(session(token))).andExpect(status().isNoContent());
+        mockMvc.perform(get("/api/v1/auth/me").with(session(token))).andExpect(status().isUnauthorized());
     }
 
     // ---------- P2 (PR #92): la vigencia se evalua con el instante posterior a la lectura de la sesion ----------
@@ -117,9 +116,7 @@ class AuthSessionPoolExhaustionIntegrationTest extends AbstractSessionIntegratio
             + "\"payments\":[{\"paymentMethod\":\"CASH\",\"amount\":1.00}],\"operationId\":\"00000000-0000-4000-8000-000000000001\",\"confirmedTotal\":1.00}";
 
     private String loginToken(UUID user) throws Exception {
-        return json.readTree(mockMvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"usernameOrEmail\":\"s1c-" + user + "\",\"password\":\"synthetic-" + user + "\"}"))
-                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).path("accessToken").asText();
+        return SessionTestSupport.login(mockMvc, "s1c-" + user, "synthetic-" + user);
     }
 
     /**
@@ -153,7 +150,7 @@ class AuthSessionPoolExhaustionIntegrationTest extends AbstractSessionIntegratio
 
     private static org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder commercialWrite(String token) {
         return post("/api/v1/sales").contentType(MediaType.APPLICATION_JSON).content(SYNTHETIC_SALE)
-                .header(HttpHeaders.AUTHORIZATION, "Bearer " + token);
+                .with(session(token));
     }
 
     @Test
@@ -204,7 +201,7 @@ class AuthSessionPoolExhaustionIntegrationTest extends AbstractSessionIntegratio
         clock.set(started);
 
         MvcResult result = requestWhileAdmissionWaitsForAConnection(
-                get("/api/v1/units").header(HttpHeaders.AUTHORIZATION, "Bearer " + token), afterTheWait);
+                get("/api/v1/units").with(session(token)), afterTheWait);
 
         assertEquals(200, result.getResponse().getStatus(), "positive control: the wait alone never rejects a valid credential");
         verify(spyStore).touch(sid);

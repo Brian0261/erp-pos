@@ -27,7 +27,14 @@ services:
       DB_NAME: ${DB_NAME}
       DB_USER: ${DB_USER}
       DB_PASSWORD: ${DB_PASSWORD}
-      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:4200,http://127.0.0.1:4200}
+      # SEC-SESSION-1D (sin CORS ni JWT): el navegador llega por el proxy del frontend (mismo origen) a un host dedicado.
+      APP_DEPLOYMENT_PROFILE: ${APP_DEPLOYMENT_PROFILE:-local}
+      AUTH_ENVIRONMENT: ${AUTH_ENVIRONMENT:-local}
+      ERP_PUBLIC_ORIGIN: ${ERP_PUBLIC_ORIGIN:-http://erp.localhost:4200}
+      AUTH_THROTTLE_KEY: ${AUTH_THROTTLE_KEY:?AUTH_THROTTLE_KEY es obligatoria (>= 32 bytes aleatorios; openssl rand -base64 32)}
+      # Detras de nginx (red de contenedores): solo ese salto es de confianza y nginx sobrescribe X-Forwarded-For.
+      CLIENT_ADDRESS_MODE: ${CLIENT_ADDRESS_MODE:-trusted-proxy}
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-172.16.0.0/12}
       HARDEN_DEFAULT_SEED_USERS: ${HARDEN_DEFAULT_SEED_USERS:-false}
       HARDEN_DEFAULT_SEED_USERS_INCLUDE_ADMIN: ${HARDEN_DEFAULT_SEED_USERS_INCLUDE_ADMIN:-false}
     ports:

@@ -1,5 +1,6 @@
 package com.erppos.backend.integration;
 
+import static com.erppos.backend.integration.SessionTestSupport.session;
 import com.erppos.backend.erp.ecommerce.application.usecase.CreateProductOnlineProfileCommand;
 import com.erppos.backend.erp.ecommerce.application.usecase.EcommerceCatalogUseCase;
 import com.erppos.backend.erp.ecommerce.domain.model.EcommerceOnlineCategory;
@@ -172,7 +173,7 @@ class StorefrontPublicSitemapIntegrationTest extends AbstractHttpIntegrationTest
         profilePayload.put("brandAbsencePolicy", "GENERIC");
 
         mockMvc.perform(put("/api/v1/ecommerce-admin/products/{productId}/online-profile", product.productId())
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(profilePayload.toString()))
                 .andExpect(status().isOk());
@@ -185,7 +186,7 @@ class StorefrontPublicSitemapIntegrationTest extends AbstractHttpIntegrationTest
         seoPayload.put("indexable", indexableSeo);
 
         mockMvc.perform(put("/api/v1/ecommerce-admin/products/{productId}/seo", product.productId())
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(seoPayload.toString()))
                 .andExpect(status().isOk());
@@ -199,13 +200,13 @@ class StorefrontPublicSitemapIntegrationTest extends AbstractHttpIntegrationTest
         assetPayload.put("displayOrder", 0);
 
         mockMvc.perform(put("/api/v1/ecommerce-admin/products/{productId}/primary-asset", product.productId())
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(assetPayload.toString()))
                 .andExpect(status().isOk());
 
         mockMvc.perform(post("/api/v1/ecommerce-admin/products/{productId}/publish", product.productId())
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk());
 
@@ -221,7 +222,7 @@ class StorefrontPublicSitemapIntegrationTest extends AbstractHttpIntegrationTest
             updatePayload.put("active", false);
 
             mockMvc.perform(put("/api/v1/products/{id}", product.productId())
-                            .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                            .with(session(adminToken))
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(updatePayload.toString()))
                     .andExpect(status().isOk());
@@ -240,7 +241,7 @@ class StorefrontPublicSitemapIntegrationTest extends AbstractHttpIntegrationTest
         profilePayload.put("brandAbsencePolicy", "GENERIC");
 
         mockMvc.perform(put("/api/v1/ecommerce-admin/products/{productId}/online-profile", product.productId())
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(profilePayload.toString()))
                 .andExpect(status().isOk());

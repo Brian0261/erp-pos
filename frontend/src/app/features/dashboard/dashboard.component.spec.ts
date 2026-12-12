@@ -64,7 +64,7 @@ describe('Dashboard server-authoritative day', () => {
     };
     type Args = ConstructorParameters<typeof DashboardComponent>;
     page = new DashboardComponent(
-      { credentialChanges$: EMPTY, getSessionId: () => token, requestCredential: () => ({ owner: token, token: token }) } as unknown as AuthService,
+      { credentialChanges$: EMPTY, getSessionId: () => token, requestCredential: () => ({ owner: token, binding: token, csrf: 'synthetic-csrf-token-0001' }) } as unknown as AuthService,
       sales as unknown as SalesService,
       {} as Args[2], {} as Args[3], {} as Args[4], {} as Args[5], {} as Args[6], {} as Args[7],
       {
@@ -232,7 +232,7 @@ describe('Dashboard server-authoritative day', () => {
 });
 
 describe('Dashboard view ownership and read contracts', () => {
-  const key = 'erp_pos_token';
+  const key = 'erp_pos_session:localhost';
   const a = 'synthetic-s10-a', b = 'synthetic-s10-b';
   const me = '/auth/me';
   const profile = (username: string, role: string) => ({ id: username, username, email: 'qa@example.invalid', roles: [role] });
@@ -292,7 +292,7 @@ describe('Dashboard view ownership and read contracts', () => {
   const fail = (request: TestRequest, status: number) => request.flush(null, { status, statusText: 'Respuesta sintética' });
   const owns = (request: TestRequest, actor: string) =>
     request.request.context.get(BOUND_AUTH_CREDENTIALS)?.sessionId === TestBed.inject(AuthService).getSessionId() &&
-    request.request.headers.get('Authorization') === 'Bearer ' + actor;
+    request.request.headers.get('X-Inktoy-Session') === actor;
 
   function shift(next: string | null) {
     const previous = localStorage.getItem(key);
@@ -415,7 +415,7 @@ describe('Dashboard view ownership and read contracts', () => {
     const current = get(me);
     current.flush(profile(b, 'ALMACENERO'));
     harness.detectChanges();
-    expect(TestBed.inject(AuthService).getToken()).toBe(b);
+    expect(TestBed.inject(AuthService).getBinding()).toBe(b);
     expect(root.textContent).not.toContain('Sin apertura');
     expect(view.visibleKpis).toEqual([]);
     expect(old.quotes.cancelled && old.billing.cancelled && ranking.cancelled && sales.cancelled && today.cancelled).toBe(true);
@@ -446,7 +446,7 @@ describe('Dashboard view ownership and read contracts', () => {
     get(me).flush(profile(a, 'ADMIN'));
     fixture.detectChanges();
     const cancelled = http.match(r => r.url.endsWith('/sales') || r.url.endsWith('/sales/today'));
-    expect(cancelled.every(r => r.cancelled && r.request.headers.get('Authorization') === 'Bearer ' + a)).toBe(true);
+    expect(cancelled.every(r => r.cancelled && r.request.headers.get('X-Inktoy-Session') === a)).toBe(true);
     http.expectNone(r => Object.values(auxiliary).some(url => r.url.endsWith(url)));
     expect(view.visibleKpis).toEqual([]);
   });
@@ -537,7 +537,7 @@ describe('Dashboard view ownership and read contracts', () => {
       const req = get(sample.url);
       const params = req.request.params;
       expect(Object.fromEntries(params.keys().map(k => [k, params.get(k)]))).toEqual(sample.expected);
-      expect(req.request.headers.get('Authorization') === 'Bearer ' + a).toBe(true);
+      expect(req.request.headers.get('X-Inktoy-Session') === a).toBe(true);
       expect(req.request.context.get(BOUND_AUTH_CREDENTIALS)?.sessionId ?? null).toBe(bound ? owner : null);
       expect(req.request.body).toBeNull();
       req.flush(sample.response);

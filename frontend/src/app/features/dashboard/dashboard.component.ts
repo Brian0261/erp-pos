@@ -26,6 +26,7 @@ import { ReportsService } from "../reports/data/reports.service";
 import { CashRegisterService } from "../sales/data/cash-register.service";
 import { SaleResponse, TodaySalesResponse } from "../sales/data/sales.models";
 import { SalesService } from "../sales/data/sales.service";
+import { SESSION_MARKER_KEY } from '../../core/auth/session-marker';
 
 type DashboardKpiTone = "primary" | "accent" | "warning" | "neutral";
 
@@ -915,7 +916,7 @@ export class DashboardComponent implements OnInit, OnDestroy, DoCheck {
     if (this.destroyed || this.viewExpired || !this.viewCredential) return;
     const current = this.readCredential();
     if (current !== this.viewCredential || (event?.storageArea === localStorage
-      && (event.key === null || event.key === "erp_pos_token"))) {
+      && (event.key === null || event.key === SESSION_MARKER_KEY))) {
       this.retireView("La sesión cambió. Vuelve a abrir Inicio.");
     }
   }

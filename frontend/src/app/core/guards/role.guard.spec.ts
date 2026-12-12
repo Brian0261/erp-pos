@@ -29,7 +29,7 @@ class ReplacementStub {}
 @Component({ selector: "s1-no-roles", template: "<p>No roles stub</p>" })
 class NoRolesStub {}
 
-const storageKey = "erp_pos_token";
+const storageKey = 'erp_pos_session:localhost';
 const isProfile = (r: HttpRequest<unknown>) => r.method === "GET" && r.url.endsWith("/auth/me");
 const profileWith = (roles: string[]): UserProfile => ({
   id: "synthetic-actor", username: "synthetic-user", email: "actor@example.invalid", roles,
@@ -126,7 +126,7 @@ describe("roleGuard session isolation", () => {
   }
 
   function credentialIs(expected: string | null) {
-    expect(auth.getToken()).toBe(expected);
+    expect(auth.getBinding()).toBe(expected);
   }
 
   async function mount(active = true) {
@@ -145,7 +145,7 @@ describe("roleGuard session isolation", () => {
     requestReached = undefined;
     expect(begun).toBe(true);
     const request = http.expectOne(isProfile);
-    expect(request.request.headers.get("Authorization") === "Bearer " + expectedCredential).toBe(true);
+    expect(request.request.headers.get('X-Inktoy-Session') === expectedCredential).toBe(true);
     expect(request.request.body).toBeNull();
     return { request, navigation };
   }
@@ -321,7 +321,7 @@ describe("roleGuard session isolation", () => {
     show("/login", "Login stub");
     expect(logout.mock.calls.map(call => call[0])).toEqual(["ended"]);
     expect(router.lastSuccessfulNavigation()?.extras.state?.["sessionNotice"]).toBe("Tu sesión terminó. Vuelve a iniciar sesión.");
-    expect(auth.getToken()).toBeNull();
+    expect(auth.getBinding()).toBeNull();
     // Local retirement only: a server 401 never triggers a remote logout.
     http.expectNone(r => r.url.endsWith("/auth/logout"));
   });

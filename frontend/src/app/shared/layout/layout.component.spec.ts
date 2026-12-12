@@ -1,3 +1,4 @@
+import '../../core/auth/testing/csrf-contract';
 import { page as browserPage } from 'vitest/browser';
 import { HttpClient, provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
@@ -32,7 +33,7 @@ const login = routes.find(route => route.path === 'login')!;
 const lowStock = shell.children!.find(route => route.path === 'reportes/stock-bajo')!;
 const pos = shell.children!.find(route => route.path === 'pos')!;
 const createOrder = shell.children!.find(route => route.path === 'compras/ordenes/nueva')!;
-const storageKey = 'erp_pos_token';
+const storageKey = 'erp_pos_session:localhost';
 const preferenceKeys = ['erp_pos_sidebar_mode', 'erp_pos_sidebar_groups', 'erp_pos_theme'];
 const a = 'synthetic-layout-a';
 const b = 'synthetic-layout-b';
@@ -41,6 +42,12 @@ const profile = (username: string, role: string) => ({
 });
 const me = (request: { url: string }) => request.url.endsWith('/auth/me');
 const isLogout = (request: { url: string }) => request.url.endsWith('/auth/logout');
+/** The menu closed a session this tab never verified: the CSRF token is learned first with one exact session read. */
+const learnCsrf = (http: HttpTestingController, binding: string) => {
+  const read = http.expectOne(r => r.method === 'GET' && r.url.endsWith('/auth/session'));
+  expect(read.request.headers.get('X-Inktoy-Session')).toBe(binding);
+  read.flush({ bindingId: binding, csrfToken: 'synthetic-csrf-token-0001' });
+};
 
 describe('Layout profile session ownership', () => {
   let savedStorage: Map<string, string | null>;
@@ -92,6 +99,7 @@ describe('Layout profile session ownership', () => {
     } finally {
       TestBed.resetTestingModule();
       vi.restoreAllMocks();
+      localStorage.removeItem('erp_pos_logout_pending:localhost');
       for (const [key, value] of savedStorage) {
         if (value === null) localStorage.removeItem(key);
         else localStorage.setItem(key, value);
@@ -113,7 +121,7 @@ describe('Layout profile session ownership', () => {
   function request(owner: string) {
     const found = http.expectOne(me);
     expect(found.request.method).toBe('GET');
-    expect(found.request.headers.get('Authorization')).toBe('Bearer ' + owner);
+    expect(found.request.headers.get('X-Inktoy-Session')).toBe(owner);
     return found;
   }
 
@@ -230,7 +238,7 @@ describe('Layout profile session ownership', () => {
         expect(layout().currentUser).toBeNull();
         expect(layout().primaryRole).toBe('N/A');
         expect(cleanup).not.toHaveBeenCalled();
-        expect(auth.getToken()).toBe(b);
+        expect(auth.getBinding()).toBe(b);
         expect(router.url).toBe('/dashboard');
       });
       window.dispatchEvent(new Event('resize'));
@@ -277,7 +285,7 @@ describe('Layout profile session ownership', () => {
       event => event instanceof NavigationEnd && event.urlAfterRedirects === '/login',
     )));
     current.flush(null, { status: 401, statusText: 'Synthetic current denial' });
-    expect(auth.getToken()).toBeNull();
+    expect(auth.getBinding()).toBeNull();
     expect(cleanup).not.toHaveBeenCalled();
     await routed;
     expect(router.url).toBe('/login');
@@ -293,24 +301,25 @@ describe('Layout profile session ownership', () => {
     retired.logoutFromMenu();
     await routed;
     expect(pending.cancelled).toBe(true);
-    expect(auth.getToken()).toBeNull();
+    expect(auth.getBinding()).toBeNull();
     expect(cleanup).not.toHaveBeenCalled();
     // SEC-SESSION-1C deliberate contract change: the menu now also revokes the closed session on the server.
+    learnCsrf(http, a);
     const revocation = http.expectOne(isLogout);
     expect(revocation.request.method).toBe('POST');
-    expect(revocation.request.headers.get('Authorization')).toBe('Bearer ' + a);
+    expect(revocation.request.headers.get('X-Inktoy-Session')).toBe(a);
     revocation.flush(null, { status: 204, statusText: 'No Content' });
 
     const signedIn = firstValueFrom(auth.login({ usernameOrEmail: b, password: 'synthetic-password' }));
     const post = http.expectOne(r => r.method === 'POST' && r.url.endsWith('/auth/login'));
-    post.flush({ accessToken: b });
+    post.flush({ bindingId: b, csrfToken: 'synthetic-csrf-token-0001' });
     await signedIn;
     await harness.navigateByUrl('/dashboard');
     expect(layout()).not.toBe(retired);
     request(b).flush(profile(b, 'ALMACENERO'));
     await harness.fixture.whenStable();
     expect(visible()).toBe(b);
-    expect(auth.getToken()).toBe(b);
+    expect(auth.getBinding()).toBe(b);
     expect(cleanup).not.toHaveBeenCalled();
   });
 
@@ -323,11 +332,12 @@ describe('Layout profile session ownership', () => {
     layout().logoutFromMenu();
     await routed;
     expect(pending.cancelled).toBe(true);
+    learnCsrf(http, a);
     const revocation = http.expectOne(isLogout);
-    expect(revocation.request.headers.get('Authorization')).toBe('Bearer ' + a);
+    expect(revocation.request.headers.get('X-Inktoy-Session')).toBe(a);
     expect(revocation.request.body).toBeNull();
     expect(auth.logoutMessage()).toBe('Cerrando la sesión en el servidor…');
-    expect(auth.getToken()).toBeNull();
+    expect(auth.getBinding()).toBeNull();
     revocation.flush(null, { status: 204, statusText: 'No Content' });
     expect(auth.logoutMessage()).toBe('Sesión cerrada.');
     await harness.fixture.whenStable();
@@ -346,7 +356,7 @@ describe('Layout profile session ownership', () => {
     http.expectNone(isLogout);
     expect(auth.logoutMessage()).toBeNull();
     expect(localStorage.getItem(storageKey)).toBe(b);
-    expect(auth.getToken()).toBe(b);
+    expect(auth.getBinding()).toBe(b);
     expect(pending.cancelled).toBe(true);
     request(b).flush(profile(b, 'ALMACENERO'));
     await harness.fixture.whenStable();
@@ -356,36 +366,24 @@ describe('Layout profile session ownership', () => {
     expect(cleanup).not.toHaveBeenCalled();
   });
 
-  for (const [label, status, shown] of [['confirmed', 204, false], ['unconfirmed', 503, true]] as const) {
-    it(`a sign-in over the stored session ${shown ? 'shows' : 'does not show'} the closing notice when ending the replaced session is ${label}`, async () => {
-      await enter();
-      request(a).flush(profile(a, 'CAJERO'));
-      await harness.fixture.whenStable();
-      const signedIn = firstValueFrom(auth.login({ usernameOrEmail: b, password: 'synthetic-password' }));
-      http.expectOne(r => r.method === 'POST' && r.url.endsWith('/auth/login')).flush({ accessToken: b });
-      await signedIn;
-      const revocation = http.expectOne(isLogout);
-      expect(revocation.request.headers.get('Authorization')).toBe('Bearer ' + a);
-      await harness.navigateByUrl('/dashboard');
-      request(b).flush(profile(b, 'CAJERO'));
-      await harness.fixture.whenStable();
-      revocation.flush(null, { status, statusText: 'Synthetic' });
-      await harness.fixture.whenStable();
-      const notice = harness.routeNativeElement?.querySelector('[data-session-replacement]');
-      if (shown) {
-        expect(notice?.getAttribute('role')).toBe('status');
-        expect(notice?.textContent?.trim()).toBe(auth.replacementMessage());
-        expect(notice?.textContent).toContain('no se pudo confirmar el cierre de la sesión anterior');
-        expect(notice?.textContent).not.toContain(a);
-      } else {
-        expect(notice ?? null).toBeNull();
-      }
-      expect(visible()).toBe(b);
-      expect(auth.getToken()).toBe(b);
-      http.expectNone(isLogout);
-      await navigator.locks.request(storageKey, () => {});
-    });
-  }
+  it('a sign-in over the stored session declares it as the expected binding and requests no extra revocation (the server replaces it atomically)', async () => {
+    await enter();
+    request(a).flush(profile(a, 'CAJERO'));
+    await harness.fixture.whenStable();
+    const signedIn = firstValueFrom(auth.login({ usernameOrEmail: b, password: 'synthetic-password' }));
+    const login = http.expectOne(r => r.method === 'POST' && r.url.endsWith('/auth/login'));
+    expect((login.request.body as { expectedBinding: string | null }).expectedBinding).toBe(a);
+    login.flush({ bindingId: b, csrfToken: 'synthetic-csrf-token-0001' });
+    await signedIn;
+    http.expectNone(isLogout);
+    await harness.navigateByUrl('/dashboard');
+    request(b).flush(profile(b, 'CAJERO'));
+    await harness.fixture.whenStable();
+    expect(visible()).toBe(b);
+    expect(auth.getBinding()).toBe(b);
+    http.expectNone(isLogout);
+    await navigator.locks.request(storageKey, () => {});
+  });
 
   it('a lost revocation response is reported as unconfirmed and the browser stays closed', async () => {
     await enter();
@@ -395,9 +393,11 @@ describe('Layout profile session ownership', () => {
     )));
     layout().logoutFromMenu();
     await routed;
+    learnCsrf(http, a);
     http.expectOne(isLogout).error(new ProgressEvent('error'));
-    expect(auth.logoutMessage()).toContain('No se pudo confirmar el cierre en el servidor');
-    expect(auth.getToken()).toBeNull();
+    expect(auth.logoutMessage()).toContain('No se pudo confirmar el cierre de la sesión en el servidor');
+    expect(auth.session().phase).toBe('logout-pending');
+    expect(auth.getBinding()).toBeNull();
     http.expectNone(isLogout);
     await navigator.locks.request(storageKey, () => {});
   });
@@ -413,7 +413,7 @@ describe('Layout profile session ownership', () => {
     expect(harness.routeNativeElement?.querySelector('router-outlet')).toBeNull();
     http.expectNone(me);
     const signedIn = firstValueFrom(auth.login({ usernameOrEmail: b, password: 'synthetic-password' }));
-    http.expectOne(r => r.method === 'POST' && r.url.endsWith('/auth/login')).flush({ accessToken: b });
+    http.expectOne(r => r.method === 'POST' && r.url.endsWith('/auth/login')).flush({ bindingId: b, csrfToken: 'synthetic-csrf-token-0001' });
     await signedIn;
     await harness.navigateByUrl('/dashboard');
     request(b).flush(profile(b, 'ALMACENERO'));
@@ -563,7 +563,7 @@ describe('Layout profile session ownership', () => {
     await harness.fixture.whenStable();
     request(b).flush(profile(b, 'ALMACENERO'));
     const report = http.expectOne(r => r.url.endsWith('/reports/low-stock'));
-    expect(report.request.headers.get('Authorization')).toBe('Bearer ' + b);
+    expect(report.request.headers.get('X-Inktoy-Session')).toBe(b);
     report.flush([]);
     await harness.fixture.whenStable();
     expect(layout()).toBe(same);

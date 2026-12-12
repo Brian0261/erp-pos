@@ -1,5 +1,6 @@
 package com.erppos.backend.integration;
 
+import static com.erppos.backend.integration.SessionTestSupport.session;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.apache.poi.ss.usermodel.Row;
@@ -29,7 +30,7 @@ class ProductImportIntegrationTest extends AbstractHttpIntegrationTest {
         String adminToken = login(ADMIN_EMAIL, ADMIN_PASSWORD);
 
         mockMvc.perform(get("/api/v1/products/import/template")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(header().string(HttpHeaders.CONTENT_DISPOSITION, org.hamcrest.Matchers.containsString("products-import-template.xlsx")));
     }
@@ -59,13 +60,13 @@ class ProductImportIntegrationTest extends AbstractHttpIntegrationTest {
 
         mockMvc.perform(multipart("/api/v1/products/import/preview")
                         .file(file)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.validRows").value(1))
                 .andExpect(jsonPath("$.invalidRows").value(0));
 
         mockMvc.perform(get("/api/v1/products/search")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .param("q", "SKU-IMP-" + suffix))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$").isEmpty());
@@ -96,7 +97,7 @@ class ProductImportIntegrationTest extends AbstractHttpIntegrationTest {
 
         mockMvc.perform(multipart("/api/v1/products/import/preview")
                         .file(file)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.invalidRows").value(1))
                 .andExpect(jsonPath("$.rows[0].errors").isArray());
@@ -123,7 +124,7 @@ class ProductImportIntegrationTest extends AbstractHttpIntegrationTest {
         ObjectNode payload = objectMapper.createObjectNode().set("rows", rows);
 
         mockMvc.perform(post("/api/v1/products/import/confirm")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload.toString()))
                 .andExpect(status().isOk())
@@ -156,7 +157,7 @@ class ProductImportIntegrationTest extends AbstractHttpIntegrationTest {
 
         mockMvc.perform(multipart("/api/v1/products/import/confirm-file")
                         .file(file)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.createdRows").value(1))
                 .andExpect(jsonPath("$.rows[0].created").value(true));
@@ -184,7 +185,7 @@ class ProductImportIntegrationTest extends AbstractHttpIntegrationTest {
         ObjectNode payload = objectMapper.createObjectNode().set("rows", rows);
 
         mockMvc.perform(post("/api/v1/products/import/confirm")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload.toString()))
                 .andExpect(status().isOk())
@@ -197,7 +198,7 @@ class ProductImportIntegrationTest extends AbstractHttpIntegrationTest {
         String supervisorToken = login(SUPERVISOR_EMAIL, SUPERVISOR_PASSWORD);
 
         mockMvc.perform(get("/api/v1/products/import/template")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(supervisorToken)))
+                        .with(session(supervisorToken)))
                 .andExpect(status().isForbidden());
     }
 

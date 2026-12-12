@@ -154,9 +154,9 @@ export async function readRecoveryEvidence(directory){
     if(name.endsWith('.png'))assert(bytes.subarray(0,8).equals(Buffer.from('89504e470d0a1a0a','hex')),'QA_INVALID_PNG');
     else{
       const text=bytes.toString('utf8');JSON.parse(text);
-      assert(!/eyJ[\w-]+\.[\w-]+\.[\w-]+|Bearer\s+(?!\[redacted\])[^\s"']+/.test(text),'QA_UNSANITIZED_EVIDENCE');
+      assert(!/eyJ[\w-]+\.[\w-]+\.[\w-]+|Bearer\s+(?!\[redacted\])[^\s"']+|__Host-inktoy-[a-z0-9]+-session=(?!\[redacted)|v1\.[\w-]{22}\.[\w-]{43}/i.test(text),'QA_UNSANITIZED_EVIDENCE');
       const visit=value=>{if(value&&typeof value==='object')for(const [key,item]of Object.entries(value)){
-        assert(!/password|cookie|authorization|jwt|secret|storageState|command_snapshot|receipt_intent/i.test(key),'QA_PRIVATE_EVIDENCE_FIELD');visit(item);}};
+        assert(!/password|cookie|authorization|jwt|secret|csrf|xsrf|storageState|command_snapshot|receipt_intent/i.test(key),'QA_PRIVATE_EVIDENCE_FIELD');visit(item);}};
       visit(JSON.parse(text));
     }
   }
@@ -201,7 +201,8 @@ async function main(){
   const runId=randomBytes(12).toString('hex'),secret=()=>randomBytes(32).toString('hex');
   const database='qa_'+runId;
   const generated={QA_RUN_ID:runId,QA_MARKER:secret(),QA_DB_NAME:database,QA_DB_USER:database,
-    QA_DB_PASSWORD:secret(),E2E_QA_USER:database,E2E_QA_PASSWORD:secret(),QA_JWT_SECRET:secret()+secret()};
+    QA_DB_PASSWORD:secret(),E2E_QA_USER:database,E2E_QA_PASSWORD:secret(),
+    QA_THROTTLE_KEY:randomBytes(32).toString('base64')};
   const runEnv={...process.env,...generated};
   // Angular purges unknown cache folders on build/test. Keep the owned QA stage/evidence elsewhere.
   const qaRoot=join(root,'backend/target/recovery-e2e');
@@ -236,8 +237,10 @@ async function main(){
   function identity(data,proxy=false){assert(data.runId===runId&&data.database===database&&data.dbUser===database&&data.systemId===generated.QA_SYSTEM_ID
     &&data.markerMatched===true&&data.ready===true&&data.filter==='recovery-enforced'&&data.pid===1&&(!proxy||data.proxyRunId===runId),'QA_RECOVERY_IDENTITY_REJECTED');}
   const sanitize=text=>{
-    let value=text;for(const secret of [generated.E2E_QA_PASSWORD,generated.QA_DB_PASSWORD,generated.QA_MARKER,generated.QA_JWT_SECRET])value=value.replaceAll(secret,'[redacted]');
-    return value.replace(/Bearer\s+[^\s"']+/g,'Bearer [redacted]').replace(/eyJ[\w-]+\.[\w-]+\.[\w-]+/g,'[redacted-jwt]');
+    let value=text;for(const secret of [generated.E2E_QA_PASSWORD,generated.QA_DB_PASSWORD,generated.QA_MARKER,generated.QA_THROTTLE_KEY])value=value.replaceAll(secret,'[redacted]');
+    return value.replace(/Bearer\s+[^\s"']+/g,'Bearer [redacted]').replace(/eyJ[\w-]+\.[\w-]+\.[\w-]+/g,'[redacted-jwt]')
+      .replace(/__Host-inktoy-[a-z0-9]+-session=[^;\s"']*/gi,'[redacted-cookie]').replace(/v1\.[\w-]{22}\.[\w-]{43}/g,'[redacted-credential]')
+      .replace(/(x-xsrf-token|x-inktoy-csrf)"?\s*[:=]\s*"?[\w-]+/gi,'$1: [redacted]');
   };
   async function preserveBrowserEvidence(){
     if(!browser)return;
@@ -291,7 +294,8 @@ async function main(){
     for(const folder of ['classes','test-classes','e2e-deps']){await noLinks(join(root,'backend/target',folder),true);
       await cp(join(root,'backend/target',folder),join(stage,'backend',folder),{recursive:true});}
     await noLinks(join(stage,'backend'),true);await phase('isolation');
-    anchor=await create('namespace',tools,['--network','none',...hard]);await own(anchor,'none');await docker(['start',anchor]);
+    // The dedicated host name resolves to loopback inside this isolated namespace (Node does not treat *.localhost as loopback, unlike Chromium); the containers that join it share this hosts file.
+    anchor=await create('namespace',tools,['--network','none','--add-host','erp-qa.localhost:127.0.0.1',...hard]);await own(anchor,'none');await docker(['start',anchor]);
     const network='container:'+anchor,namespace=await docker(['exec',anchor,'readlink','/proc/1/ns/net']);
     async function prove(id){await own(id,id===anchor?'none':network);assert(await docker(['exec',id,'readlink','/proc/1/ns/net'])===namespace,'QA_NAMESPACE_MISMATCH');
       const devices=await docker(['exec',id,'cat','/proc/net/dev']);assert(devices.split('\n').filter(s=>s.includes(':')).every(s=>s.trim().startsWith('lo:')),'QA_NON_LOOPBACK_INTERFACE');
@@ -344,7 +348,7 @@ async function main(){
       qaImageLockfileSha256:imageToolchain.lockfileSha256});
     log(`IMAGE TOOLCHAIN PASS: ${imageToolchain.node}; pnpm ${pnpmVersion}; verified executable and installed lockfile`);
     await execNode(browser,`import fs from 'node:fs';fs.mkdirSync('/qa-run/screenshots',{recursive:true});fs.writeFileSync('/qa-run/proxy.json',JSON.stringify({'/api':{target:'http://127.0.0.1:8080',changeOrigin:false,headers:{'X-QA-Proxy-Run':${JSON.stringify(runId)}}}}),{mode:0o600});`);
-    await docker(['exec','-d',browser,'node','node_modules/@angular/cli/bin/ng.js','serve','--host','127.0.0.1','--port','4201','--proxy-config','/qa-run/proxy.json','--live-reload=false','--hmr=false']);
+    await docker(['exec','-d',browser,'node','node_modules/@angular/cli/bin/ng.js','serve','--host','127.0.0.1','--port','4201','--allowed-hosts','erp-qa.localhost','--proxy-config','/qa-run/proxy.json','--live-reload=false','--hmr=false']);
     const proxied=await poll(async()=>{const r=await http(browser,'http://127.0.0.1:4201'+DIAG);return r.status===200?JSON.parse(r.body):false;},180000);identity(proxied,true);
     assert(proxied.cases.length===10&&Array.from({length:10},(_,i)=>`${generated.E2E_QA_USER}_${i+1}`).every(u=>proxied.cases.some(c=>c.username===u)),
       'QA_FIXTURE_CASES_MISSING');

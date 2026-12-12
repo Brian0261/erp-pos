@@ -1,5 +1,6 @@
 package com.erppos.backend.integration;
 
+import static com.erppos.backend.integration.SessionTestSupport.session;
 import com.erppos.backend.erp.ecommerce.application.usecase.CreateProductOnlineProfileCommand;
 import com.erppos.backend.erp.ecommerce.application.usecase.EcommerceCatalogUseCase;
 import com.erppos.backend.erp.ecommerce.domain.model.EcommerceOnlineCategory;
@@ -586,7 +587,7 @@ class StorefrontPublicProductsIntegrationTest extends AbstractHttpIntegrationTes
         profilePayload.put("brandAbsencePolicy", "GENERIC");
 
         mockMvc.perform(put("/api/v1/ecommerce-admin/products/{productId}/online-profile", product.productId())
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(profilePayload.toString()))
                 .andExpect(status().isOk());
@@ -599,7 +600,7 @@ class StorefrontPublicProductsIntegrationTest extends AbstractHttpIntegrationTes
         seoPayload.put("indexable", true);
 
         mockMvc.perform(put("/api/v1/ecommerce-admin/products/{productId}/seo", product.productId())
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(seoPayload.toString()))
                 .andExpect(status().isOk());
@@ -614,14 +615,14 @@ class StorefrontPublicProductsIntegrationTest extends AbstractHttpIntegrationTes
             pricePayload.put("reason", "Override storefront " + suffix);
 
             mockMvc.perform(put("/api/v1/ecommerce-admin/products/{productId}/price-override", product.productId())
-                            .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                            .with(session(adminToken))
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(pricePayload.toString()))
                     .andExpect(status().isOk());
         }
 
         mockMvc.perform(post("/api/v1/ecommerce-admin/products/{productId}/publish", product.productId())
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk());
     }
@@ -649,7 +650,7 @@ class StorefrontPublicProductsIntegrationTest extends AbstractHttpIntegrationTes
     private ProductFixture createUnpublishedProfile(String adminToken, String suffix) throws Exception {
         ProductFixture product = createPublishedProfile(adminToken, suffix, BigDecimal.valueOf(20.00), null);
         mockMvc.perform(post("/api/v1/ecommerce-admin/products/{productId}/unpublish", product.productId())
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk());
         return product;
@@ -897,7 +898,7 @@ class StorefrontPublicProductsIntegrationTest extends AbstractHttpIntegrationTes
         assetPayload.put("displayOrder", displayOrder);
 
         mockMvc.perform(put("/api/v1/ecommerce-admin/products/{productId}/primary-asset", productId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(assetPayload.toString()))
                 .andExpect(status().isOk());
@@ -915,7 +916,7 @@ class StorefrontPublicProductsIntegrationTest extends AbstractHttpIntegrationTes
         payload.put("active", false);
 
         mockMvc.perform(put("/api/v1/products/{id}", product.productId())
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload.toString()))
                 .andExpect(status().isOk());

@@ -16,8 +16,10 @@ export const test = base.extend<Fixtures>({
       await installNoWriteNetworkGuard(context, blockedRequests);
       context.on("response", response => {
         if (!new URL(response.url()).pathname.startsWith("/api/")) return;
+        // The anonymous cold-start probe of the login view answers 401 by design (no session in this browser).
+        const anonymousProbe = new URL(response.url()).pathname === "/api/v1/auth/session" && response.status() === 401;
         if (response.headers()["x-qa-run-id"] !== runId || response.headers()["x-qa-no-write"] !== "enforced"
-            || [401, 403, 405, 500, 502, 503].includes(response.status())) {
+            || ([401, 403, 405, 500, 502, 503].includes(response.status()) && !anonymousProbe)) {
           blockedRequests.push({ method: "RESPONSE", path: new URL(response.url()).pathname, reason: "QA_RESPONSE_REJECTED" });
         }
       });

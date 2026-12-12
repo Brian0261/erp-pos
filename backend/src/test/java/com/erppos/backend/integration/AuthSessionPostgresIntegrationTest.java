@@ -161,22 +161,23 @@ class AuthSessionPostgresIntegrationTest extends AbstractSessionIntegrationTest 
     @Test
     void createRequiresAnActiveAccountAndTheVersionCapturedDuringAuthentication() {
         UUID active = newUser(true);
-        assertEquals(SessionCreation.Outcome.CREATED, store.create(active, 0).outcome());
-        assertEquals(SessionCreation.Outcome.ACCOUNT_STALE, store.create(active, 1).outcome(), "newer/other version is never adopted");
+        assertEquals(SessionCreation.Outcome.CREATED, SessionTestSupport.create(store, active, 0).outcome());
+        assertEquals(SessionCreation.Outcome.ACCOUNT_STALE, SessionTestSupport.create(store, active, 1).outcome(), "newer/other version is never adopted");
         jdbc.update("update users set password_hash=? where id=?", encoder.encode("rotated-synthetic"), active);
-        assertEquals(SessionCreation.Outcome.ACCOUNT_STALE, store.create(active, 0).outcome(), "password changed after authentication");
-        assertEquals(SessionCreation.Outcome.CREATED, store.create(active, 1).outcome());
+        assertEquals(SessionCreation.Outcome.ACCOUNT_STALE, SessionTestSupport.create(store, active, 0).outcome(), "password changed after authentication");
+        assertEquals(SessionCreation.Outcome.CREATED, SessionTestSupport.create(store, active, 1).outcome());
         UUID inactive = newUser(false);
-        assertEquals(SessionCreation.Outcome.ACCOUNT_STALE, store.create(inactive, 0).outcome());
-        assertEquals(SessionCreation.Outcome.ACCOUNT_STALE, store.create(UUID.randomUUID(), 0).outcome());
+        assertEquals(SessionCreation.Outcome.ACCOUNT_STALE, SessionTestSupport.create(store, inactive, 0).outcome());
+        assertEquals(SessionCreation.Outcome.ACCOUNT_STALE, SessionTestSupport.create(store, UUID.randomUUID(), 0).outcome());
     }
 
     @Test
-    void createdSessionUsesTheClockAndSecondPrecisionAndIsAdmittedWithLiveRoles() {
+    void createdSessionUsesTheClockAndMicrosecondPrecisionAndIsAdmittedWithLiveRoles() {
         UUID user = newUser(true);
         clock.set(Instant.parse("2031-03-04T05:06:07.987654Z"));
-        SessionCreation created = store.create(user, 0);
-        assertEquals(Instant.parse("2031-03-04T05:06:07Z"), created.createdAt());
+        SessionCreation created = SessionTestSupport.create(store, user, 0);
+        // SEC-SESSION-1D: sin claims JWT que coincidir, la sesion ya no se trunca a segundos (precision de PostgreSQL: microsegundos).
+        assertEquals(Instant.parse("2031-03-04T05:06:07.987654Z"), created.createdAt());
         assertEquals(created.createdAt().plus(policy.absoluteTtl()), created.expiresAt());
 
         SessionRecord record = store.find(created.sessionId()).orElseThrow();
@@ -294,7 +295,7 @@ class AuthSessionPostgresIntegrationTest extends AbstractSessionIntegrationTest 
     @Test
     void createCommitsBeforeReturningAndIsVisibleToAnIndependentConnection() throws Exception {
         UUID user = newUser(true);
-        SessionCreation created = store.create(user, 0);
+        SessionCreation created = SessionTestSupport.create(store, user, 0);
         try (Connection other = rawConnection(); Statement statement = other.createStatement();
              java.sql.ResultSet rs = statement.executeQuery("select count(*) from auth_sessions where id='" + created.sessionId() + "'")) {
             assertTrue(rs.next());
@@ -318,7 +319,7 @@ class AuthSessionPostgresIntegrationTest extends AbstractSessionIntegrationTest 
             jdbc.update("insert into users(id,username,email,password_hash,active) values(?,?,?,?,true)",
                     user, "s1c-" + user, "s1c-" + user + "@synthetic.invalid", encoder.encode("synthetic-" + user));
             // ...is visible to the store (same transaction): it must neither see a stale user nor open a private connection.
-            SessionCreation created = store.create(user, 0);
+            SessionCreation created = SessionTestSupport.create(store, user, 0);
             assertNotNull(created.sessionId());
             assertEquals(1, jdbc.queryForObject("select count(*) from auth_sessions where user_id=?", Integer.class, user));
             throw new IllegalStateException("caller decides to roll back");
@@ -334,7 +335,7 @@ class AuthSessionPostgresIntegrationTest extends AbstractSessionIntegrationTest 
         try (Connection commercial = rawConnection(); Statement statement = commercial.createStatement()) {
             // An insert into any table referencing users(id) takes FOR KEY SHARE on the user row for the whole transaction.
             statement.execute("select 1 from users where id='" + user + "' for key share");
-            SessionCreation created = store.create(user, 0); // FOR NO KEY UPDATE is compatible: completes without waiting
+            SessionCreation created = SessionTestSupport.create(store, user, 0); // FOR NO KEY UPDATE is compatible: completes without waiting
             assertNotNull(created.sessionId());
             commercial.rollback();
         }
@@ -406,7 +407,8 @@ class AuthSessionPostgresIntegrationTest extends AbstractSessionIntegrationTest 
         assertEquals(AdmissionDecision.EXPIRED_IDLE, SessionAdmissionPolicy.evaluate(record, idleLimit.plusNanos(1_000), policy));
         // Con actividad continua la sesion igualmente muere en la expiracion absoluta.
         SessionRecord active = new SessionRecord(record.sessionId(), record.userId(), 0, record.createdAt(),
-                record.expiresAt().minusSeconds(1), record.expiresAt(), null, record.username(), record.email(), true, 0, record.roles());
+                record.expiresAt().minusSeconds(1), record.expiresAt(), null, record.username(), record.email(), true, 0, record.roles(),
+                record.credentialHash(), record.bindingId(), null);
         assertEquals(AdmissionDecision.ADMITTED, SessionAdmissionPolicy.evaluate(active, record.expiresAt().minusNanos(1_000), policy));
         assertEquals(AdmissionDecision.EXPIRED_ABSOLUTE, SessionAdmissionPolicy.evaluate(active, record.expiresAt(), policy));
     }
@@ -503,7 +505,7 @@ class AuthSessionPostgresIntegrationTest extends AbstractSessionIntegrationTest 
     @Test
     void sessionsSurviveAStoreRestart() {
         UUID user = newUser(true);
-        SessionCreation created = store.create(user, 0);
+        SessionCreation created = SessionTestSupport.create(store, user, 0);
         var restarted = new com.erppos.backend.erp.security.infrastructure.session.JdbcAuthSessionStore(
                 jdbc.getDataSource(), new org.springframework.jdbc.datasource.DataSourceTransactionManager(jdbc.getDataSource()), clock, policy,
                 new com.erppos.backend.erp.security.infrastructure.session.SessionSecurityProperties());
@@ -544,7 +546,7 @@ class AuthSessionPostgresIntegrationTest extends AbstractSessionIntegrationTest 
         }
 
         public java.util.Optional<SessionRecord> find(UUID id) { return delegate.find(id); }
-        public SessionCreation create(UUID userId, long version) { return delegate.create(userId, version); }
+        public SessionCreation create(CreateSessionCommand command) { return delegate.create(command); }
         public boolean revoke(UUID sessionId, UUID userId) { return delegate.revoke(sessionId, userId); }
         public boolean touch(UUID sessionId) { return delegate.touch(sessionId); }
         @Override

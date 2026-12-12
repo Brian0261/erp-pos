@@ -11,7 +11,7 @@ import { QuotesReportPageComponent } from "./quotes-report-page.component";
 import { SalesReportPageComponent } from "./sales-report-page.component";
 import { TopProductsReportPageComponent } from "./top-products-report-page.component";
 
-const storageKey = "erp_pos_token";
+const storageKey = 'erp_pos_session:localhost';
 const denied = "No tienes permisos para ver este reporte.";
 const unavailable = "No se pudo validar permisos del usuario.";
 

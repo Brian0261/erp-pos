@@ -14,10 +14,16 @@ public interface AuthSessionStore {
     Optional<SessionRecord> find(UUID sessionId);
 
     /**
-     * Crea una sesion en una transaccion corta: FOR NO KEY UPDATE sobre el usuario, verificacion de cuenta activa y
-     * version capturada al autenticar, cuota y INSERT. El instante se captura despues de adquirir el lock.
+     * Crea (y, si procede, sustituye a la predecesora) una sesion en UNA transaccion corta: FOR NO KEY UPDATE sobre el
+     * usuario, FOR UPDATE sobre la fila de la sesion predecesora presentada, y solo DESPUES de ambos locks se captura el
+     * instante con el que se reevaluan vigencia, binding esperado, linaje, cuenta, version y cuota. Una unica sentencia
+     * de INSERT valida la cuota; la revocacion y el enlace {@code replaced_by} de la predecesora ocurren en la misma
+     * transaccion. Si cualquier paso falla, la predecesora permanece intacta.
+     *
+     * @throws SessionStoreUnavailableException con {@code outcomeUnknown=true} si la escritura pudo confirmarse sin que
+     *         el commit se acreditara; con {@code false} cuando el rollback esta acreditado.
      */
-    SessionCreation create(UUID userId, long expectedSecurityVersion);
+    SessionCreation create(CreateSessionCommand command);
 
     /** Revocacion individual idempotente. Devuelve true solo si esta llamada produjo la revocacion. */
     boolean revoke(UUID sessionId, UUID userId);
@@ -40,19 +46,38 @@ public interface AuthSessionStore {
 
     CleanupBacklog backlog(Instant sessionCutoff, Instant eventCutoff, int cap);
 
+    /** Credencial presentada por el navegador: selector y SHA-256 del secreto (el secreto en claro no llega al almacen). */
+    record PresentedCredential(UUID sessionId, byte[] secretHash) {
+    }
+
+    /** Datos de la nueva sesion y del contexto declarado ({@code presented} y {@code expectedBinding} pueden ser nulos). */
+    record CreateSessionCommand(UUID userId, long expectedSecurityVersion, UUID newSessionId, UUID newBindingId,
+                                byte[] newCredentialHash, PresentedCredential presented, UUID expectedBinding) {
+    }
+
     record SessionCreation(Outcome outcome, UUID sessionId, Instant createdAt, Instant expiresAt, Duration retryAfter) {
-        public enum Outcome { CREATED, ACCOUNT_STALE, QUOTA_EXCEEDED }
+        /**
+         * CREATED: sesion nueva confirmada. ACCOUNT_STALE / QUOTA_EXCEEDED: sin efectos. CONTEXT_MISMATCH: el contexto
+         * declarado no corresponde (cookie ausente o no verificable con binding esperado). SUPERSEDED: la predecesora ya
+         * tiene sucesora (perdedor del unico ganador). SESSION_PRESENT / SESSION_CHANGED: sesion vigente que no
+         * corresponde al contexto esperado. Todos los resultados distintos de CREATED dejan la base sin cambios.
+         */
+        public enum Outcome { CREATED, ACCOUNT_STALE, QUOTA_EXCEEDED, CONTEXT_MISMATCH, SUPERSEDED, SESSION_PRESENT, SESSION_CHANGED }
 
         public static SessionCreation created(UUID id, Instant createdAt, Instant expiresAt) {
             return new SessionCreation(Outcome.CREATED, id, createdAt, expiresAt, null);
         }
 
         public static SessionCreation stale() {
-            return new SessionCreation(Outcome.ACCOUNT_STALE, null, null, null, null);
+            return of(Outcome.ACCOUNT_STALE);
         }
 
         public static SessionCreation quotaExceeded(Duration retryAfter) {
             return new SessionCreation(Outcome.QUOTA_EXCEEDED, null, null, null, retryAfter);
+        }
+
+        public static SessionCreation of(Outcome outcome) {
+            return new SessionCreation(outcome, null, null, null, null);
         }
     }
 

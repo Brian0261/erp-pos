@@ -1,5 +1,6 @@
 package com.erppos.backend.erp.security.infrastructure.session;
 
+import java.security.MessageDigest;
 import java.sql.Array;
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -19,16 +20,20 @@ import java.util.function.Supplier;
 
 import javax.sql.DataSource;
 
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionException;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import com.erppos.backend.erp.security.application.port.AuthSessionStore;
 import com.erppos.backend.erp.security.application.port.SessionStoreUnavailableException;
 import com.erppos.backend.erp.security.domain.RoleName;
+import com.erppos.backend.erp.security.domain.session.AdmissionDecision;
+import com.erppos.backend.erp.security.domain.session.SessionAdmissionPolicy;
 import com.erppos.backend.erp.security.domain.session.SessionRecord;
 import com.erppos.backend.erp.security.domain.session.SessionSecurityPolicy;
 
@@ -43,6 +48,7 @@ public class JdbcAuthSessionStore implements AuthSessionStore {
     private static final String FIND_SQL = """
             SELECT s.id, s.user_id, s.security_version AS session_version, s.created_at, s.last_seen_at,
                    s.expires_at, s.revoked_at, u.username, u.email, u.active, u.security_version AS user_version,
+                   s.credential_hash, s.binding_id, s.replaced_by,
                    COALESCE((SELECT array_agg(r.name ORDER BY r.name)
                                FROM user_roles ur JOIN roles r ON r.id = ur.role_id
                               WHERE ur.user_id = u.id), '{}'::varchar[]) AS roles
@@ -53,6 +59,28 @@ public class JdbcAuthSessionStore implements AuthSessionStore {
 
     private static final String LOCK_USER_SQL =
             "SELECT active, security_version FROM users WHERE id = :id FOR NO KEY UPDATE";
+
+    /**
+     * Predecesora presentada por el navegador: lock de SU fila (FOR UPDATE OF s) tras el lock del usuario. Une su usuario
+     * sin bloquearlo (orden de locks: users del nuevo login -> auth_sessions). Un unico ganador por predecesora: quien
+     * la encuentra ya enlazada ({@code replaced_by}) pierde.
+     */
+    private static final String LOCK_PREDECESSOR_SQL = """
+            SELECT s.id, s.user_id, s.security_version AS session_version, s.created_at, s.last_seen_at, s.expires_at,
+                   s.revoked_at, s.credential_hash, s.binding_id, s.replaced_by,
+                   u.active, u.security_version AS user_version
+              FROM auth_sessions s
+              JOIN users u ON u.id = s.user_id
+             WHERE s.id = :id
+               FOR UPDATE OF s
+            """;
+
+    /** Enlaza la predecesora (fila ya bloqueada): revoca si procede y registra la sucesora. Debe afectar exactamente 1 fila. */
+    private static final String LINK_PREDECESSOR_SQL = """
+            UPDATE auth_sessions
+               SET revoked_at = COALESCE(revoked_at, :now), replaced_by = :successor
+             WHERE id = :id AND replaced_by IS NULL
+            """;
 
     private static final String COUNT_WINDOW_SQL =
             "SELECT count(*) FROM auth_sessions WHERE user_id = :userId AND created_at > :windowStart";
@@ -68,8 +96,9 @@ public class JdbcAuthSessionStore implements AuthSessionStore {
      * (nueva sentencia, READ COMMITTED) ya ve cualquier login confirmado antes del lock. 0 filas = cuota agotada.
      */
     private static final String INSERT_IF_UNDER_QUOTA_SQL = """
-            INSERT INTO auth_sessions (id, user_id, security_version, created_at, last_seen_at, expires_at)
-            SELECT :id, :userId, :version, :createdAt, :createdAt, :expiresAt
+            INSERT INTO auth_sessions (id, user_id, security_version, created_at, last_seen_at, expires_at,
+                                       credential_hash, binding_id)
+            SELECT :id, :userId, :version, :createdAt, :createdAt, :expiresAt, :credentialHash, :bindingId
              WHERE (SELECT count(*) FROM auth_sessions WHERE user_id = :userId AND created_at > :windowStart) < :max
             """;
 
@@ -181,49 +210,136 @@ public class JdbcAuthSessionStore implements AuthSessionStore {
     }
 
     @Override
-    public SessionCreation create(UUID userId, long expectedSecurityVersion) {
-        return guarded(() -> tx.execute(status -> {
-            setLockTimeout();
-            List<UserState> users = jdbc.query(LOCK_USER_SQL, Map.of("id", userId),
-                    (rs, i) -> new UserState(rs.getBoolean("active"), rs.getLong("security_version")));
-            if (users.isEmpty() || !users.get(0).active() || users.get(0).version() != expectedSecurityVersion) {
-                return SessionCreation.stale();
+    public SessionCreation create(CreateSessionCommand command) {
+        // wrote=true solo cuando el cuerpo termino con TODAS las escrituras ejecutadas: a partir de ahi, un fallo al
+        // terminar la transaccion deja el resultado DESCONOCIDO (no se asume ni rollback ni commit).
+        boolean[] wrote = {false};
+        try {
+            return tx.execute(status -> createInTransaction(command, wrote));
+        } catch (RuntimeException ex) {
+            if (wrote[0]) {
+                throw new SessionStoreUnavailableException("Session store outcome unknown", ex, true);
             }
-            // Instante capturado DESPUES de adquirir el lock (no antes de una espera).
-            Instant now = micros(clock.instant()).truncatedTo(ChronoUnit.SECONDS);
-            Instant windowStart = now.minus(policy.quotaWindow());
-            UUID id = UUID.randomUUID();
-            Instant expiresAt = now.plus(policy.absoluteTtl());
-            int inserted = jdbc.update(INSERT_IF_UNDER_QUOTA_SQL, new MapSqlParameterSource("id", id).addValue("userId", userId)
-                    .addValue("version", expectedSecurityVersion).addValue("createdAt", odt(now))
-                    .addValue("expiresAt", odt(expiresAt)).addValue("windowStart", odt(windowStart))
-                    .addValue("max", (long) policy.maxSessionsPerWindow()));
-            if (inserted == 0) {
-                // Cuota agotada (el lock del usuario sigue tomado: el recuento no cambia entre la insercion y esta consulta).
-                long inWindow = nullToZero(jdbc.queryForObject(COUNT_WINDOW_SQL,
-                        new MapSqlParameterSource("userId", userId).addValue("windowStart", odt(windowStart)), Long.class));
-                long skip = Math.max(0, inWindow - policy.maxSessionsPerWindow());
-                Instant boundary = jdbc.query(QUOTA_BOUNDARY_SQL,
-                        new MapSqlParameterSource("userId", userId).addValue("windowStart", odt(windowStart))
-                                .addValue("skip", skip),
-                        (rs, i) -> rs.getObject("created_at", OffsetDateTime.class).toInstant())
-                        .stream().findFirst().orElse(now);
-                Duration retry = Duration.between(now, boundary.plus(policy.quotaWindow()));
-                long seconds = Math.max(1, (retry.toMillis() + 999) / 1000);
-                return SessionCreation.quotaExceeded(Duration.ofSeconds(seconds));
+            if (ex instanceof SessionStoreUnavailableException unavailable) {
+                throw unavailable;
             }
-            return SessionCreation.created(id, now, expiresAt);
-        }));
+            if (ex instanceof DuplicateKeyException || ex instanceof TransactionException
+                    || PersistenceFailureClassifier.isTransient(ex)) {
+                throw new SessionStoreUnavailableException("Session store unavailable", ex, false);
+            }
+            throw ex;
+        }
+    }
+
+    private SessionCreation createInTransaction(CreateSessionCommand c, boolean[] wrote) {
+        setLockTimeout();
+        List<UserState> users = jdbc.query(LOCK_USER_SQL, Map.of("id", c.userId()),
+                (rs, i) -> new UserState(rs.getBoolean("active"), rs.getLong("security_version")));
+        SessionRecord predecessor = c.presented() == null ? null : jdbc.query(LOCK_PREDECESSOR_SQL,
+                Map.of("id", c.presented().sessionId()), (rs, i) -> mapPredecessor(rs)).stream().findFirst().orElse(null);
+        // Instante capturado DESPUES de adquirir los locks y de leer los estados que gobiernan la decision: nunca antes
+        // de una espera. Con el se reevaluan vigencia, binding, linaje, cuenta, version y cuota.
+        Instant now = micros(clock.instant());
+        if (users.isEmpty() || !users.get(0).active() || users.get(0).version() != c.expectedSecurityVersion()) {
+            return SessionCreation.stale();
+        }
+        boolean verified = predecessor != null && predecessor.credentialHash() != null
+                && MessageDigest.isEqual(predecessor.credentialHash(), c.presented().secretHash());
+        UUID expected = c.expectedBinding();
+        boolean replacePredecessor = false;
+        if (!verified) {
+            // Nada que proteger, pero un contexto declarado que no se puede acreditar NO se degrada a login fresco.
+            if (expected != null) {
+                return SessionCreation.of(SessionCreation.Outcome.CONTEXT_MISMATCH);
+            }
+        } else if (predecessor.replacedBy() != null) {
+            return SessionCreation.of(SessionCreation.Outcome.SUPERSEDED);
+        } else {
+            boolean admissible = SessionAdmissionPolicy.evaluate(predecessor, now, policy) == AdmissionDecision.ADMITTED;
+            if (admissible && expected == null) {
+                return SessionCreation.of(SessionCreation.Outcome.SESSION_PRESENT);
+            }
+            if (expected != null && !expected.equals(predecessor.bindingId())) {
+                return SessionCreation.of(SessionCreation.Outcome.SESSION_CHANGED);
+            }
+            replacePredecessor = true;
+        }
+        Instant windowStart = now.minus(policy.quotaWindow());
+        Instant expiresAt = now.plus(policy.absoluteTtl());
+        int inserted = jdbc.update(INSERT_IF_UNDER_QUOTA_SQL, new MapSqlParameterSource("id", c.newSessionId())
+                .addValue("userId", c.userId()).addValue("version", c.expectedSecurityVersion())
+                .addValue("createdAt", odt(now)).addValue("expiresAt", odt(expiresAt))
+                .addValue("windowStart", odt(windowStart)).addValue("max", (long) policy.maxSessionsPerWindow())
+                .addValue("credentialHash", c.newCredentialHash()).addValue("bindingId", c.newBindingId()));
+        if (inserted == 0) {
+            return quotaExceeded(c.userId(), now, windowStart);
+        }
+        if (replacePredecessor) {
+            int linked = jdbc.update(LINK_PREDECESSOR_SQL, new MapSqlParameterSource("id", predecessor.sessionId())
+                    .addValue("successor", c.newSessionId()).addValue("now", odt(now)));
+            if (linked != 1) {
+                // La fila esta bloqueada por esta transaccion: cualquier otro resultado es un defecto. Rollback conjunto.
+                throw new IllegalStateException("Session replacement link affected " + linked + " rows");
+            }
+        }
+        wrote[0] = true;
+        return SessionCreation.created(c.newSessionId(), now, expiresAt);
+    }
+
+    private SessionCreation quotaExceeded(UUID userId, Instant now, Instant windowStart) {
+        // Cuota agotada (el lock del usuario sigue tomado: el recuento no cambia entre la insercion y esta consulta).
+        long inWindow = nullToZero(jdbc.queryForObject(COUNT_WINDOW_SQL,
+                new MapSqlParameterSource("userId", userId).addValue("windowStart", odt(windowStart)), Long.class));
+        long skip = Math.max(0, inWindow - policy.maxSessionsPerWindow());
+        Instant boundary = jdbc.query(QUOTA_BOUNDARY_SQL,
+                new MapSqlParameterSource("userId", userId).addValue("windowStart", odt(windowStart)).addValue("skip", skip),
+                (rs, i) -> rs.getObject("created_at", OffsetDateTime.class).toInstant()).stream().findFirst().orElse(now);
+        Duration retry = Duration.between(now, boundary.plus(policy.quotaWindow()));
+        long seconds = Math.max(1, (retry.toMillis() + 999) / 1000);
+        return SessionCreation.quotaExceeded(Duration.ofSeconds(seconds));
+    }
+
+    private static SessionRecord mapPredecessor(ResultSet rs) throws SQLException {
+        OffsetDateTime revoked = rs.getObject("revoked_at", OffsetDateTime.class);
+        return new SessionRecord(
+                rs.getObject("id", UUID.class),
+                rs.getObject("user_id", UUID.class),
+                rs.getLong("session_version"),
+                rs.getObject("created_at", OffsetDateTime.class).toInstant(),
+                rs.getObject("last_seen_at", OffsetDateTime.class).toInstant(),
+                rs.getObject("expires_at", OffsetDateTime.class).toInstant(),
+                revoked == null ? null : revoked.toInstant(),
+                null, null,
+                rs.getBoolean("active"),
+                rs.getLong("user_version"),
+                Set.of(),
+                rs.getBytes("credential_hash"),
+                rs.getObject("binding_id", UUID.class),
+                rs.getObject("replaced_by", UUID.class));
     }
 
     @Override
     public boolean revoke(UUID sessionId, UUID userId) {
-        return Boolean.TRUE.equals(guarded(() -> tx.execute(status -> {
-            setLockTimeout();
-            Instant now = micros(clock.instant());
-            return jdbc.update(REVOKE_SQL, new MapSqlParameterSource("id", sessionId).addValue("userId", userId)
-                    .addValue("now", odt(now))) > 0;
-        })));
+        boolean[] wrote = {false};
+        try {
+            Boolean effective = tx.execute(status -> {
+                setLockTimeout();
+                Instant now = micros(clock.instant());
+                boolean changed = jdbc.update(REVOKE_SQL, new MapSqlParameterSource("id", sessionId).addValue("userId", userId)
+                        .addValue("now", odt(now))) > 0;
+                wrote[0] = changed;
+                return changed;
+            });
+            return Boolean.TRUE.equals(effective);
+        } catch (RuntimeException ex) {
+            if (wrote[0]) {
+                throw new SessionStoreUnavailableException("Session store outcome unknown", ex, true);
+            }
+            if (PersistenceFailureClassifier.isTransient(ex) || ex instanceof TransactionException) {
+                throw new SessionStoreUnavailableException("Session store unavailable", ex, false);
+            }
+            throw ex;
+        }
     }
 
     @Override
@@ -337,7 +453,10 @@ public class JdbcAuthSessionStore implements AuthSessionStore {
                 rs.getString("email"),
                 rs.getBoolean("active"),
                 rs.getLong("user_version"),
-                roles);
+                roles,
+                rs.getBytes("credential_hash"),
+                rs.getObject("binding_id", UUID.class),
+                rs.getObject("replaced_by", UUID.class));
     }
 
     private static Instant micros(Instant instant) {

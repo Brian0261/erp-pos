@@ -21,14 +21,17 @@ import java.util.concurrent.atomic.AtomicBoolean;
 @TestConfiguration(proxyBeanMethods = false)
 public class E2eQaConfiguration {
     public record Identity(String runId, String marker, String systemId, String database, String dbUser,
-                           String dbPassword, String username, String password, String jwtSecret) {
+                           String dbPassword, String username, String password, String throttleKey) {
+        /** Origin publico dedicado de la aplicacion bajo prueba (SEC-SESSION-1D D22): cookie __Host- sin Domain, nunca una IP. */
+        public static final String PUBLIC_ORIGIN = "http://erp-qa.localhost:4201";
         private static final Set<String> KEYS = Set.of("QA_RUN_ID", "QA_MARKER", "QA_SYSTEM_ID", "QA_DB_NAME",
-                "QA_DB_USER", "QA_DB_PASSWORD", "E2E_QA_USER", "E2E_QA_PASSWORD", "QA_JWT_SECRET");
+                "QA_DB_USER", "QA_DB_PASSWORD", "E2E_QA_USER", "E2E_QA_PASSWORD", "QA_THROTTLE_KEY");
 
         public static Identity from(Map<String, String> env) {
             for (var key : env.keySet()) {
                 if ((key.startsWith("QA_") || key.startsWith("E2E_") || key.startsWith("SPRING_")
                         || key.startsWith("DB_") || key.startsWith("JWT_") || key.startsWith("BILLING_")
+                        || key.startsWith("APP_") || key.startsWith("AUTH_")
                         || key.equals("JAVA_TOOL_OPTIONS") || key.equals("_JAVA_OPTIONS")) && !KEYS.contains(key)) {
                     throw new IllegalStateException("QA_INHERITED_CONFIGURATION_REJECTED");
                 }
@@ -37,11 +40,11 @@ public class E2eQaConfiguration {
                 throw new IllegalStateException("QA_IDENTITY_MISSING");
             var id = new Identity(env.get("QA_RUN_ID"), env.get("QA_MARKER"), env.get("QA_SYSTEM_ID"),
                     env.get("QA_DB_NAME"), env.get("QA_DB_USER"), env.get("QA_DB_PASSWORD"),
-                    env.get("E2E_QA_USER"), env.get("E2E_QA_PASSWORD"), env.get("QA_JWT_SECRET"));
+                    env.get("E2E_QA_USER"), env.get("E2E_QA_PASSWORD"), env.get("QA_THROTTLE_KEY"));
             if (!id.runId.matches("[a-f0-9]{24}") || !id.marker.matches("[a-f0-9]{64}")
                     || !id.systemId.matches("[0-9]+") || !id.database.equals("qa_" + id.runId)
                     || !id.dbUser.equals("qa_" + id.runId) || !id.username.equals("qa_" + id.runId)
-                    || id.dbPassword.length() < 40 || id.password.length() < 40 || id.jwtSecret.length() < 64)
+                    || id.dbPassword.length() < 40 || id.password.length() < 40 || !id.throttleKey.matches("[A-Za-z0-9+/]{43}="))
                 throw new IllegalStateException("QA_IDENTITY_INVALID");
             return id;
         }
@@ -77,8 +80,18 @@ public class E2eQaConfiguration {
             p.put("spring.datasource.password", dbPassword); p.put("spring.flyway.url", jdbcUrl());
             p.put("spring.flyway.user", dbUser); p.put("spring.flyway.password", dbPassword);
             p.put("spring.jpa.hibernate.ddl-auto", "validate"); p.put("spring.flyway.enabled", true);
-            p.put("app.security.jwt.secret", jwtSecret); p.put("app.security.jwt.expiration-ms", 3600000);
-            p.put("app.security.cors.allowed-origins", "http://127.0.0.1:4201");
+            // Sesion por cookie opaca: perfil qa, origin dedicado y clave HMAC aleatoria por ejecucion (nunca un valor por defecto).
+            p.put("app.security.auth.deployment-profile", "qa"); p.put("app.security.auth.environment", "qa");
+            p.put("app.security.auth.public-origin", PUBLIC_ORIGIN); p.put("app.security.auth.throttle-key", throttleKey);
+            p.put("app.security.auth.client-address.mode", "direct");
+            // Solo QA: los limites reales de intentos se prueban en las suites de integracion; el runner inicia sesion muchas veces.
+            // The H-2 gate logs in several hundred times from one account and one origin on purpose (every attempt consumes quota).
+            p.put("app.security.auth.throttle.account-source-limit", 3000); p.put("app.security.auth.throttle.account-limit", 4000);
+            p.put("app.security.auth.throttle.source-limit", 30000);
+            p.put("app.security.session.cleanup.enabled", false);
+            // Sessions created per hour and user: the H-2 gate creates (and ends) several hundred on purpose. QA only, ephemeral database.
+            p.put("app.security.session.max-sessions-per-window", 2000);
+            p.put("app.security.cors.allowed-origins", PUBLIC_ORIGIN);
             p.put("billing.secrets.production-enabled", false); p.put("billing.electronic.provider", "MOCK");
             p.put("billing.signer.provider", "NOOP"); p.put("app.ecommerce.image-storage.provider", "none");
             p.put("spring.main.banner-mode", "off"); p.put("logging.level.root", "OFF");

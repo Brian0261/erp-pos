@@ -1,5 +1,6 @@
 package com.erppos.backend.integration;
 
+import static com.erppos.backend.integration.SessionTestSupport.session;
 import com.erppos.backend.erp.ecommerce.application.usecase.CreateProductOnlineProfileCommand;
 import com.erppos.backend.erp.ecommerce.application.usecase.EcommerceCatalogUseCase;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -36,7 +37,7 @@ class EcommerceAdminTaxonomyIntegrationTest extends AbstractHttpIntegrationTest 
         updatePayload.put("description", "Descripcion marca editada");
 
         mockMvc.perform(put("/api/v1/ecommerce-admin/brands/{id}", brandId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(updatePayload.toString()))
                 .andExpect(status().isOk())
@@ -46,7 +47,7 @@ class EcommerceAdminTaxonomyIntegrationTest extends AbstractHttpIntegrationTest 
         inactivePayload.put("active", false);
 
         mockMvc.perform(patch("/api/v1/ecommerce-admin/brands/{id}/status", brandId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(inactivePayload.toString()))
                 .andExpect(status().isOk())
@@ -56,7 +57,7 @@ class EcommerceAdminTaxonomyIntegrationTest extends AbstractHttpIntegrationTest 
         activePayload.put("active", true);
 
         mockMvc.perform(patch("/api/v1/ecommerce-admin/brands/{id}/status", brandId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(activePayload.toString()))
                 .andExpect(status().isOk())
@@ -72,12 +73,12 @@ class EcommerceAdminTaxonomyIntegrationTest extends AbstractHttpIntegrationTest 
         long brandId = createBrand(adminToken, "Marca " + suffix, "marca-" + suffix);
 
         mockMvc.perform(get("/api/v1/ecommerce-admin/brands")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(supervisorToken)))
+                        .with(session(supervisorToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].id").exists());
 
         mockMvc.perform(get("/api/v1/ecommerce-admin/brands/{id}", brandId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(supervisorToken)))
+                        .with(session(supervisorToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(brandId));
 
@@ -85,13 +86,13 @@ class EcommerceAdminTaxonomyIntegrationTest extends AbstractHttpIntegrationTest 
         payload.put("name", "Marca bloqueada");
 
         mockMvc.perform(post("/api/v1/ecommerce-admin/brands")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(supervisorToken))
+                        .with(session(supervisorToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload.toString()))
                 .andExpect(status().isForbidden());
 
         mockMvc.perform(put("/api/v1/ecommerce-admin/brands/{id}", brandId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(supervisorToken))
+                        .with(session(supervisorToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload.toString()))
                 .andExpect(status().isForbidden());
@@ -99,7 +100,7 @@ class EcommerceAdminTaxonomyIntegrationTest extends AbstractHttpIntegrationTest 
         ObjectNode statusPayload = objectMapper.createObjectNode();
         statusPayload.put("active", false);
         mockMvc.perform(patch("/api/v1/ecommerce-admin/brands/{id}/status", brandId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(supervisorToken))
+                        .with(session(supervisorToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(statusPayload.toString()))
                 .andExpect(status().isForbidden());
@@ -116,13 +117,13 @@ class EcommerceAdminTaxonomyIntegrationTest extends AbstractHttpIntegrationTest 
         duplicatePayload.put("slug", "slug-unico-" + suffix);
 
         mockMvc.perform(post("/api/v1/ecommerce-admin/brands")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(duplicatePayload.toString()))
                 .andExpect(status().isConflict());
 
         mockMvc.perform(get("/api/v1/ecommerce-admin/brands/{id}", 999999L)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isNotFound());
     }
 
@@ -141,7 +142,7 @@ class EcommerceAdminTaxonomyIntegrationTest extends AbstractHttpIntegrationTest 
         updatePayload.put("description", "Descripcion categoria editada");
 
         mockMvc.perform(put("/api/v1/ecommerce-admin/online-categories/{id}", categoryId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(updatePayload.toString()))
                 .andExpect(status().isOk())
@@ -151,7 +152,7 @@ class EcommerceAdminTaxonomyIntegrationTest extends AbstractHttpIntegrationTest 
         inactivePayload.put("active", false);
 
         mockMvc.perform(patch("/api/v1/ecommerce-admin/online-categories/{id}/status", categoryId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(inactivePayload.toString()))
                 .andExpect(status().isOk())
@@ -161,7 +162,7 @@ class EcommerceAdminTaxonomyIntegrationTest extends AbstractHttpIntegrationTest 
         activePayload.put("active", true);
 
         mockMvc.perform(patch("/api/v1/ecommerce-admin/online-categories/{id}/status", categoryId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(activePayload.toString()))
                 .andExpect(status().isOk())
@@ -176,12 +177,12 @@ class EcommerceAdminTaxonomyIntegrationTest extends AbstractHttpIntegrationTest 
         long categoryId = createOnlineCategory(adminToken, "Categoria " + suffix, "categoria-" + suffix, null);
 
         mockMvc.perform(get("/api/v1/ecommerce-admin/online-categories")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(supervisorToken)))
+                        .with(session(supervisorToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].id").exists());
 
         mockMvc.perform(get("/api/v1/ecommerce-admin/online-categories/{id}", categoryId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(supervisorToken)))
+                        .with(session(supervisorToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(categoryId));
 
@@ -189,13 +190,13 @@ class EcommerceAdminTaxonomyIntegrationTest extends AbstractHttpIntegrationTest 
         payload.put("name", "Categoria bloqueada");
 
         mockMvc.perform(post("/api/v1/ecommerce-admin/online-categories")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(supervisorToken))
+                        .with(session(supervisorToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload.toString()))
                 .andExpect(status().isForbidden());
 
         mockMvc.perform(put("/api/v1/ecommerce-admin/online-categories/{id}", categoryId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(supervisorToken))
+                        .with(session(supervisorToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload.toString()))
                 .andExpect(status().isForbidden());
@@ -203,7 +204,7 @@ class EcommerceAdminTaxonomyIntegrationTest extends AbstractHttpIntegrationTest 
         ObjectNode statusPayload = objectMapper.createObjectNode();
         statusPayload.put("active", false);
         mockMvc.perform(patch("/api/v1/ecommerce-admin/online-categories/{id}/status", categoryId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(supervisorToken))
+                        .with(session(supervisorToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(statusPayload.toString()))
                 .andExpect(status().isForbidden());
@@ -220,13 +221,13 @@ class EcommerceAdminTaxonomyIntegrationTest extends AbstractHttpIntegrationTest 
         duplicatePayload.put("slug", "cat-unica-" + suffix);
 
         mockMvc.perform(post("/api/v1/ecommerce-admin/online-categories")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(duplicatePayload.toString()))
                 .andExpect(status().isConflict());
 
         mockMvc.perform(get("/api/v1/ecommerce-admin/online-categories/{id}", 999999L)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isNotFound());
     }
 
@@ -247,7 +248,7 @@ class EcommerceAdminTaxonomyIntegrationTest extends AbstractHttpIntegrationTest 
         profilePayload.put("brandId", brandId);
 
         mockMvc.perform(put("/api/v1/ecommerce-admin/products/{productId}/online-profile", productId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(profilePayload.toString()))
                 .andExpect(status().isOk());
@@ -260,7 +261,7 @@ class EcommerceAdminTaxonomyIntegrationTest extends AbstractHttpIntegrationTest 
         seoPayload.put("indexable", true);
 
         mockMvc.perform(put("/api/v1/ecommerce-admin/products/{productId}/seo", productId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(seoPayload.toString()))
                 .andExpect(status().isOk());
@@ -274,13 +275,13 @@ class EcommerceAdminTaxonomyIntegrationTest extends AbstractHttpIntegrationTest 
         assetPayload.put("displayOrder", 0);
 
         mockMvc.perform(put("/api/v1/ecommerce-admin/products/{productId}/primary-asset", productId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(assetPayload.toString()))
                 .andExpect(status().isOk());
 
         mockMvc.perform(post("/api/v1/ecommerce-admin/products/{productId}/publish", productId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.publicationStatus").value("PUBLISHED"));
@@ -289,13 +290,13 @@ class EcommerceAdminTaxonomyIntegrationTest extends AbstractHttpIntegrationTest 
         inactivePayload.put("active", false);
 
         mockMvc.perform(patch("/api/v1/ecommerce-admin/brands/{id}/status", brandId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(inactivePayload.toString()))
                 .andExpect(status().isConflict());
 
         mockMvc.perform(patch("/api/v1/ecommerce-admin/online-categories/{id}/status", onlineCategoryId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken))
+                        .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(inactivePayload.toString()))
                 .andExpect(status().isConflict());
@@ -308,7 +309,7 @@ class EcommerceAdminTaxonomyIntegrationTest extends AbstractHttpIntegrationTest 
         payload.put("description", "Descripcion " + name);
 
         MvcResult result = mockMvc.perform(post("/api/v1/ecommerce-admin/brands")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(token))
+                        .with(session(token))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload.toString()))
                 .andExpect(status().isCreated())
@@ -327,7 +328,7 @@ class EcommerceAdminTaxonomyIntegrationTest extends AbstractHttpIntegrationTest 
         payload.put("description", "Descripcion " + name);
 
         MvcResult result = mockMvc.perform(post("/api/v1/ecommerce-admin/online-categories")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(token))
+                        .with(session(token))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload.toString()))
                 .andExpect(status().isCreated())

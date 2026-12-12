@@ -3,6 +3,7 @@ import { mkdir, readFile, writeFile, access } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { noteSale } from "../../src/app/features/sales/internal-note/note-test-data";
+import { ME_HEADERS } from "../helpers/session-contract";
 
 // All API traffic is intercepted. Only the explicitly confirmed synthetic checkout is fulfilled;
 // no request is sent to a backend and any other commercial mutation fails the test.
@@ -37,15 +38,15 @@ async function setup(page:Page) {
     command:preparation?.completed?null:preparation.command,documentId:preparation?.documentId??null,documentStatus:preparation?.documentId?state.document:null,
     receiptState:preparation?.receiptIntent.receiptType==="TICKET"?"NOT_REQUIRED":preparation?.documentId?"LOCATED":"PENDING",createdAt:"2026-11-01T02:00:00Z",updatedAt:"2026-11-01T02:00:00Z"});
   page.on("pageerror",error=>errors.push(error.message));
-  await page.addInitScript(()=>{localStorage.setItem("erp_pos_token","synthetic-p1-owner");localStorage.setItem("erp_pos_theme","dark");});
+  await page.addInitScript(()=>{localStorage.setItem("erp_pos_session:"+location.hostname,"synthetic-p1-owner");localStorage.setItem("erp_pos_theme","dark");});
   await page.context().route("**/api/**",async route=>{
     const request=route.request(),url=new URL(request.url()),p=url.pathname;
     if (sessionReplaced && request.method() === "GET" && p.endsWith("/auth/me")
-        && request.headers()["authorization"] === "Bearer synthetic-other-actor") {
-      return route.fulfill({ json: { id: "synthetic-other-actor", username: "qa.other", email: "other@example.invalid", roles: ["CAJERO"] } });
+        && request.headers()["x-inktoy-session"] === "synthetic-other-actor") {
+      return route.fulfill({ headers: ME_HEADERS, json: { id: "synthetic-other-actor", username: "qa.other", email: "other@example.invalid", roles: ["CAJERO"] } });
     }
     // Once another actor takes over, the shell loads its views with that actor's own verified session: its reads are fixtures, never the former owner's context.
-    if(!(sessionReplaced&&request.method()==="GET"&&request.headers()["authorization"]==="Bearer synthetic-other-actor"))expect(request.headers()["authorization"],request.method()+" "+p).toBe("Bearer synthetic-p1-owner");
+    if(!(sessionReplaced&&request.method()==="GET"&&request.headers()["x-inktoy-session"]==="synthetic-other-actor"))expect(request.headers()["x-inktoy-session"],request.method()+" "+p).toBe("synthetic-p1-owner");
     if(request.method()!=="GET"){
       writes.push(request.method()+" "+p);
       if(state.allowCheckout&&request.method()==="POST"&&p.endsWith("/sales/operations")){
@@ -72,7 +73,7 @@ async function setup(page:Page) {
       unexpected.push(request.method()+" "+p);return route.abort();
     }
     reads.push(p+url.search);
-    if(p.endsWith("/auth/me")){if(verificationArmed){verificationStarted();await verificationHeld;}return route.fulfill({json:{id:"synthetic-owner",username:"qa.pos",email:"qa@example.invalid",roles:["CAJERO"]}});}
+    if(p.endsWith("/auth/me")){if(verificationArmed){verificationStarted();await verificationHeld;}return route.fulfill({headers:ME_HEADERS,json:{id:"synthetic-owner",username:"qa.pos",email:"qa@example.invalid",roles:["CAJERO"]}});}
     if(p.endsWith("/warehouses"))return route.fulfill({json:[{id:1,code:"SYN",name:"Tienda sintética",active:true,type:"STORE"}]});
     if(p.endsWith("/cash-registers/current"))return route.fulfill(state.cash==='closed'?{status:404,json:{message:'No OPEN cash register session for current user'}}:state.cash==='error'?{status:503,json:{message:'Synthetic offline'}}:{json:{id:7,status:"OPEN",openedByUserId:"synthetic-owner",openedAt:"2026-11-01T01:00:00Z"}});
     if(p.endsWith("/billing/series"))return route.fulfill({json:[{id:21,version:0,documentType:"INVOICE",series:"F-SYN",currentNumber:1,environment:"BETA",active:true},{id:22,version:0,documentType:"RECEIPT",series:"B-SYN",currentNumber:1,environment:"BETA",active:true}]});
@@ -348,7 +349,7 @@ test('P1 failed operations read is unknown and changing session closes delivery 
   await verifyAgain(page);await expect(page.locator('app-sale-operation-recovery > button')).toHaveText(/^\s*Pendientes\s*$/);await expect(page.locator('.pending-count')).toHaveCount(0);await capture(page,'operations-error');await openPending(page);await expect(panel).toContainText('Aún no hemos comprobado tus pendientes');
   await panel.getByRole('button',{name:'Cerrar operaciones',exact:true}).click();await completeCheckout(page);const delivery=page.getByRole('dialog',{name:'Venta #81 · Registrada',exact:true});await expect(delivery).toBeVisible();
   s.replaceSession();
-  await page.evaluate(()=>localStorage.setItem('erp_pos_token','synthetic-other-actor'));await expect(delivery).toHaveCount(0);
+  await page.evaluate(()=>localStorage.setItem("erp_pos_session:"+location.hostname,'synthetic-other-actor'));await expect(delivery).toHaveCount(0);
   expect(s.writes).toEqual(['POST /api/v1/sales/operations','POST /api/v1/sales']);clean(s);
 });
 
@@ -671,7 +672,7 @@ test("Zoneless: rechazo diferido al cancelar una preparación verificada", async
   const response = new Promise<void>(resolve => { release = resolve; });
   await page.route("**/sales/operations/" + operationId + "/cancel", async route => {
     expect(route.request().method()).toBe("POST");
-    expect(route.request().headers()["authorization"]).toBe("Bearer synthetic-p1-owner");
+    expect(route.request().headers()["x-inktoy-session"]).toBe("synthetic-p1-owner");
     posts += 1;
     await response;
     await route.fulfill({ status: 409, json: { message: "Rechazo sintético de cancelación" } });

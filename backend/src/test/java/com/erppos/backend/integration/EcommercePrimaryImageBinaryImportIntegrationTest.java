@@ -1,5 +1,6 @@
 package com.erppos.backend.integration;
 
+import static com.erppos.backend.integration.SessionTestSupport.session;
 import com.erppos.backend.erp.ecommerce.application.usecase.CreateProductOnlineProfileCommand;
 import com.erppos.backend.erp.ecommerce.application.usecase.EcommerceCatalogUseCase;
 import com.erppos.backend.erp.ecommerce.application.usecase.UpdateProductOnlineProfileCommand;
@@ -80,12 +81,12 @@ class EcommercePrimaryImageBinaryImportIntegrationTest extends AbstractHttpInteg
         String adminToken = login(ADMIN_EMAIL, ADMIN_PASSWORD);
 
         mockMvc.perform(get("/api/v1/ecommerce-admin/products/online-profiles/primary-images/binary-import/template")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(header().string(HttpHeaders.CONTENT_DISPOSITION, containsString("ecommerce-primary-images-binary-import-template.xlsx")));
 
         mockMvc.perform(get("/api/v1/ecommerce-admin/products/online-profiles/primary-images/import/template")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(header().string(HttpHeaders.CONTENT_DISPOSITION, containsString("ecommerce-primary-images-url-import-template.xlsx")));
     }
@@ -115,7 +116,7 @@ class EcommercePrimaryImageBinaryImportIntegrationTest extends AbstractHttpInteg
         mockMvc.perform(multipart("/api/v1/ecommerce-admin/products/online-profiles/primary-images/binary-import/preview")
                         .file(workbook)
                         .file(archive)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.createRows").value(1))
                 .andExpect(jsonPath("$.rejectedRows").value(0))
@@ -126,7 +127,7 @@ class EcommercePrimaryImageBinaryImportIntegrationTest extends AbstractHttpInteg
 
         verify(imageStoragePort, never()).store(any());
         mockMvc.perform(get("/api/v1/ecommerce-admin/products/{productId}/online-profile", productId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.primaryAsset").doesNotExist());
     }
@@ -150,7 +151,7 @@ class EcommercePrimaryImageBinaryImportIntegrationTest extends AbstractHttpInteg
         mockMvc.perform(multipart("/api/v1/ecommerce-admin/products/online-profiles/primary-images/binary-import/confirm-file")
                         .file(workbook)
                         .file(archive)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.createdRows").value(1))
                 .andExpect(jsonPath("$.updatedRows").value(0))
@@ -161,7 +162,7 @@ class EcommercePrimaryImageBinaryImportIntegrationTest extends AbstractHttpInteg
                 .andExpect(jsonPath("$.rows[1].errors", hasItem("SKU not found")));
 
         mockMvc.perform(get("/api/v1/ecommerce-admin/products/{productId}/online-profile", productId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.primaryAsset.assetType").value("PRODUCT_IMAGE"))
                 .andExpect(jsonPath("$.primaryAsset.assetUrl", containsString("https://cdn-staging.inktoy.pe/")))
@@ -201,7 +202,7 @@ class EcommercePrimaryImageBinaryImportIntegrationTest extends AbstractHttpInteg
         mockMvc.perform(multipart("/api/v1/ecommerce-admin/products/online-profiles/primary-images/binary-import/preview")
                         .file(workbook)
                         .file(archive)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.createRows").value(3))
                 .andExpect(jsonPath("$.rejectedRows").value(0))
@@ -243,7 +244,7 @@ class EcommercePrimaryImageBinaryImportIntegrationTest extends AbstractHttpInteg
         mockMvc.perform(multipart("/api/v1/ecommerce-admin/products/online-profiles/primary-images/binary-import/confirm-file")
                         .file(workbook)
                         .file(archive)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.createdRows").value(1))
                 .andExpect(jsonPath("$.rejectedRows").value(0))
@@ -257,7 +258,7 @@ class EcommercePrimaryImageBinaryImportIntegrationTest extends AbstractHttpInteg
         assertTrue(storageObject.getValue().storageKey().endsWith(".webp"));
 
         mockMvc.perform(get("/api/v1/ecommerce-admin/products/{productId}/online-profile", productId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.primaryAsset.assetUrl", containsString("https://cdn-staging.inktoy.pe/")))
                 .andExpect(jsonPath("$.primaryAsset.mimeType").value("image/webp"))
@@ -309,7 +310,7 @@ class EcommercePrimaryImageBinaryImportIntegrationTest extends AbstractHttpInteg
         mockMvc.perform(multipart("/api/v1/ecommerce-admin/products/online-profiles/primary-images/binary-import/preview")
                         .file(workbook)
                         .file(archive)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.rejectedRows").value(8))
                 .andExpect(jsonPath("$.rows[0].errors", hasItem("SKU is duplicated in workbook")))
@@ -366,7 +367,7 @@ class EcommercePrimaryImageBinaryImportIntegrationTest extends AbstractHttpInteg
         mockMvc.perform(multipart("/api/v1/ecommerce-admin/products/online-profiles/primary-images/binary-import/preview")
                         .file(workbook)
                 .file(archive)
-                .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.rejectedRows").value(8))
                 .andExpect(jsonPath("$.rows[0].errors", hasItem("Only JPEG, PNG and WebP product images are supported")))
@@ -387,37 +388,37 @@ class EcommercePrimaryImageBinaryImportIntegrationTest extends AbstractHttpInteg
         mockMvc.perform(multipart("/api/v1/ecommerce-admin/products/online-profiles/primary-images/binary-import/preview")
                         .file(workbook)
                         .file(archiveFile(new ZipItem("../evil.png", pngBytes(1, 1))))
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isBadRequest());
 
         mockMvc.perform(multipart("/api/v1/ecommerce-admin/products/online-profiles/primary-images/binary-import/preview")
                         .file(workbook)
                         .file(archiveFile(new ZipItem("/absolute.png", pngBytes(1, 1))))
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isBadRequest());
 
         mockMvc.perform(multipart("/api/v1/ecommerce-admin/products/online-profiles/primary-images/binary-import/preview")
                         .file(workbook)
                         .file(archiveFile(new ZipItem("images\\backslash.png", pngBytes(1, 1))))
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isBadRequest());
 
         mockMvc.perform(multipart("/api/v1/ecommerce-admin/products/online-profiles/primary-images/binary-import/preview")
                         .file(workbook)
                         .file(archiveFile(new ZipItem("C:/drive.png", pngBytes(1, 1))))
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isBadRequest());
 
         mockMvc.perform(multipart("/api/v1/ecommerce-admin/products/online-profiles/primary-images/binary-import/preview")
                         .file(workbook)
                         .file(archiveFile(new ZipItem("images/empty.png", new byte[0])))
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isBadRequest());
 
         mockMvc.perform(multipart("/api/v1/ecommerce-admin/products/online-profiles/primary-images/binary-import/preview")
                         .file(workbook)
                         .file(archiveFile(new ZipItem("images/a.png", pngBytes(1, 1)), new ZipItem("IMAGES/A.PNG", pngBytes(1, 1))))
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isBadRequest());
     }
 
@@ -446,7 +447,7 @@ class EcommercePrimaryImageBinaryImportIntegrationTest extends AbstractHttpInteg
         mockMvc.perform(multipart("/api/v1/ecommerce-admin/products/online-profiles/primary-images/binary-import/preview")
                         .file(workbook)
                         .file(archiveFile(new ZipItem("images/published.png", pngBytes(1, 1))))
-                        .header(HttpHeaders.AUTHORIZATION, bearer(adminToken)))
+                        .with(session(adminToken)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.rejectedRows").value(1))
                 .andExpect(jsonPath("$.rows[0].errors", hasItem("Published profile update requires explicit confirmation")));
@@ -676,7 +677,7 @@ class EcommercePrimaryImageBinaryImportIntegrationTest extends AbstractHttpInteg
         payload.put("description", "Descripcion " + name);
 
         MvcResult result = mockMvc.perform(post("/api/v1/ecommerce-admin/online-categories")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(token))
+                        .with(session(token))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload.toString()))
                 .andExpect(status().isCreated())

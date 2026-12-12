@@ -6,7 +6,10 @@ import java.util.UUID;
 
 import com.erppos.backend.erp.security.domain.RoleName;
 
-/** Representacion coherente (un unico snapshot) de sesion, usuario, version y roles vivos. */
+/**
+ * Representacion coherente (un unico snapshot) de sesion, usuario, version y roles vivos. {@code credentialHash} es el
+ * verificador SHA-256 (nunca el secreto); {@code replacedBy} solo registra la sustitucion y no confiere autoridad.
+ */
 public record SessionRecord(
         UUID sessionId,
         UUID userId,
@@ -19,6 +22,9 @@ public record SessionRecord(
         String email,
         boolean active,
         long userVersion,
-        Set<RoleName> roles
+        Set<RoleName> roles,
+        byte[] credentialHash,
+        UUID bindingId,
+        UUID replacedBy
 ) {
 }

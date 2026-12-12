@@ -17,7 +17,7 @@ const actor = { id: "qa", username: "qa", email: "qa@example.test", roles: ["ALM
 describe("Notificaciones de movimientos de inventario en Zoneless", () => {
   let http: HttpTestingController;
   beforeEach(() => {
-    localStorage.setItem("erp_pos_token", "synthetic-stock");
+    localStorage.setItem('erp_pos_session:localhost', "synthetic-stock");
     TestBed.configureTestingModule({ providers: [
       provideRouter([]), provideHttpClient(), provideHttpClientTesting(),
       { provide: WarehouseService, useValue: { list: () => of([
@@ -29,7 +29,7 @@ describe("Notificaciones de movimientos de inventario en Zoneless", () => {
   });
 
   afterEach(() => {
-    localStorage.removeItem("erp_pos_token");
+    localStorage.removeItem('erp_pos_session:localhost');
     http.verify();
   });
 

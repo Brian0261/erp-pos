@@ -1,5 +1,6 @@
 package com.erppos.backend.integration;
 
+import static com.erppos.backend.integration.SessionTestSupport.session;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ObjectNode;
@@ -27,7 +28,6 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @SpringBootTest
 @AutoConfigureMockMvc
 @TestPropertySource(properties = {
-        "app.security.cors.allowed-origins=http://localhost:4200,http://127.0.0.1:4200",
         "spring.flyway.placeholders.harden_default_seed_users=false",
         "spring.flyway.placeholders.harden_default_seed_users_include_admin=false"
 })
@@ -90,14 +90,14 @@ abstract class AbstractHttpIntegrationTest {
     protected MvcResult prepareSaleFixture(String token, ObjectNode command) throws Exception {
         if (!hasExecutableConfirmation(command, false)) return null;
         MvcResult existing = mockMvc.perform(get("/api/v1/sales/operations/{id}", command.path("operationId").asText())
-                .header(HttpHeaders.AUTHORIZATION, bearer(token))).andReturn();
+                .with(session(token))).andReturn();
         if (existing.getResponse().getStatus() == 200) return null;
         if (existing.getResponse().getStatus() != 404) return existing;
         ObjectNode request = objectMapper.createObjectNode().put("protocolVersion", 1).put("origin", "POS")
                 .put("operationId", command.path("operationId").asText());
         request.set("command", command.deepCopy());
         request.putObject("receiptIntent").put("receiptType", "TICKET").putNull("payload");
-        MvcResult prepared = mockMvc.perform(post("/api/v1/sales/operations").header(HttpHeaders.AUTHORIZATION, bearer(token))
+        MvcResult prepared = mockMvc.perform(post("/api/v1/sales/operations").with(session(token))
                 .contentType(MediaType.APPLICATION_JSON).content(request.toString())).andReturn();
         return prepared.getResponse().getStatus() < 300 ? null : prepared;
     }
@@ -105,13 +105,13 @@ abstract class AbstractHttpIntegrationTest {
     protected MvcResult prepareQuoteFixture(String token, long quoteId, ObjectNode command) throws Exception {
         if (!hasExecutableConfirmation(command, true)) return null;
         MvcResult existing = mockMvc.perform(get("/api/v1/sales/operations/{id}", command.path("operationId").asText())
-                .header(HttpHeaders.AUTHORIZATION, bearer(token))).andReturn();
+                .with(session(token))).andReturn();
         if (existing.getResponse().getStatus() == 200) return null;
         if (existing.getResponse().getStatus() != 404) return existing;
         ObjectNode request = objectMapper.createObjectNode().put("protocolVersion", 1).put("origin", "QUOTE")
                 .put("operationId", command.path("operationId").asText()).put("quoteId", quoteId);
         request.set("quoteCommand", command.deepCopy());
-        MvcResult prepared = mockMvc.perform(post("/api/v1/sales/operations").header(HttpHeaders.AUTHORIZATION, bearer(token))
+        MvcResult prepared = mockMvc.perform(post("/api/v1/sales/operations").with(session(token))
                 .contentType(MediaType.APPLICATION_JSON).content(request.toString())).andReturn();
         return prepared.getResponse().getStatus() < 300 ? null : prepared;
     }
@@ -142,22 +142,9 @@ abstract class AbstractHttpIntegrationTest {
         ensureNoOpenCash(cajeroToken);
     }
 
+    /** Login real por cookie opaca (SEC-SESSION-1D): devuelve el handle {@code cookie|binding|csrf} de la sesion creada. */
     protected String login(String usernameOrEmail, String password) throws Exception {
-        ObjectNode payload = objectMapper.createObjectNode();
-        payload.put("usernameOrEmail", usernameOrEmail);
-        payload.put("password", password);
-
-        MvcResult result = mockMvc.perform(post("/api/v1/auth/login")
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(payload.toString()))
-                .andExpect(status().isOk())
-                .andReturn();
-
-        return readJson(result).path("accessToken").asText();
-    }
-
-    protected String bearer(String token) {
-        return "Bearer " + token;
+        return SessionTestSupport.login(mockMvc, usernameOrEmail, password);
     }
 
     protected JsonNode readJson(MvcResult result) throws Exception {
@@ -170,7 +157,7 @@ abstract class AbstractHttpIntegrationTest {
         payload.put("description", "Categoria IT BT-009 " + suffix);
 
         MvcResult result = mockMvc.perform(post("/api/v1/categories")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(token))
+                        .with(session(token))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload.toString()))
                 .andExpect(status().isCreated())
@@ -186,7 +173,7 @@ abstract class AbstractHttpIntegrationTest {
         payload.put("quantityPolicy", "WHOLE");
 
         MvcResult result = mockMvc.perform(post("/api/v1/units")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(token))
+                        .with(session(token))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload.toString()))
                 .andExpect(status().isCreated())
@@ -202,7 +189,7 @@ abstract class AbstractHttpIntegrationTest {
         payload.put("type", "MAIN_WAREHOUSE");
 
         MvcResult result = mockMvc.perform(post("/api/v1/warehouses")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(token))
+                        .with(session(token))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload.toString()))
                 .andExpect(status().isCreated())
@@ -222,7 +209,7 @@ abstract class AbstractHttpIntegrationTest {
         payload.put("salePrice", salePrice);
 
         MvcResult result = mockMvc.perform(post("/api/v1/products")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(token))
+                        .with(session(token))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload.toString()))
                 .andExpect(status().isCreated())
@@ -237,7 +224,7 @@ abstract class AbstractHttpIntegrationTest {
         payload.put("notes", "Open IT " + noteSuffix);
 
         MvcResult result = mockMvc.perform(post("/api/v1/cash-registers/open")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(token))
+                        .with(session(token))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload.toString()))
                 .andExpect(status().isCreated())
@@ -252,7 +239,7 @@ abstract class AbstractHttpIntegrationTest {
         payload.put("notes", "Close IT " + noteSuffix);
 
         mockMvc.perform(post("/api/v1/cash-registers/{id}/close", cashId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(token))
+                        .with(session(token))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload.toString()))
                 .andExpect(status().isOk());
@@ -266,7 +253,7 @@ abstract class AbstractHttpIntegrationTest {
         payload.put("reason", reason);
 
         mockMvc.perform(post("/api/v1/inventory/initial-stock")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(token))
+                        .with(session(token))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload.toString()))
                 .andExpect(status().isCreated());
@@ -288,7 +275,7 @@ abstract class AbstractHttpIntegrationTest {
         payload.putArray("items").add(item);
 
         MvcResult result = mockMvc.perform(post("/api/v1/quotes")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(token))
+                        .with(session(token))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload.toString()))
                 .andExpect(status().isCreated())
@@ -314,7 +301,7 @@ abstract class AbstractHttpIntegrationTest {
         if (preparationFailure != null) return preparationFailure;
 
         return mockMvc.perform(post("/api/v1/quotes/{id}/convert-to-sale", quoteId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(token))
+                        .with(session(token))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload.toString()))
                 .andReturn();
@@ -322,7 +309,7 @@ abstract class AbstractHttpIntegrationTest {
 
     protected void ensureNoOpenCash(String token) throws Exception {
         MvcResult current = mockMvc.perform(get("/api/v1/cash-registers/current")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(token)))
+                        .with(session(token)))
                 .andReturn();
 
         if (current.getResponse().getStatus() == 200) {
@@ -335,7 +322,7 @@ abstract class AbstractHttpIntegrationTest {
         return mockMvc.perform(options("/api/v1/auth/login")
                         .header(HttpHeaders.ORIGIN, origin)
                         .header(HttpHeaders.ACCESS_CONTROL_REQUEST_METHOD, "POST")
-                        .header(HttpHeaders.ACCESS_CONTROL_REQUEST_HEADERS, "Authorization,Content-Type"))
+                        .header(HttpHeaders.ACCESS_CONTROL_REQUEST_HEADERS, "X-Inktoy-Session,X-XSRF-TOKEN,Content-Type"))
                 .andReturn();
     }
 }

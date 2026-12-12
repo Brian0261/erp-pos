@@ -1,5 +1,6 @@
 package com.erppos.backend.integration;
 
+import static com.erppos.backend.integration.SessionTestSupport.session;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -46,7 +47,7 @@ class CommercialDatesIntegrationTest extends AbstractHttpIntegrationTest {
         ids.add(id); instants.add(instant);
     }
     private com.fasterxml.jackson.databind.JsonNode read(String route, String token, String... params) throws Exception {
-        var request = get(route).header(HttpHeaders.AUTHORIZATION, bearer(token));
+        var request = get(route).with(session(token));
         for (int i=0;i<params.length;i+=2) request.param(params[i],params[i+1]);
         var result=mockMvc.perform(request).andReturn();
         assertEquals(200,result.getResponse().getStatus(),result.getResponse().getContentAsString());
@@ -90,18 +91,18 @@ class CommercialDatesIntegrationTest extends AbstractHttpIntegrationTest {
         assertEquals(List.of(ids.get(1)),ids(read("/api/v1/sales/list-items",cashier,"createdBy","f3.other","cashRegisterSessionId",""+cash)));
         assertEquals(List.of(ids.get(1)),ids(read("/api/v1/sales",admin,"createdBy",username,"cashRegisterSessionId",""+cash)));
         assertEquals(401,mockMvc.perform(get("/api/v1/sales")).andReturn().getResponse().getStatus());
-        assertEquals(403,mockMvc.perform(get("/api/v1/reports/sales").header(HttpHeaders.AUTHORIZATION,bearer(cashier))).andReturn().getResponse().getStatus());
+        assertEquals(403,mockMvc.perform(get("/api/v1/reports/sales").with(session(cashier))).andReturn().getResponse().getStatus());
     }
 
     @Test void invalidDatesHaveSafe400AndInvertedRanges422() throws Exception {
         String admin=login(ADMIN_EMAIL,ADMIN_PASSWORD);
         for(String route:List.of("/api/v1/sales","/api/v1/sales/list-items","/api/v1/reports/sales","/api/v1/reports/top-products")) {
             for(String date:List.of("bad-date","2032-02-30")) {
-                var result=mockMvc.perform(get(route).header(HttpHeaders.AUTHORIZATION,bearer(admin)).param("from",date)).andReturn();
+                var result=mockMvc.perform(get(route).with(session(admin)).param("from",date)).andReturn();
                 assertEquals(400,result.getResponse().getStatus(),route+" "+date);
                 assertFalse(result.getResponse().getContentAsString().contains("java.time"));
             }
-            assertEquals(422,mockMvc.perform(get(route).header(HttpHeaders.AUTHORIZATION,bearer(admin)).param("from","2033-01-02").param("to","2033-01-01")).andReturn().getResponse().getStatus());
+            assertEquals(422,mockMvc.perform(get(route).with(session(admin)).param("from","2033-01-02").param("to","2033-01-01")).andReturn().getResponse().getStatus());
         }
     }
 
@@ -130,7 +131,7 @@ class CommercialDatesIntegrationTest extends AbstractHttpIntegrationTest {
         }
         String supervisor=login(SUPERVISOR_EMAIL,SUPERVISOR_PASSWORD);
         for(String token:List.of(admin,cashier,supervisor)) {
-            var response=mockMvc.perform(get("/api/v1/sales/today").header(HttpHeaders.AUTHORIZATION,bearer(token))
+            var response=mockMvc.perform(get("/api/v1/sales/today").with(session(token))
                     .param("createdBy","f3.other").param("from","2000-01-01")).andReturn();
             assertEquals(200,response.getResponse().getStatus());assertEquals("no-store",response.getResponse().getHeader("Cache-Control"));
             var body=readJson(response);Instant reference=Instant.parse(body.path("referenceInstant").asText());
@@ -160,6 +161,6 @@ class CommercialDatesIntegrationTest extends AbstractHttpIntegrationTest {
         }
         assertEquals(401,mockMvc.perform(get("/api/v1/sales/today")).andReturn().getResponse().getStatus());
         String warehouseUser=login(ALMACENERO_EMAIL,ALMACENERO_PASSWORD);
-        assertEquals(403,mockMvc.perform(get("/api/v1/sales/today").header(HttpHeaders.AUTHORIZATION,bearer(warehouseUser))).andReturn().getResponse().getStatus());
+        assertEquals(403,mockMvc.perform(get("/api/v1/sales/today").with(session(warehouseUser))).andReturn().getResponse().getStatus());
     }
 }

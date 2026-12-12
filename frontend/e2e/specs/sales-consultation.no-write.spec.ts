@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import type { BillingSummary } from "../../src/app/features/sales/data/sales.models";
 import { noteSale } from "../../src/app/features/sales/internal-note/note-test-data";
+import { ME_HEADERS } from "../helpers/session-contract";
 
 const evidence = path.join(os.tmpdir(), "inktoy-ventas-rd-2", "visual-corrective");
 const token = "synthetic-sales-consultation";
@@ -29,12 +30,12 @@ async function setup(page:Page, roles=["ADMIN"], theme="dark", count=1, listDocu
   let documentMode: unknown = [], documentStatus=200, reads=0;
   page.on("pageerror",e=>errors.push(e.message));
   page.context().on("request",request=>{ if(new URL(request.url()).pathname.includes("/api/")&&request.method()!=="GET") writes.push(request.method()+" "+request.url()); });
-  await page.addInitScript(({token,theme})=>{localStorage.setItem("erp_pos_token",token);localStorage.setItem("erp_pos_theme",theme);},{token,theme});
+  await page.addInitScript(({token,theme})=>{localStorage.setItem("erp_pos_session:"+location.hostname,token);localStorage.setItem("erp_pos_theme",theme);},{token,theme});
   await page.context().route("**/api/**",async route=>{
     const request=route.request(), url=new URL(request.url());
     if(request.method()!=="GET"){await route.abort("blockedbyclient");return;}
-    expect(["Bearer "+token, "Bearer synthetic-second-actor"]).toContain(request.headers()["authorization"]);
-    if(url.pathname.endsWith("/auth/me"))return route.fulfill({json:{id:"synthetic-owner",username:"synthetic.cashier",email:"qa@example.invalid",roles}});
+    expect([token, "synthetic-second-actor"]).toContain(request.headers()["x-inktoy-session"]);expect(request.headers()["authorization"]).toBeUndefined();
+    if(url.pathname.endsWith("/auth/me"))return route.fulfill({headers:ME_HEADERS,json:{id:"synthetic-owner",username:"synthetic.cashier",email:"qa@example.invalid",roles}});
     if(url.pathname === "/api/v2/sales") {
       queries.push(url);
       if (hold) { const pending = hold; hold = undefined; pending.entered(); await pending.resume; }
@@ -95,8 +96,8 @@ function holdVerification(page:Page){
   return {release,registered};
 }
 const changeCredential=(page:Page)=>page.evaluate(()=>{
-  localStorage.setItem("erp_pos_token","synthetic-second-actor");
-  window.dispatchEvent(new StorageEvent("storage",{key:"erp_pos_token"}));
+  localStorage.setItem("erp_pos_session:"+location.hostname,"synthetic-second-actor");
+  window.dispatchEvent(new StorageEvent("storage",{key:"erp_pos_session:"+location.hostname}));
 });
 const sessionChanged=(page:Page)=>page.getByRole("status").filter({hasText:"La sesión cambió. Verificando la identidad actual."});
 async function verifyTextContrast(target: Locator) {
@@ -315,18 +316,18 @@ for (const viewport of [{width:1440,height:1000}, {width:1024,height:768}, {widt
 test("a session change withdraws the void view and its dialog, verifies the new identity and returns to the dashboard without writes", async ({page}) => {
   const state = await setup(page);
   // The two credentials resolve to two different synthetic profiles (id, username, email), so the substitution of one identity by another is observable.
-  // This route is registered after setup() and before holdVerification(), so it answers /auth/me by bearer once the deterministic barrier releases.
-  const secondBearer = "Bearer synthetic-second-actor";
+  // This route is registered after setup() and before holdVerification(), so it answers /auth/me by binding once the deterministic barrier releases.
+  const secondBinding = "synthetic-second-actor";
   const profiles: Record<string, {id:string; username:string; email:string; roles:string[]}> = {
-    ["Bearer " + token]: {id:"synthetic-user-a", username:"synthetic.admin.a", email:"admin.a@example.invalid", roles:["ADMIN"]},
-    [secondBearer]: {id:"synthetic-user-b", username:"synthetic.manager.b", email:"manager.b@example.invalid", roles:["ADMIN"]},
+    [token]: {id:"synthetic-user-a", username:"synthetic.admin.a", email:"admin.a@example.invalid", roles:["ADMIN"]},
+    [secondBinding]: {id:"synthetic-user-b", username:"synthetic.manager.b", email:"manager.b@example.invalid", roles:["ADMIN"]},
   };
-  const identityBearers: string[] = [];
+  const identityBindings: string[] = [];
   await page.context().route("**/auth/me", route => {
-    const bearer = route.request().headers()["authorization"] ?? "";
-    identityBearers.push(bearer);
-    const profile = profiles[bearer];
-    return profile ? route.fulfill({json: profile}) : route.fulfill({status:401, json:{message:"Synthetic unknown bearer"}});
+    const binding = route.request().headers()["x-inktoy-session"] ?? "";
+    identityBindings.push(binding);
+    const profile = profiles[binding];
+    return profile ? route.fulfill({headers: ME_HEADERS, json: profile}) : route.fulfill({status:401, json:{message:"Synthetic unknown binding"}});
   });
   // After the session changes, the shell leaves the previous owner's resource for the dashboard of the verified identity.
   // That dashboard is outside this fixture, so its reads are answered empty to keep the strict no-unexpected-request check.
@@ -348,8 +349,8 @@ test("a session change withdraws the void view and its dialog, verifies the new 
   await expect(dialog.getByRole("button", {name:"Cancelar", exact:true})).toBeFocused();
   const verification = holdVerification(page);
   await verification.registered;
-  const readsBeforeChange = identityBearers.length;
-  const identityRead = page.waitForRequest(request => request.url().endsWith("/auth/me") && request.headers()["authorization"] === secondBearer);
+  const readsBeforeChange = identityBindings.length;
+  const identityRead = page.waitForRequest(request => request.url().endsWith("/auth/me") && request.headers()["x-inktoy-session"] === secondBinding);
   await changeCredential(page);
   // SEC-SESSION-1B: the whole view, including the open confirmation, is withdrawn while the new identity is verified.
   await expect(sessionChanged(page)).toBeVisible();
@@ -367,7 +368,7 @@ test("a session change withdraws the void view and its dialog, verifies the new 
   await expect(trigger).toHaveCount(0);
   await expect(page.getByLabel("Motivo *")).toHaveCount(0);
   verification.release();
-  expect((await identityRead).headers()["authorization"]).toBe(secondBearer);
+  expect((await identityRead).headers()["x-inktoy-session"]).toBe(secondBinding);
   // The previous owner's resource is not shown to the verified identity: the shell returns to the dashboard.
   await expect(page).toHaveURL(/\/dashboard$/);
   await expect(page.locator("header .topbar-user-name")).toHaveText("synthetic.manager.b");
@@ -385,9 +386,9 @@ test("a session change withdraws the void view and its dialog, verifies the new 
   await expect(identityPanel).toContainText("manager.b@example.invalid");
   await expect(identityPanel).not.toContainText("synthetic.admin.a");
   await expect(identityPanel).not.toContainText("admin.a@example.invalid");
-  const readsAfterChange = identityBearers.slice(readsBeforeChange);
+  const readsAfterChange = identityBindings.slice(readsBeforeChange);
   expect(readsAfterChange.length).toBeGreaterThan(0);
-  expect(readsAfterChange.every(bearer => bearer === secondBearer)).toBe(true);
+  expect(readsAfterChange.every(binding => binding === secondBinding)).toBe(true);
   await verifyNoWrites(state);
 });
 

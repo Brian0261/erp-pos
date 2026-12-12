@@ -1,5 +1,6 @@
 package com.erppos.backend.integration;
 
+import static com.erppos.backend.integration.SessionTestSupport.session;
 import com.erppos.backend.erp.sales.adapter.dto.CreateSaleRequest;
 import com.erppos.backend.erp.shared.domain.policy.QuantityPolicy;
 import com.erppos.backend.erp.sales.domain.port.InventorySalesPort;
@@ -152,7 +153,7 @@ class PosMoneyPrecisionReproductionIntegrationTest extends AbstractHttpIntegrati
         BigDecimal afterSale = stock(f);
         ObjectNode payload = objectMapper.createObjectNode().put("reason", "MONEY-QA-0 synthetic reversal");
         MvcResult voided = mockMvc.perform(post("/api/v1/sales/{id}/void", saleId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(f.token()))
+                        .with(session(f.token()))
                         .contentType(MediaType.APPLICATION_JSON).content(payload.toString()))
                 .andExpect(status().isOk()).andReturn();
         BigDecimal afterVoid = stock(f);
@@ -161,7 +162,7 @@ class PosMoneyPrecisionReproductionIntegrationTest extends AbstractHttpIntegrati
                 WHERE warehouse_id = ? AND product_id = ? AND reference_type IN ('SALE', 'SALE_VOID') ORDER BY id
                 """, f.warehouse(), f.products().get(0));
         JsonNode fetched = readJson(mockMvc.perform(get("/api/v1/sales/{id}", saleId)
-                        .header(HttpHeaders.AUTHORIZATION, bearer(f.token())))
+                        .with(session(f.token())))
                 .andExpect(status().isOk()).andReturn());
         evidence("C", Map.of(
                 "httpStatus", result.getResponse().getStatus(),
@@ -210,7 +211,7 @@ class PosMoneyPrecisionReproductionIntegrationTest extends AbstractHttpIntegrati
         jdbc.update("UPDATE stock_balances SET quantity = 9.875 WHERE warehouse_id = ? AND product_id = ?", f.warehouse(), f.products().get(0));
         jdbc.update("UPDATE inventory_movements SET quantity = 0.125, previous_stock = 10, new_stock = 9.875 WHERE warehouse_id = ? AND reference_type = 'SALE'", f.warehouse());
         jdbc.update("UPDATE units SET quantity_policy = 'WHOLE' WHERE id = ?", f.unit());
-        mockMvc.perform(post("/api/v1/sales/{id}/void", saleId).header(HttpHeaders.AUTHORIZATION, bearer(f.token()))
+        mockMvc.perform(post("/api/v1/sales/{id}/void", saleId).with(session(f.token()))
                 .contentType(MediaType.APPLICATION_JSON).content("{\"reason\":\"Synthetic historical reversal\"}"))
                 .andExpect(status().isOk());
         money(BigDecimal.TEN, stock(f), "Historical reversal");
@@ -246,7 +247,7 @@ class PosMoneyPrecisionReproductionIntegrationTest extends AbstractHttpIntegrati
         Fixture f = fixture(BigDecimal.TEN);
         var before = snapshot(f);
         mockMvc.perform(post("/api/v1/cash-registers/{id}/close", f.cash())
-                .header(HttpHeaders.AUTHORIZATION, bearer(f.token())).contentType(MediaType.APPLICATION_JSON)
+                .with(session(f.token())).contentType(MediaType.APPLICATION_JSON)
                 .content("{\"countedAmount\":0.001}")).andExpect(status().isUnprocessableEntity());
         assertEquals(before, snapshot(f));
         ensureNoOpenCash(f.token());
@@ -258,7 +259,7 @@ class PosMoneyPrecisionReproductionIntegrationTest extends AbstractHttpIntegrati
 
         String sessionsQuery = "SELECT * FROM cash_register_sessions ORDER BY id";
         var sessionsBeforeOpen = jdbc.queryForList(sessionsQuery);
-        mockMvc.perform(post("/api/v1/cash-registers/open").header(HttpHeaders.AUTHORIZATION, bearer(f.token()))
+        mockMvc.perform(post("/api/v1/cash-registers/open").with(session(f.token()))
                 .contentType(MediaType.APPLICATION_JSON).content("{\"openingAmount\":0.001}"))
                 .andExpect(status().isUnprocessableEntity());
         assertEquals(sessionsBeforeOpen, jdbc.queryForList(sessionsQuery),
@@ -295,7 +296,7 @@ class PosMoneyPrecisionReproductionIntegrationTest extends AbstractHttpIntegrati
         jdbc.update("UPDATE units SET quantity_policy = 'WHOLE' WHERE id = ?", f.unit());
         var before = snapshot(f);
         var quoteBefore = quoteSnapshot(quoteId);
-        mockMvc.perform(get("/api/v1/quotes/{id}", quoteId).header(HttpHeaders.AUTHORIZATION, bearer(f.token()))).andExpect(status().isOk());
+        mockMvc.perform(get("/api/v1/quotes/{id}", quoteId).with(session(f.token()))).andExpect(status().isOk());
         assertEquals(422, convert(f, quoteId, new BigDecimal("1.25")).getResponse().getStatus());
         assertEquals(before, snapshot(f));
         assertEquals(quoteBefore, quoteSnapshot(quoteId));
@@ -341,7 +342,7 @@ class PosMoneyPrecisionReproductionIntegrationTest extends AbstractHttpIntegrati
 
     private MvcResult quoteHttp(Fixture f, ObjectNode payload, Long id) throws Exception {
         return mockMvc.perform((id == null ? post("/api/v1/quotes") : put("/api/v1/quotes/{id}", id))
-                .header(HttpHeaders.AUTHORIZATION, bearer(f.token())).contentType(MediaType.APPLICATION_JSON)
+                .with(session(f.token())).contentType(MediaType.APPLICATION_JSON)
                 .content(payload.toString())).andReturn();
     }
 
@@ -352,7 +353,7 @@ class PosMoneyPrecisionReproductionIntegrationTest extends AbstractHttpIntegrati
         MvcResult preparationFailure = prepareQuoteFixture(f.token(), id, request);
         if (preparationFailure != null) return preparationFailure;
         return mockMvc.perform(post("/api/v1/quotes/{id}/convert-to-sale", id)
-                .header(HttpHeaders.AUTHORIZATION, bearer(f.token())).contentType(MediaType.APPLICATION_JSON)
+                .with(session(f.token())).contentType(MediaType.APPLICATION_JSON)
                 .content(request.toString())).andReturn();
     }
 
@@ -397,7 +398,7 @@ class PosMoneyPrecisionReproductionIntegrationTest extends AbstractHttpIntegrati
         MvcResult preparationFailure = prepareSaleFixture(f.token(), payload);
         if (preparationFailure != null) return preparationFailure;
         return mockMvc.perform(post("/api/v1/sales")
-                        .header(HttpHeaders.AUTHORIZATION, bearer(f.token()))
+                        .with(session(f.token()))
                         .contentType(MediaType.APPLICATION_JSON).content(payload.toString())).andReturn();
     }
 

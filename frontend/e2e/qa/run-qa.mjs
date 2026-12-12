@@ -33,7 +33,9 @@ function reportResult(result, mode, failureCode) {
         log('FAILED SPEC: '+String(spec.file).split('/').pop()+':'+spec.line+' ['+test.status+']');
         for(const result of test.results??[]) for(const error of result.errors??[]) {
           const description=String(error.message??'')+String(error.stack??'');
-          log('FAILURE CATEGORY: '+categories.filter(c=>description.includes(c)).join(','));
+          log('FAILURE CATEGORY: '+categories.filter(c=>description.includes(c)).join(',')+' at line '+(Number.isInteger(error.location?.line)?error.location.line:0));
+          // The hypothesis specs only compare booleans and counts; the first lines of their own message are shown with every credential shape redacted.
+          if(mode==='hypotheses') log('FAILURE DETAIL: '+String(error.message??'').replace(/\x1b\[[0-9;]*m/g,'').replace(/__Host-inktoy-[a-z0-9]+-session=[^;\s"']*/gi,'[cookie]').replace(/v1\.[\w-]{22}\.[\w-]{43}/g,'[credential]').replace(/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/gi,'[id]').split('\n').slice(0,6).join(' | ').slice(0,500));
         }
       }
     failures(suite.suites);
@@ -92,7 +94,9 @@ async function main(flags) {
   log('RUN '+runId);
   const database = 'qa_' + runId;
   const generated = { QA_RUN_ID: runId, QA_MARKER: secret(), QA_DB_NAME: database, QA_DB_USER: database,
-    QA_DB_PASSWORD: secret(), E2E_QA_USER: database, E2E_QA_PASSWORD: secret(), QA_JWT_SECRET: secret() + secret() };
+    QA_DB_PASSWORD: secret(), E2E_QA_USER: database, E2E_QA_PASSWORD: secret(),
+    // Clave HMAC del throttle de login: 32 bytes aleatorios por ejecucion (nunca un valor por defecto ni compartido).
+    QA_THROTTLE_KEY: randomBytes(32).toString('base64') };
   const resources = [];
   const temp = await mkdtemp(join(tmpdir(), 'inktoy-e2e-' + runId + '-'));
   const image = 'inktoy-e2e-auth-tools:' + runId;
@@ -223,14 +227,14 @@ async function main(flags) {
     verifyIdentity(direct,expected);
     const runtimeEnv = {QA_RUN_ID:runId, QA_SYSTEM_ID:expected.systemId, QA_DB_NAME:database,
       E2E_QA_USER:generated.E2E_QA_USER,E2E_QA_PASSWORD:generated.E2E_QA_PASSWORD,
-      QA_JWT_SECRET:generated.QA_JWT_SECRET, QA_DECOY_IP:decoyIp, QA_HOST_DECOY_PORT:String(decoyPort),
+      QA_DECOY_IP:decoyIp, QA_HOST_DECOY_PORT:String(decoyPort),
       HOME:'/tmp',XDG_CONFIG_HOME:'/tmp/.config',XDG_CACHE_HOME:'/tmp/.cache'};
     const browser = await create('browser',runtimeImage,['--network',networkMode,...hardened,'--shm-size','256m',
       '--tmpfs','/tmp:rw,nosuid,size=512m,uid=1001,gid=1001', '--tmpfs','/qa-run:rw,nosuid,noexec,size=128m,uid=1001,gid=1001,mode=0700',
       '--tmpfs','/app/.angular:rw,nosuid,size=512m,uid=1001,gid=1001'],runtimeEnv);
     await own(browser,networkMode);await docker(['start',browser]);await proveNetwork(browser);
     await execNode(browser, `import fs from 'node:fs';fs.writeFileSync('/qa-run/proxy.json',JSON.stringify({'/api':{target:'http://127.0.0.1:8080',changeOrigin:false,headers:{'X-QA-Proxy-Run':process.env.QA_RUN_ID}}}),{mode:0o600});`);
-    await docker(['exec','-d',browser,'node','node_modules/@angular/cli/bin/ng.js','serve','--host','127.0.0.1','--port','4201','--proxy-config','/qa-run/proxy.json','--live-reload=false','--hmr=false']);
+    await docker(['exec','-d',browser,'node','node_modules/@angular/cli/bin/ng.js','serve','--host','127.0.0.1','--port','4201','--allowed-hosts','erp-qa.localhost','--proxy-config','/qa-run/proxy.json','--live-reload=false','--hmr=false']);
     const proxied = await poll(async()=>{const r=await http(browser,'http://127.0.0.1:4201'+DIAG);return r.status===200?JSON.parse(r.body):false;},180000);
     verifyIdentity(proxied,expected,true); assert(proxied.commercialRows===0 && Number(proxied.stock)===10,'QA_FIXTURE_BASELINE_INVALID');
     log('BACKEND/PROXY PASS: effective identity, datasource, filter, process and synthetic baseline verified');
@@ -245,11 +249,15 @@ async function main(flags) {
     const headed=flags.has('--headed');
     const gate=await command('docker',['exec',browser,...(headed?['xvfb-run','-a']:[]),'node','node_modules/@playwright/test/cli.js','test','--config=playwright.auth.config.ts','--project=public','--project=session','--project=authenticated','--reporter=json',...(headed?['--headed']:[])],{timeout:240000});
     reportResult(gate,'gate','QA_AUTHENTICATED_GATE_FAILED');
+    // Gates H-1 and H-2 (SEC-SESSION-1D): real cookies in Chromium, with a real barrier proxy for lost and reordered responses.
+    const hypotheses=await command('docker',['exec',browser,'node','node_modules/@playwright/test/cli.js','test','--config=playwright.auth.config.ts','--project=hypotheses','--reporter=json'],{timeout:900000});
+    const hypothesisCount=reportResult(hypotheses,'hypotheses','QA_HYPOTHESES_FAILED');
+    log(`HYPOTHESES PASS: ${hypothesisCount} browser hypotheses (H-1, H-2) with real cookies`);
     const final=JSON.parse((await http(browser,'http://127.0.0.1:4201'+DIAG)).body);
     verifyIdentity(final,expected,true);
     assert(final.violations===baseline.violations && final.commercialRows===0 && Number(final.stock)===10,'QA_POSTCONDITION_FAILED');
     await proveNetwork(browser);await proveNetwork(backend);await proveNetwork(pgId);
-    resultSummary=`5 PASS / 0 FAIL / 0 SKIPPED; setup 1 PASS; safety ${safetyCount} PASS`;
+    resultSummary=`5 PASS / 0 FAIL / 0 SKIPPED; setup 1 PASS; safety ${safetyCount} PASS; hypotheses ${hypothesisCount} PASS`;
     log(resultSummary);
     if(flags.has('--regression')) {
       const regression=await create('regression',runtimeImage,['--network','none',...hardened,'--shm-size','256m',

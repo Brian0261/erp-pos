@@ -1,5 +1,7 @@
 # CORE-ADR-005: Revocación efectiva de sesiones en servidor
 
+> **Actualización SEC-SESSION-1D (2026-12-11):** el transporte JWT descrito aquí fue sustituido por la cookie opaca de [CORE-ADR-006](CORE-ADR-006-sesion-por-cookie-opaca.md), y la sustitución con revocación posterior (ASVS 7.2.4 PARCIAL, R-8 mitigado con limitación) por una sustitución atómica con único ganador; R-1, R-2 y R-8 cambian de estado allí (resueltos y acreditados con PostgreSQL, navegador real y los runners oficiales en el candidato 1D, READY_FOR_COMMIT; no CLOSED). Esta ADR se conserva como historia; lo no mencionado (admisión, buffer de actividad, `security_version`) sigue vigente.
+
 Fecha: 2026-12-10
 Estado: candidato en integración (SEC-SESSION-1C). No CLOSED hasta integrar y verificar la CI posmerge. No declara conformidad ASVS integral ni POS listo para producción. ASVS 7.2.4 PARCIAL (R-8 mitigado con limitación, aceptado exclusivamente para integrar 1C; su resolución es obligatoria en SEC-SESSION-1D).
 
@@ -133,8 +135,8 @@ workflows; hoy ningún requisito está ejecutado y no se afirma preparación pro
 | 8 | Configuración segura de claves | `JWT_SECRET` obligatorio de al menos 256 bits y fuera del repositorio, sin valor de ejemplo, separación de claves K1/K2/K3/K4 y procedimiento de rotación | No ejecutado |
 | 9 | TLS | TLS en todo el recorrido del bearer y del login | No ejecutado |
 | 10 | Auditoría | Eventos `auth_security_events` y líneas `security.audit` conservados, centralizados, con retención y sin datos sensibles | No ejecutado |
-| 11 | Respaldo y restauración | Restauración probada que incluya `auth_sessions` y `auth_security_events` | No ejecutado |
-| 12 | Runbook de cutover y rollback | [SESSION_CUTOVER_RUNBOOK.md](../../deployment/SESSION_CUTOVER_RUNBOOK.md) ensayado en preproducción (hoy solo el simulacro sintético) | No ejecutado |
+| 11 | Respaldo y restauración | Restauración probada que incluya `auth_sessions` y `auth_security_events`; restauración cronometrada de una copia real y, si se usa, PITR con WAL archivado (no se asume) | No ejecutado |
+| 12 | Runbook de cutover y rollback | [SESSION_CUTOVER_RUNBOOK.md](../../deployment/SESSION_CUTOVER_RUNBOOK.md) ensayado en preproducción (hoy solo el simulacro sintético). Tras V31 (SEC-SESSION-1D) no hay rollback solo de código: el ensayo debe cubrir los tres regímenes de §7.2 (antes de V31, tras V31 sin tráfico comercial y tras reabrirlo), incluidas la preservación y la reconciliación verificable; **gate preproductivo obligatorio** | No ejecutado |
 | 13 | Riesgos HIGH o CRITICAL | Ninguno pendiente sin resolución o aceptación expresa y documentada | No ejecutado |
 
 ## Consecuencias y límites

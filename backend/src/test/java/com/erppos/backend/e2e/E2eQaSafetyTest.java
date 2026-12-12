@@ -20,14 +20,32 @@ class E2eQaSafetyTest {
         String id = "a".repeat(24);
         return new HashMap<>(Map.of("QA_RUN_ID", id, "QA_MARKER", "b".repeat(64), "QA_SYSTEM_ID", "12345",
                 "QA_DB_NAME", "qa_" + id, "QA_DB_USER", "qa_" + id, "QA_DB_PASSWORD", "c".repeat(48),
-                "E2E_QA_USER", "qa_" + id, "E2E_QA_PASSWORD", "d".repeat(48), "QA_JWT_SECRET", "e".repeat(64)));
+                "E2E_QA_USER", "qa_" + id, "E2E_QA_PASSWORD", "d".repeat(48), "QA_THROTTLE_KEY", "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8="));
     }
     @Test void inheritedConfigurationCannotRedirectStartup() {
         for (String key : new String[]{"SPRING_DATASOURCE_URL", "DB_HOST", "E2E_ALLOW_WRITES", "E2E_ALLOW_STAGING",
-                "QA_DATASOURCE_URL", "JAVA_TOOL_OPTIONS", "SPRING_PROFILES_ACTIVE"}) {
+                "QA_DATASOURCE_URL", "JAVA_TOOL_OPTIONS", "SPRING_PROFILES_ACTIVE", "APP_SECURITY_AUTH_THROTTLE_KEY", "AUTH_THROTTLE_KEY"}) {
             var env = environment(); env.put(key, "unsafe");
             assertThrows(IllegalStateException.class, () -> E2eQaConfiguration.Identity.from(env));
         }
+    }
+    @Test void theThrottleKeyMustBeRandomBase64AndTheEffectiveConfigurationIsTheDedicatedQaProfile() {
+        for (String weak : new String[]{"", "short", "e".repeat(64), "!".repeat(44)}) {
+            var env = environment(); env.put("QA_THROTTLE_KEY", weak);
+            assertThrows(IllegalStateException.class, () -> E2eQaConfiguration.Identity.from(env));
+        }
+        var properties = E2eQaConfiguration.Identity.from(environment()).properties();
+        assertEquals("qa", properties.get("app.security.auth.deployment-profile"));
+        assertEquals("http://erp-qa.localhost:4201", properties.get("app.security.auth.public-origin"));
+        assertEquals("http://erp-qa.localhost:4201", properties.get("app.security.cors.allowed-origins"));
+        assertTrue(properties.keySet().stream().noneMatch(name -> name.contains("jwt")), "no bearer/JWT configuration remains");
+        assertFalse(E2eQaConfiguration.Identity.from(environment()).toString().contains("AAECAwQF"), "the key never prints");
+    }
+    @Test void bootstrapIsTheOnlyAdditionalReadAndItIsExact() {
+        assertTrue(E2eQaReadOnlyFilter.allowed("GET", "/api/v1/auth/session"));
+        for (String[] denied : new String[][]{{"POST", "/api/v1/auth/session"}, {"GET", "/api/v1/auth/session/"}, {"PUT", "/api/v1/auth/session"},
+                {"POST", "/api/v1/auth/credential/discard"}, {"GET", "/api/v1/auth/credential/discard"}})
+            assertFalse(E2eQaReadOnlyFilter.allowed(denied[0], denied[1]), denied[0] + " " + denied[1]);
     }
     @Test void missingIdentityCannotStart() {
         var env = environment(); env.remove("QA_MARKER");

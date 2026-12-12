@@ -7,6 +7,7 @@ import org.springframework.security.core.userdetails.UserDetailsService;
 import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.stereotype.Service;
 
+import java.util.List;
 import java.util.stream.Collectors;
 
 @Service
@@ -20,9 +21,14 @@ public class JpaUserDetailsService implements UserDetailsService {
 
     @Override
     public UserDetails loadUserByUsername(String usernameOrEmail) throws UsernameNotFoundException {
-        UserEntity user = userJpaRepository
-                .findByUsernameIgnoreCaseOrEmailIgnoreCase(usernameOrEmail, usernameOrEmail)
-                .orElseThrow(() -> new UsernameNotFoundException("User not found"));
+        // Un identificador que coincide con mas de una cuenta (username/email son UNIQUE sensibles a mayusculas, la busqueda
+        // no) NO selecciona ninguna arbitrariamente: se trata como cuenta inexistente (401 generico, mismo coste de BCrypt).
+        List<UserEntity> matches = userJpaRepository
+                .findAllByUsernameIgnoreCaseOrEmailIgnoreCase(usernameOrEmail, usernameOrEmail);
+        if (matches.size() != 1) {
+            throw new UsernameNotFoundException("User not found");
+        }
+        UserEntity user = matches.get(0);
 
         return new ErpUserDetails(
                 user.getId(),

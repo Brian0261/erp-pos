@@ -15,7 +15,7 @@ import { PosService } from './data/pos.service';
 import { PosStateService } from './data/pos-state.service';
 import { CreateSaleRequest } from './data/sales.models';
 
-const tokenKey = 'erp_pos_token';
+const tokenKey = 'erp_pos_session:localhost';
 const draftKey = 'erp_pos_sales_draft_v1';
 const a = 's12-synthetic-a';
 const b = 's12-synthetic-b';
@@ -243,7 +243,7 @@ describe('POS warehouse lookup ownership', () => {
     const request = start('0123441');
     expect(request.request.params.get('code')).toBe('0123441');
     expect(request.request.context.get(BOUND_AUTH_CREDENTIALS)?.sessionId).toBe(TestBed.inject(AuthService).getSessionId());
-    expect(request.request.headers.get('Authorization')).toBe('Bearer ' + a);
+    expect(request.request.headers.get('X-Inktoy-Session')).toBe(a);
     request.flush(product);
     expect(view.cart[0].quantity).toBe(1);
   });

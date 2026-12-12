@@ -1,6 +1,7 @@
 import {test,expect,Page} from '@playwright/test';
 import {mkdir,writeFile,readFile} from 'node:fs/promises';
 import path from 'node:path';import os from 'node:os';
+import { ME_HEADERS } from "../helpers/session-contract";
 const qa=path.join(os.tmpdir(),'inktoy-ux-pos-2-transient-fix'),visual=path.join(qa,'visual');
 const product={productId:101,sku:'SYN-RV',name:'Cuaderno sintético',barcode:null,salePrice:10,stockAvailable:54,quantityPolicy:'WHOLE'};
 const other={...product,productId:102,sku:'SYN-LAP',name:'Lápices sintéticos',salePrice:2.5,quantityPolicy:'DECIMAL_2'};
@@ -9,17 +10,17 @@ async function setup(page:Page,mode='same',theme='dark'){
  const state={mode,hold:false,checkout:false,actor:'qa-rv',cash:7,snapshots:0,pending:false};const writes:string[]=[],unexpected:string[]=[],errors:string[]=[];
  const gates:Array<{release:(mode:string)=>void}>=[];let command:any=null;
  const draft={formatVersion:2,userId:'qa-rv',cashRegisterSessionId:7,warehouseId:1,lastWarehouseId:1,code:'',query:'',searchResults:[product,other],cart:[{...product,quantity:2,discountAmount:1}],payments:[{paymentMethod:'CASH',amount:10,reference:'SYN cash'},{paymentMethod:'CARD',amount:9,reference:'SYN card'}],lastSaleId:null};
- await page.addInitScript(({draft,theme})=>{if(!localStorage.getItem('erp_pos_token'))localStorage.setItem('erp_pos_token','synthetic-rv');localStorage.setItem('erp_pos_theme',theme);if(!sessionStorage.getItem('erp_pos_sales_draft_v1'))sessionStorage.setItem('erp_pos_sales_draft_v1',JSON.stringify(draft));},{draft,theme});
+ await page.addInitScript(({draft,theme})=>{if(!localStorage.getItem("erp_pos_session:"+location.hostname))localStorage.setItem("erp_pos_session:"+location.hostname,'synthetic-rv');localStorage.setItem('erp_pos_theme',theme);if(!sessionStorage.getItem('erp_pos_sales_draft_v1'))sessionStorage.setItem('erp_pos_sales_draft_v1',JSON.stringify(draft));},{draft,theme});
  page.on('pageerror',e=>errors.push(e.message));
  await page.context().route('**/api/**',async route=>{
-  const req=route.request(),u=new URL(req.url()),p=u.pathname;expect(req.headers()['authorization']).toMatch(/^Bearer synthetic-/);
+  const req=route.request(),u=new URL(req.url()),p=u.pathname;expect(req.headers()['x-inktoy-session']).toMatch(/^synthetic-/);expect(req.headers()['authorization']).toBeUndefined();
   if(req.method()!=='GET'){
    writes.push(req.method()+' '+p);if(!state.checkout){unexpected.push(req.method()+' '+p);return route.abort();}
    if(p.endsWith('/sales/operations')){command=req.postDataJSON().command;expect(command.items).toEqual([{productId:101,quantity:2,discountAmount:1,confirmedUnitPrice:10}]);expect(command.confirmedTotal).toBe(19);return route.fulfill({json:{...req.postDataJSON(),state:'PREPARED',cashRegisterSessionId:7,saleId:null,receiptState:'NOT_REQUIRED'}});}
    if(p.endsWith('/sales')){expect(req.postDataJSON()).toEqual(command);return route.fulfill({status:201,json:{id:81,saleNumber:'S-SYN-81',cashRegisterSessionId:7,warehouseId:1,status:'COMPLETED',subtotalAmount:20,discountAmount:1,totalAmount:19,paidAmount:19,changeAmount:0,soldAt:'2026-11-01T10:00:00Z',createdBy:'qa.rv',items:[{id:1,productId:101,productName:product.name,productNameSnapshot:product.name,sku:'SYN-RV',skuSnapshot:'SYN-RV',barcode:null,quantity:2,quantityText:'2.00',unitPrice:10,discountAmount:1,lineTotal:19}],payments:command.payments.map((v:any,i:number)=>({...v,id:i+1,createdAt:'2026-11-01T10:00:00Z'}))}});}
    unexpected.push(req.method()+' '+p);return route.abort();
   }
-  if(p.endsWith('/auth/me'))return route.fulfill({json:{id:state.actor,username:'qa.rv',roles:['CAJERO']}});
+  if(p.endsWith('/auth/me'))return route.fulfill({headers:ME_HEADERS,json:{id:state.actor,username:'qa.rv',roles:['CAJERO']}});
   if(p.endsWith('/warehouses'))return route.fulfill({json:[{id:1,code:'SYN',name:'Tienda sintética',type:'STORE',active:true},{id:2,code:'SYN2',name:'Depósito sintético',type:'WAREHOUSE',active:true}]});
   if(p.endsWith('/cash-registers/current'))return route.fulfill({json:{id:state.cash,status:'OPEN',openedByUserId:'qa-rv'}});
   if(p.endsWith('/billing/series')||p.endsWith('/billing/documents'))return route.fulfill({json:[]});
@@ -128,7 +129,7 @@ test('RV-18 changed credential or actor invalidates an open proposal without app
  const s=await setup(page,'price');await page.goto('/pos');await expect(review(page)).toBeVisible();const before=await values(page);await shot(page,[18],'initial','session-proposal');
  // The shell verifies the new credential before any view is owned again: hold that verification to observe the transition.
  let release!:()=>void;const held=new Promise<void>(resolve=>release=resolve);await page.context().route('**/auth/me',async route=>{await held;await route.fallback();});
- s.state.actor='different-owner';await page.evaluate(()=>{localStorage.setItem('erp_pos_token','synthetic-changed');window.dispatchEvent(new StorageEvent('storage',{key:'erp_pos_token'}));});
+ s.state.actor='different-owner';await page.evaluate(()=>{localStorage.setItem("erp_pos_session:"+location.hostname,'synthetic-changed');window.dispatchEvent(new StorageEvent('storage',{key:"erp_pos_session:"+location.hostname}));});
  await expect(page.getByRole('status').filter({hasText:'La sesión cambió. Verificando la identidad actual.'})).toBeVisible();
  await expect(review(page)).toHaveCount(0);await expect(page.locator('app-pos-page')).toHaveCount(0);await expect(checkout(page)).toHaveCount(0);expect(await values(page)).toEqual(before);
  release();await expect(page.locator('app-pos-page')).toBeVisible();await shot(page,[18],'final','session-invalid');

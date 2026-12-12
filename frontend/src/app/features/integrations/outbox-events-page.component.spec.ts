@@ -1,3 +1,4 @@
+import '../../core/auth/testing/csrf-contract';
 import { HttpInterceptorFn, provideHttpClient, withInterceptors } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting, TestRequest } from "@angular/common/http/testing";
 import { TestBed } from "@angular/core/testing";
@@ -13,7 +14,7 @@ import { OutboxEventsPageComponent } from "./outbox-events-page.component";
 
 const endpoint = "/api/v1/integrations/outbox-events";
 const authPath = "/api/v1/auth/me";
-const key = "erp_pos_token";
+const key = 'erp_pos_session:localhost';
 const owner = "s9-synthetic-owner";
 const otherOwner = "s9-synthetic-replacement";
 const admin = { id: "qa-admin", username: "qa", email: "qa@example.invalid", roles: ["ADMIN"] };
@@ -28,7 +29,7 @@ function event(id = 71, status: OutboxEventResponse["status"] = "FAILED", retryC
 
 function assertOwner(request: TestRequest): void {
   expect(request.request.context.get(BOUND_AUTH_CREDENTIALS)?.sessionId === TestBed.inject(AuthService).getSessionId()).toBe(true);
-  expect(request.request.headers.get("Authorization") === "Bearer " + owner).toBe(true);
+  expect(request.request.headers.get('X-Inktoy-Session') === owner).toBe(true);
 }
 
 describe("S9 Outbox list ownership", () => {

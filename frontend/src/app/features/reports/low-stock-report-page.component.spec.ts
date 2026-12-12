@@ -1,3 +1,4 @@
+import '../../core/auth/testing/csrf-contract';
 import { BOUND_AUTH_CREDENTIALS } from '../../core/auth/bound-auth-context';
 import { jwtInterceptor } from '../../core/interceptors/jwt.interceptor';
 import { userEvent } from 'vitest/browser';
@@ -234,7 +235,7 @@ describe('LowStockReportPageComponent', () => {
   });
 });
 describe('S2 Stock bajo ownership in Chromium', () => {
-  const key = 'erp_pos_token';
+  const key = 'erp_pos_session:localhost';
   const owner = 'synthetic-stock-owner';
   const replacement = 'synthetic-stock-replacement';
   const profile = { id: 'synthetic', username: 'synthetic', email: 'synthetic@example.invalid', roles: ['ALMACENERO'] };
@@ -292,13 +293,11 @@ describe('S2 Stock bajo ownership in Chromium', () => {
   async function replaceCredential(staySameActor = false) {
     const committed = firstValueFrom(auth.login({ usernameOrEmail: 'synthetic', password: 'synthetic-only' }));
     const request = http.expectOne('/api/v1/auth/login');
-    request.flush({ accessToken: replacement, tokenType: 'Bearer',
+    request.flush({ bindingId: replacement, csrfToken: 'synthetic-csrf-token-0001',
       expiresAt: '2032-12-31T00:00:00Z', user: { ...profile, username: staySameActor ? profile.username : 'replacement' } });
     await committed;
-    // SEC-SESSION-1C: the owner's credential was replaced and is revoked with its own bearer.
-    const revoked = http.expectOne(r => r.method === 'POST' && r.url.endsWith('/auth/logout'));
-    expect(revoked.request.headers.get('Authorization')).toBe('Bearer ' + owner);
-    revoked.flush(null, { status: 204, statusText: 'No Content' });
+    // SEC-SESSION-1D: the replacement is atomic on the server; the replaced session is never revoked afterwards.
+    http.expectNone(r => r.method === 'POST' && r.url.endsWith('/auth/logout'));
   }
 
   function expectInactive(fixture: ComponentFixture<LowStockReportPageComponent>) {
@@ -345,20 +344,20 @@ describe('S2 Stock bajo ownership in Chromium', () => {
     keepResponseFor = profileUrl;
     const fixture = start();
     const req = http.expectOne(profileUrl);
-    expect(req.request.headers.get('Authorization')).toBe('Bearer ' + owner);
+    expect(req.request.headers.get('X-Inktoy-Session')).toBe(owner);
     await replaceCredential();
-    expect(auth.getToken()).toBe(replacement);
+    expect(auth.getBinding()).toBe(replacement);
     expect(responseReleased).toHaveBeenCalledTimes(1);
     expect(req.cancelled, 'synthetic transport stays pending after the view unsubscribes').toBe(false);
     if (failed) req.flush({}, { status: 401, statusText: 'Synthetic' });
     else req.flush(profile);
     const extra = http.match(stockUrl);
-    if (extra.length) expect(extra[0].request.headers.get('Authorization')).toBe('Bearer ' + replacement);
+    if (extra.length) expect(extra[0].request.headers.get('X-Inktoy-Session')).toBe(replacement);
     for (const load of extra) load.flush([]);
     expect.soft(extra, 'profile A must not dispatch a GET with B').toHaveLength(0);
     fixture.detectChanges();
     expectInactive(fixture);
-    expect(auth.getToken()).toBe(replacement);
+    expect(auth.getBinding()).toBe(replacement);
   });
 
   it.each([false, true])('S2 C2 drops the dispatched GET A after real login B, error=%s', async failed => {
@@ -366,7 +365,7 @@ describe('S2 Stock bajo ownership in Chromium', () => {
     const fixture = start();
     http.expectOne(profileUrl).flush(profile);
     const req = http.expectOne(stockUrl + '?threshold=5');
-    expect(req.request.headers.get('Authorization')).toBe('Bearer ' + owner);
+    expect(req.request.headers.get('X-Inktoy-Session')).toBe(owner);
     await replaceCredential();
     expect(responseReleased).toHaveBeenCalledTimes(1);
     expect(req.cancelled).toBe(false);
@@ -388,7 +387,7 @@ describe('S2 Stock bajo ownership in Chromium', () => {
     expect.soft(stockContext?.sessionId).toBe(auth.getSessionId());
     expect(Object.isFrozen(profileContext)).toBe(true);
     expect(Object.isFrozen(stockContext)).toBe(true);
-    expect(report.request.headers.get('Authorization')).toBe('Bearer ' + owner);
+    expect(report.request.headers.get('X-Inktoy-Session')).toBe(owner);
     expect(report.request.body).toBeNull();
     expect(report.request.params.keys()).toEqual(['threshold']);
   });
@@ -406,7 +405,7 @@ describe('S2 Stock bajo ownership in Chromium', () => {
     expect.soft(leaked).toHaveLength(0);
     fixture.detectChanges();
     expectInactive(fixture);
-    expect(auth.getToken()).toBe(replacement);
+    expect(auth.getBinding()).toBe(replacement);
   });
 
   it.each(['login', 'logout', 'renew', 'unreadable'])('S2 clears stock already shown after %s at a local boundary', async change => {
@@ -486,7 +485,7 @@ describe('S2 Stock bajo ownership in Chromium', () => {
       expect(event.isTrusted).toBe(true);
       expect(event.storageArea).toBe(localStorage);
       expect(event.oldValue).toBe(owner);
-      expect(auth.getToken()).toBe(replacement);
+      expect(auth.getBinding()).toBe(replacement);
       if (req && !req.cancelled) req.flush([row]);
       expect.soft(cleared, 'state cleared inside native event before manual fixture check').toBe(true);
       expect.soft(cancelled, 'pending transport closed by native event').toBe(true);
@@ -538,10 +537,10 @@ describe('S2 Stock bajo ownership in Chromium', () => {
     fixture.destroy();
     const current = start();
     const me = http.expectOne(profileUrl);
-    expect(me.request.headers.get('Authorization')).toBe('Bearer ' + replacement);
+    expect(me.request.headers.get('X-Inktoy-Session')).toBe(replacement);
     me.flush(profile);
     const get = http.expectOne(stockUrl + '?threshold=5');
-    expect(get.request.headers.get('Authorization')).toBe('Bearer ' + replacement);
+    expect(get.request.headers.get('X-Inktoy-Session')).toBe(replacement);
     get.flush([]);
     current.detectChanges();
     expect(current.componentInstance.canView).toBe(true);

@@ -1,5 +1,6 @@
 package com.erppos.backend.integration;
 
+import static com.erppos.backend.integration.SessionTestSupport.session;
 import com.erppos.backend.erp.billing.application.usecase.ElectronicDocumentUseCase;
 import com.erppos.backend.erp.billing.application.usecase.FiscalEvidenceReadinessUseCase;
 import com.erppos.backend.erp.sales.domain.exception.SalesBusinessRuleException;
@@ -174,7 +175,9 @@ class VentasRd0DocumentReadAuthorizationIntegrationTest extends AbstractHttpInte
 
     private void assertNoForeignData(MvcResult result, Document document) throws Exception {
         var json = readJson(result);
-        assertEquals(Set.of("timestamp", "status", "error", "message", "path", "traceId"), fieldNames(json));
+        // SEC-SESSION-1D: los rechazos de autenticacion anaden el campo aditivo `code`; ningun dato ajeno aparece.
+        assertTrue(Set.of("timestamp", "status", "error", "message", "path", "traceId").equals(fieldNames(json))
+                || Set.of("timestamp", "status", "error", "code", "message", "path", "traceId").equals(fieldNames(json)), "unexpected fields " + fieldNames(json));
         var body = result.getResponse().getContentAsString();
         assertFalse(body.contains(document.customer()));
         assertFalse(body.contains(document.xml()));
@@ -192,7 +195,7 @@ class VentasRd0DocumentReadAuthorizationIntegrationTest extends AbstractHttpInte
     }
 
     private MvcResult read(String token, String path) throws Exception {
-        return mockMvc.perform(get(path).header(HttpHeaders.AUTHORIZATION, bearer(token))).andReturn();
+        return mockMvc.perform(get(path).with(session(token))).andReturn();
     }
 
     private Actor actor(Set<RoleName> roles) throws Exception {

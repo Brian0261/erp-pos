@@ -11,7 +11,7 @@ import { jwtInterceptor } from '../../core/interceptors/jwt.interceptor';
 import { CashRegisterReportPageComponent } from './cash-register-report-page.component';
 
 describe('Cash register report ownership', () => {
-  const key = 'erp_pos_token';
+  const key = 'erp_pos_session:localhost';
   const a = 'synthetic-s10-a';
   const b = 'synthetic-s10-b';
   const me = '/auth/me';
@@ -62,7 +62,7 @@ describe('Cash register report ownership', () => {
   const fail = (request: TestRequest, status: number) => request.flush(null, { status, statusText: 'Respuesta sintética' });
   const owns = (request: TestRequest, actor: string) =>
     request.request.context.get(BOUND_AUTH_CREDENTIALS)?.sessionId === TestBed.inject(AuthService).getSessionId() &&
-    request.request.headers.get('Authorization') === 'Bearer ' + actor;
+    request.request.headers.get('X-Inktoy-Session') === actor;
 
   function shift(next: string) {
     const previous = localStorage.getItem(key);
@@ -252,7 +252,7 @@ describe('Cash register report ownership', () => {
     const auth = TestBed.inject(AuthService);
     if (status === 403) {
       get(me).flush(profile(a, 'ADMIN'));
-      expect(auth.getToken()).toBe(a);
+      expect(auth.getBinding()).toBe(a);
       expect(root.querySelector('[role=alert]')?.textContent).toContain('permiso ya no están vigentes');
     } else {
       expect(auth.getSessionId()).toBeNull();

@@ -183,7 +183,7 @@ export const FOCAL_SCENARIOS = Object.freeze([
   ["zoneless-mutation-notifications.no-write.spec.ts", "C2 reporte: oculta el estado vacío hasta que responde /reports/inventory-movements"],
   ["zoneless-mutation-notifications.no-write.spec.ts", "C2 reporte: oculta el estado vacío hasta que responde /reports/top-products"],
   // session-ownership.no-write.spec.ts (12)
-  ["session-ownership.no-write.spec.ts", "a second tab publishing the same bearer retires the first tab’s protected view until verification"],
+  ["session-ownership.no-write.spec.ts", "a second tab publishing the same binding retires the first tab’s protected view until verification"],
   ["session-ownership.no-write.spec.ts", "the protected shell stays unavailable without browser coordination"],
   ["session-ownership.no-write.spec.ts", "reload, cached-page lifecycle and reconnect wait for the verified profile"],
   ["session-ownership.no-write.spec.ts", "back/forward restoration keeps the cached view neutral until profile verification"],
@@ -192,8 +192,8 @@ export const FOCAL_SCENARIOS = Object.freeze([
   ["session-ownership.no-write.spec.ts", "SEC-SESSION-1C a lost revocation response is reported as unconfirmed and the browser stays closed"],
   ["session-ownership.no-write.spec.ts", "SEC-SESSION-1C a 401 on session verification ends the session locally without calling logout"],
   ["session-ownership.no-write.spec.ts", "SEC-SESSION-1C a cold start on a restricted route with a rejected credential lands on Login with the ended notice"],
-  ["session-ownership.no-write.spec.ts", "SEC-SESSION-1C signing in over a stored session revokes only the replaced credential and keeps the new one"],
-  ["session-ownership.no-write.spec.ts", "SEC-SESSION-1C an unconfirmed revocation of the replaced session keeps the new one and shows a notice without retrying"],
+  ["session-ownership.no-write.spec.ts", "SEC-SESSION-1D signing in over a stored session declares it, installs the new binding and sends no revocation of the replaced one"],
+  ["session-ownership.no-write.spec.ts", "SEC-SESSION-1D a substitution refused by the server (409) keeps the stored session, shows the message and never retries or revokes"],
   ["session-ownership.no-write.spec.ts", "SEC-SESSION-1C a close requested from a view whose identity changed in another tab leaves the new identity signed in"],
   // pos-cart-revalidation.no-write.spec.ts (31)
   ["pos-cart-revalidation.no-write.spec.ts", "PR11 P2-A invalid preserved payment can review prices and return to checkout 1440"],
@@ -288,13 +288,13 @@ export const FOCAL_SCENARIOS = Object.freeze([
 
 export const CRITICAL_SCENARIOS = Object.freeze([
   // session ownership: tab coordination, cached pages, reconnect and verification (B1/B5)
-  ["session-ownership.no-write.spec.ts", "a second tab publishing the same bearer retires the first tab’s protected view until verification"],
+  ["session-ownership.no-write.spec.ts", "a second tab publishing the same binding retires the first tab’s protected view until verification"],
   ["session-ownership.no-write.spec.ts", "the protected shell stays unavailable without browser coordination"],
   ["session-ownership.no-write.spec.ts", "reload, cached-page lifecycle and reconnect wait for the verified profile"],
   ["session-ownership.no-write.spec.ts", "back/forward restoration keeps the cached view neutral until profile verification"],
   ["session-ownership.no-write.spec.ts", "SEC-SESSION-1C closing the session revokes the closed credential and reports pending then confirmed on Login"],
   ["session-ownership.no-write.spec.ts", "SEC-SESSION-1C a late revocation response never touches a newer session"],
-  ["session-ownership.no-write.spec.ts", "SEC-SESSION-1C signing in over a stored session revokes only the replaced credential and keeps the new one"],
+  ["session-ownership.no-write.spec.ts", "SEC-SESSION-1D signing in over a stored session declares it, installs the new binding and sends no revocation of the replaced one"],
   ["session-ownership.no-write.spec.ts", "SEC-SESSION-1C a close requested from a view whose identity changed in another tab leaves the new identity signed in"],
   // uncertain writes and durable recovery in the POS (B4/MONEY): lost responses never become a second checkout
   ["pos-recovery-delivery.no-write.spec.ts", "P1 uncertain checkout keeps its UUID, blocks another recovery, and never opens a delivery"],

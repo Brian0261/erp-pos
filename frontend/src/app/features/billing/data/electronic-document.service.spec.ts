@@ -25,7 +25,7 @@ describe('ElectronicDocumentService optional bound HTTP context', () => {
       providers: [
         provideHttpClient(withInterceptors([jwtInterceptor])),
         provideHttpClientTesting(),
-        { provide: AuthService, useValue: createAuthDouble({ getSessionId: () => token, requestCredential: () => ({ owner: token, token: token }) }) },
+        { provide: AuthService, useValue: createAuthDouble({ getSessionId: () => token, requestCredential: () => ({ owner: token, binding: token, csrf: 'synthetic-csrf-token-0001' }) }) },
       ],
     });
     service = TestBed.inject(ElectronicDocumentService);
@@ -72,7 +72,7 @@ describe('ElectronicDocumentService optional bound HTTP context', () => {
       const request = http.expectOne(r => r.url.endsWith('/billing/documents/from-sale/77'));
       expect(request.request.method).toBe('POST');
       expect(request.request.body).toBe(payload);
-      expect(request.request.headers.get('Authorization')).toBe(`Bearer ${token}`);
+      expect(request.request.headers.get('X-Inktoy-Session')).toBe(token);
       if (context) expect(request.request.context).toBe(context);
       expect(JSON.stringify(request.request.body)).not.toContain(token);
       request.flush({ id: 901 });
@@ -85,7 +85,7 @@ describe('ElectronicDocumentService optional bound HTTP context', () => {
       const request = http.expectOne(r => r.url.endsWith('/billing/documents'));
       expect(request.request.method).toBe('GET');
       expect(request.request.params.get('saleId')).toBe('77');
-      expect(request.request.headers.get('Authorization')).toBe(`Bearer ${token}`);
+      expect(request.request.headers.get('X-Inktoy-Session')).toBe(token);
       if (context) expect(request.request.context).toBe(context);
       request.flush([{ id: 901, saleId: 77 }, { id: 902, saleId: 78 }]);
       expect(ids).toEqual([901]);
