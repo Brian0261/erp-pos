@@ -33,29 +33,29 @@ public class CashRegisterController {
     @PreAuthorize("hasAnyRole('CAJERO','ADMIN','SUPERVISOR')")
     public ResponseEntity<CashRegisterResponse> open(@Valid @RequestBody OpenCashRegisterRequest request) {
         CashRegisterSession session = cashRegisterUseCase.open(new OpenCashRegisterCommand(request.openingAmount(), request.notes()));
-        return ResponseEntity.created(URI.create("/api/v1/cash-registers/" + session.id())).body(toResponse(session));
+        return ResponseEntity.created(URI.create("/api/v1/cash-registers/" + session.id())).body(toResponse(session, true));
     }
 
     @GetMapping("/current")
     @PreAuthorize("hasAnyRole('CAJERO','ADMIN','SUPERVISOR')")
     public ResponseEntity<CashRegisterResponse> current() {
-        return ResponseEntity.ok(toResponse(cashRegisterUseCase.current()));
+        return ResponseEntity.ok(toResponse(cashRegisterUseCase.current(), true));
     }
 
     @PostMapping("/{id}/close")
     @PreAuthorize("hasAnyRole('CAJERO','ADMIN','SUPERVISOR')")
     public ResponseEntity<CashRegisterResponse> close(@PathVariable Long id, @Valid @RequestBody CloseCashRegisterRequest request) {
         CashRegisterSession closed = cashRegisterUseCase.close(id, new CloseCashRegisterCommand(request.countedAmount(), request.notes()));
-        return ResponseEntity.ok(toResponse(closed));
+        return ResponseEntity.ok(toResponse(closed, true));
     }
 
     @GetMapping("/{id}")
     @PreAuthorize("hasAnyRole('CAJERO','ADMIN','SUPERVISOR')")
     public ResponseEntity<CashRegisterResponse> getById(@PathVariable Long id) {
-        return ResponseEntity.ok(toResponse(cashRegisterUseCase.getById(id)));
+        return ResponseEntity.ok(toResponse(cashRegisterUseCase.getById(id), false));
     }
 
-    private CashRegisterResponse toResponse(CashRegisterSession session) {
+    private CashRegisterResponse toResponse(CashRegisterSession session, boolean includeNotes) {
         return new CashRegisterResponse(
                 session.id(),
                 session.openedByUserId(),
@@ -66,7 +66,7 @@ public class CashRegisterController {
                 session.expectedCashAmount(),
                 session.differenceAmount(),
                 session.status(),
-                session.notes()
+                includeNotes ? session.notes() : null
         );
     }
 }

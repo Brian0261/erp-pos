@@ -13,6 +13,8 @@ import com.erppos.backend.erp.reports.domain.model.QuotesReport;
 import com.erppos.backend.erp.reports.domain.model.SalesReport;
 import com.erppos.backend.erp.reports.domain.model.TopProductReportItem;
 import com.erppos.backend.erp.reports.domain.port.ReportsQueryPort;
+import com.erppos.backend.erp.sales.application.service.CashRegisterAccess;
+import org.springframework.security.authorization.AuthorizationDeniedException;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDate;
@@ -52,6 +54,9 @@ public class ReportsApplicationService implements ReportsUseCase {
 
     @Override
     public CashRegisterReport cashRegister(Long cashRegisterId) {
+        if (!CashRegisterAccess.canReadAcrossOwners(CashRegisterAccess.requireOperator())) {
+            throw new AuthorizationDeniedException("Access denied");
+        }
         if (cashRegisterId == null) {
             throw new ReportBusinessRuleException("cashRegisterId is required");
         }

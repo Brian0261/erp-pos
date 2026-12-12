@@ -1,5 +1,12 @@
 # Change Control - InkToy ERP/POS
 
+## SEC-CASH-AUTHZ-1 — autorización por sesión de caja (2026-12-12)
+
+- Base `04c642aec2954f92efd5785d4973bc2b2d18af04`, rama local `fix/sec-cash-authz-1`.
+- Cambio funcional en detalle, cierre y reporte de caja. Autorización en aplicación, predicado de propietario al adquirir el bloqueo de cierre, minimización de observaciones y ajuste focal de Caja y Reporte.
+- V27/V28 y la recuperación de caja original conservan sus contratos. El cierre conserva bloqueo pesimista, refresco, timeout, orden transaccional y cálculos. El cierre delegado pasa a COMM-RECOVERY-2 para evaluación.
+- Ver [QA del candidato y sus límites](../qa/SEC_CASH_AUTHZ_1_QA.md). Integración remota y verificación posmerge pendientes.
+
 ## Objetivo
 
 Estandarizar cambios tecnicos para reducir regresiones y mantener trazabilidad en etapa pre-piloto.

@@ -30,6 +30,9 @@ import com.erppos.backend.erp.sales.domain.port.InventorySalesPort;
 import com.erppos.backend.erp.sales.domain.port.SaleRepositoryPort;
 import com.erppos.backend.erp.sales.domain.port.SalesBillingSummaryReadPort;
 import com.erppos.backend.erp.sales.domain.port.WarehouseReadPort;
+import com.erppos.backend.erp.security.adapter.security.ErpUserDetails;
+import com.erppos.backend.erp.security.domain.RoleName;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -37,6 +40,8 @@ import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.Arguments;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 
 import java.lang.reflect.Method;
 import java.math.BigDecimal;
@@ -48,6 +53,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Stream;
@@ -78,12 +84,18 @@ class SalesApplicationServiceTest {
         salesBillingSummaryReadPort = new InMemorySalesBillingSummaryReadPort();
 
         auditUserProvider = new TestAuditUserProvider();
-        cashService = new CashRegisterApplicationService(cashRepo, auditUserProvider);
+        auditUserProvider.setCurrentUserId(UUID.fromString("00000000-0000-0000-0000-000000000001"));
+        cashService = new CashRegisterApplicationService(cashRepo);
         salesService = new SalesApplicationService(saleRepo, cashRepo, catalogReadPort, warehouseReadPort, inventoryPort, salesBillingSummaryReadPort, auditUserProvider, catalogReadPort, new InMemoryOperations(cashRepo));
 
         warehouseReadPort.activeWarehouses.put(1L, true);
         catalogReadPort.products.put(1L, new PosProductSnapshot(1L, "SKU-1", "EAN-1", "Producto 1", BigDecimal.valueOf(5), QuantityPolicy.WHOLE, true));
         inventoryPort.stockByProductWarehouse.put(key(1L, 1L), BigDecimal.valueOf(20));
+    }
+
+    @AfterEach
+    void clearSecurityContext() {
+        SecurityContextHolder.clearContext();
     }
 
     @Test
@@ -521,6 +533,10 @@ class SalesApplicationServiceTest {
 
         void setCurrentUserId(UUID currentUserId) {
             this.currentUserId = currentUserId;
+            var actor = new ErpUserDetails(currentUserId, "cashier", "cashier@example.invalid", null,
+                    true, Set.of(RoleName.CAJERO));
+            SecurityContextHolder.getContext().setAuthentication(
+                    UsernamePasswordAuthenticationToken.authenticated(actor, null, actor.getAuthorities()));
         }
     }
 
@@ -566,6 +582,16 @@ class SalesApplicationServiceTest {
             return Optional.ofNullable(storage.get(id));
         }
         @Override public Optional<CashRegisterSession> findByIdForUpdate(Long id) { return findById(id); }
+
+        @Override
+        public Optional<CashRegisterSession> findByIdAndOwner(Long id, UUID owner) {
+            return findById(id).filter(session -> owner.equals(session.openedByUserId()));
+        }
+
+        @Override
+        public Optional<CashRegisterSession> findByIdAndOwnerForUpdate(Long id, UUID owner) {
+            return findByIdAndOwner(id, owner);
+        }
 
         @Override
         public Optional<CashRegisterSession> findOpenByUserId(UUID userId) {

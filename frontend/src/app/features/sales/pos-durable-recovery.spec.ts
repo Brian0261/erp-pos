@@ -786,7 +786,10 @@ describe("A durable POS recovery", () => {
         expect(documents.createFromSale).not.toHaveBeenCalled();
       });
       for (const [label, answer] of [["an open register", of({ id: 7, status: "OPEN" })], ["another register", of({ id: 8, status: "CLOSED" })],
-        ["a failed read", throwError(() => new HttpErrorResponse({ status: 503 }))]] as const) {
+        ["a failed read", throwError(() => new HttpErrorResponse({ status: 503 }))],
+        ["an unavailable register", throwError(() => new HttpErrorResponse({ status: 404 }))],
+        ["a denied read", throwError(() => new HttpErrorResponse({ status: 403 }))],
+        ["a network failure", throwError(() => new HttpErrorResponse({ status: 0 }))]] as const) {
         it("makes no closure claim for " + label, async () => {
           await adoptAndFail(answer);
           expect(text()).not.toContain("ya está cerrada"); expect(text()).toContain(UNCERTAIN);

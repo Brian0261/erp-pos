@@ -17,9 +17,13 @@ import com.erppos.backend.erp.reports.domain.model.SupplierPurchaseAmount;
 import com.erppos.backend.erp.reports.domain.model.TopProductReportItem;
 import com.erppos.backend.erp.reports.domain.port.ReportsQueryPort;
 import com.erppos.backend.erp.sales.domain.model.CashRegisterStatus;
+import com.erppos.backend.erp.security.adapter.security.ErpUserDetails;
+import com.erppos.backend.erp.security.domain.RoleName;
 import com.erppos.backend.erp.inventory.domain.model.InventoryMovementType;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
 
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -50,8 +54,16 @@ class ReportsApplicationServiceTest {
 
     @Test
     void shouldReturnCashRegisterReport() {
-        CashRegisterReport report = service.cashRegister(1L);
-        assertEquals(CashRegisterStatus.CLOSED, report.status());
+        var actor = new ErpUserDetails(java.util.UUID.randomUUID(), "reporter", "reporter@example.invalid",
+                null, true, java.util.Set.of(RoleName.SUPERVISOR));
+        try {
+            SecurityContextHolder.getContext().setAuthentication(
+                    UsernamePasswordAuthenticationToken.authenticated(actor, null, actor.getAuthorities()));
+            CashRegisterReport report = service.cashRegister(1L);
+            assertEquals(CashRegisterStatus.CLOSED, report.status());
+        } finally {
+            SecurityContextHolder.clearContext();
+        }
     }
 
     @Test

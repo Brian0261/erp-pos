@@ -1,5 +1,12 @@
 # Regression Checklist
 
+## SEC-CASH-AUTHZ-1
+
+- [ ] Verificar con sesión opaca y PostgreSQL sintético los permisos por actor, los dos estados de caja, el 404 indistinguible y la denegación del cierre delegado.
+- [ ] Confirmar que el cierre fuera de alcance finaliza sin esperar el bloqueo ajeno. Verificar unicidad de apertura, cierre propio y coordinación con checkout y sus totales.
+- [ ] En Caja, Reporte, POS y Anulación, comprobar retirada de resultados tardíos y manejo de errores sin inferir estado comercial. Preservar UUID, caja original, venta registrada e intención fiscal.
+- [ ] Aplicar la [matriz de aceptación de la fase](SEC_CASH_AUTHZ_1_QA.md).
+
 Fecha de ejecucion: 2026-04-28
 Ambiente: Docker Compose (frontend Nginx 4200, backend 8080, postgres 5432)
 

@@ -12,6 +12,13 @@ Cada decision debe incluir:
 
 ## Decisiones vigentes
 
+### SEC-CASH-AUTHZ-1 (2026-12-12)
+
+- El usuario dispensó la reproducción HTTP del baseline. Aceptó como L0 la evidencia estática contrastada y el estado `STATIC_CONFIRMED — BASELINE_HTTP_REPRODUCTION_NOT_EXECUTED`. La validación HTTP y transaccional corresponde al candidato corregido.
+- CAJERO limita el acceso a cajas propias incluso con ADMIN o SUPERVISOR. ADMIN y SUPERVISOR sin CAJERO conservan lectura transversal dentro de la instalación. El cierre siempre es propio. Todo actor con CAJERO queda fuera del reporte financiero de caja.
+- Se adoptan selección por ID y propietario, bloqueo de cierre sobre fila propia, 404 indistinguible y `notes: null` en el detalle por ID. Evaluar continuidad excepcional en COMM-RECOVERY-2 y consistencia del reporte en MAINT-QUALITY-1 antes de usarlo para conciliación productiva.
+- Fuente: autorización de Build y enmienda de L0. Estado y evidencia en [QA de SEC-CASH-AUTHZ-1](../qa/SEC_CASH_AUTHZ_1_QA.md).
+
 | ID    | Decision                                                                               | Motivo                                                                             | Impacto                                                                | Estado                             | Fuente                        |
 | ----- | -------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------- | ---------------------------------- | ----------------------------- |
 | D-001 | Adoptar monolito modular con arquitectura hexagonal.                                   | Balance entre velocidad de entrega MVP y mantenibilidad.                           | Permite crecer por modulos sin complejidad temprana de microservicios. | Aceptada y activa                  | CORE-ADR-001                 |
