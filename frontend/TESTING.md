@@ -159,7 +159,7 @@ real HTTP contract or the database. Use the Auth and commercial gates above for 
   their own browser launch and the build is static.
 
 `pnpm run qa:selftest` runs the self-tests of the QA verifiers (toolchain,
-Maven diagnostics, recovery denials, APT observer, static server, report
+Maven diagnostics, recovery denials, Maven bootstrap, static server, report
 verifier and focal evidence) with `node --test`. It needs neither Docker nor a
 browser.
 

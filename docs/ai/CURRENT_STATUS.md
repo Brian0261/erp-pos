@@ -8,6 +8,16 @@
 
 Proyecto en estado pre-piloto con MVP funcional, estabilizado y con validaciones tecnicas/QA documentadas.
 
+### CI-RESILIENCE-2A-OBS-RETIRE — READY_FOR_COMMIT, commit local pendiente (2026-12-13)
+
+- Estado: validado localmente en la rama `fix/ci-resilience-2a-obs-retire` (base `016539dee00cdb085b37487599b418d29f4a681b`). Sin push, PR, merge, tag ni rerun remoto. Veredicto y evidencia en [CI_RESILIENCE_2A_OBS_RETIRE_QA](../qa/CI_RESILIENCE_2A_OBS_RETIRE_QA.md). No es CLOSED y no habilita producción.
+- Qué cambia (solo CI, pruebas y configuración de pruebas; `src/main`, Auth, comercial, DB/Flyway, REST y Storefront intactos): bootstrap de Maven con reintentos acotados, `Retry-After` y barrido del grupo de `timeout` tras fallo o cancelación; observador APT retirado; pools de pruebas con `minimum-idle=2`/`idle-timeout=10000` (máximo 10) y guardias del presupuesto de conexiones; servicios efímeros de las pruebas solo en loopback mediante un SPI de Testcontainers.
+- Evidencia local: backend 1235/1235 en dos ordenaciones (1174 históricas + 61 nuevas, 0 SQLSTATE 53300; picos PostgreSQL HTTP 22/23 y sesiones 19/21 frente a 93/73 del baseline); `qa:selftest` 116/116 con las 31 pruebas Maven; frontend, Auth (1/5/19/18) y Commercial (10/10) acreditados en la corrida de QA.
+- Compatibilidad de `timeout`: en uutils 0.10.0 (Ubuntu 26.04 local) el KILL final de `timeout -k` no llega al grupo; el barrido lo cubre. Proveedor de `timeout` en el runner de GitHub no demostrado.
+- Límites y pendientes locales: los picos de PostgreSQL son muestreados; WSL sin acreditar; la caché de Maven sigue diferida.
+- Pendiente de CI oficial (gate premerge, `ubuntu-latest`): ejecución efectiva de las 31 pruebas Maven dentro de `qa:selftest` con el `timeout` y el `unzip` reales del runner; el `unzip` real ya está acreditado localmente, pero no en el runner; compatibilidad efectiva del supervisor y aislamiento Linux. Después: los cuatro required checks y verificación posmerge.
+- Siguiente fase congelada (no iniciada): SEC-HEADERS-1.
+
 ### COMM-RECOVERY-1 — reconciliación durable en el cliente — candidato (2026-12-11)
 
 - Estado: candidato en la rama `fix/comm-recovery-1` (base `da184ff32a1518a004ce649b67623f9d9b096a0b`), sin staging, commit, push ni PR. Veredicto y evidencia en [COMM_RECOVERY_1_QA](../qa/COMM_RECOVERY_1_QA.md). No es CLOSED y no habilita producción.

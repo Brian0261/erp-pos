@@ -1,5 +1,14 @@
 # Change Control - InkToy ERP/POS
 
+## CI-RESILIENCE-2A-OBS-RETIRE — resiliencia de CI y retirada del observador APT (2026-12-13)
+
+- Base `016539dee00cdb085b37487599b418d29f4a681b`, rama local `fix/ci-resilience-2a-obs-retire`. Sin cambios en código productivo, Auth, reglas comerciales, DB/Flyway, contratos REST, Storefront, MONEY-QA-0, dependencias ni protecciones.
+- L1: bootstrap de Maven del CI con presupuesto de 80 s (supervisor de 85 s), hasta 6 intentos con espera 2/4/8/16/16 s más jitter y `Retry-After` respetado (`backend/.mvn/wrapper/download-ci.sh`, `backend/mvnw`; autopruebas `.github/scripts/maven-bootstrap.test.mjs`). La caché verificada de Maven (opción C) no se incorporó; se reevalúa con 2 o más agotamientos en las 30 siguientes ejecuciones `full`.
+- L2: retirado el observador APT (paso, entorno, archivo de artefacto y `.github/scripts/observe-apt*.mjs`); `ci.yml` instala Chromium con `run_verified_pnpm`. Se retiran 16 identidades del observador de `qa:selftest`.
+- L3: `minimum-idle=2` e `idle-timeout=10000` solo en `backend/src/test/resources/application.properties` (máximo del pool 10; productivo intacto) y dos guardias de presupuesto. Picos observados por servidor: HTTP 93 → 22/23 y sesiones 73 → 19/21 (orden por defecto/inverso), 0 SQLSTATE 53300.
+- L4: SPI de pruebas `LoopbackOnlyPortBindings` (todo puerto efímero en `127.0.0.1`; falla cerrado ante publish-all, red `host` o enlaces no loopback) y `--server.address=127.0.0.1` en las dos pruebas de instancias manuales.
+- Ver [QA del candidato, mediciones y límites](../qa/CI_RESILIENCE_2A_OBS_RETIRE_QA.md). Integración remota (CI oficial, `unzip` real y Linux en `ubuntu-latest`) y verificación posmerge pendientes; no es CLOSED.
+
 ## SEC-CASH-AUTHZ-1 — autorización por sesión de caja (2026-12-12)
 
 - Base `04c642aec2954f92efd5785d4973bc2b2d18af04`, rama local `fix/sec-cash-authz-1`.

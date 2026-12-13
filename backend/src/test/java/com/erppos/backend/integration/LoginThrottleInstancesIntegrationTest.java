@@ -61,6 +61,7 @@ class LoginThrottleInstancesIntegrationTest {
     private static ConfigurableApplicationContext start(String key) {
         java.util.List<String> args = new java.util.ArrayList<>(java.util.List.of(
                 "--server.port=0",
+                "--server.address=127.0.0.1",
                 "--spring.main.banner-mode=off",
                 "--spring.datasource.url=" + AbstractSessionIntegrationTest.POSTGRES.getJdbcUrl(),
                 "--spring.datasource.username=" + AbstractSessionIntegrationTest.POSTGRES.getUsername(),
@@ -185,7 +186,7 @@ class LoginThrottleInstancesIntegrationTest {
     }
 
     private static HttpResponse<String> login(ConfigurableApplicationContext instance, Account account, String password) throws Exception {
-        return HTTP.send(HttpRequest.newBuilder(URI.create("http://localhost:" + instance.getEnvironment().getProperty("local.server.port")
+        return HTTP.send(HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + instance.getEnvironment().getProperty("local.server.port")
                         + "/api/v1/auth/login"))
                 .header("Content-Type", "application/json").header("Origin", SessionTestSupport.ORIGIN)
                 .POST(HttpRequest.BodyPublishers.ofString("{\"usernameOrEmail\":\"" + account.username() + "\",\"password\":\"" + password + "\"}"))
