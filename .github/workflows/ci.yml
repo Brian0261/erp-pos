@@ -236,6 +236,9 @@ jobs:
               node e2e/qa/verify-unit-report.mjs "$report"
               ;;
             build|e2e:billing-series:ci|e2e:internal-note:ci|qa:selftest|e2e:focal:critical) run_verified_pnpm run "$INKTOY_FRONTEND_TASK" ;;
+            # SEC-HEADERS-1: HTTP header matrix against the official Nginx image pinned in frontend/Dockerfile, serving the
+            # production build of the previous step with the real nginx.conf. Synthetic backend, loopback port, no secrets.
+            nginx-headers) node e2e/qa/verify-nginx-headers.mjs --dist dist/erp-pos-frontend/browser ;;
             chromium)
               test -x node_modules/.bin/playwright
               playwright_version="$(run_verified_pnpm exec playwright --version)"
@@ -267,6 +270,19 @@ jobs:
         env:
           INKTOY_BOOTSTRAP_PNPM: *frontend_pnpm_bin
           INKTOY_FRONTEND_TASK: build
+        run: *run_verified_frontend_pnpm
+
+      # SEC-HEADERS-1. A light HTTP check, not a new job: it reuses the production build of the step above, runs the pinned
+      # official Nginx image (pulled by digest, no docker build) with the repository's nginx.conf and the canonical headers
+      # snippet, and asserts the security headers of the SPA, the API policy and the Nginx-generated errors (400, 403, 413,
+      # 414, 502, 504). It removes its own containers; a failing check fails the step (no retries, no continue-on-error).
+      - name: Verify security headers on real Nginx
+        if: needs.changes.outputs.mode == 'full'
+        timeout-minutes: 5
+        shell: bash
+        env:
+          INKTOY_BOOTSTRAP_PNPM: *frontend_pnpm_bin
+          INKTOY_FRONTEND_TASK: nginx-headers
         run: *run_verified_frontend_pnpm
 
       - name: Run billing series concurrency E2E

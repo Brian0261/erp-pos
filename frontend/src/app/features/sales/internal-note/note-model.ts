@@ -6,6 +6,10 @@ export const NOTE_CONFIG = {
   contact: "",
   thanks: "Gracias por tu compra.",
   logo: "assets/images/brand/logo-inktoy.png",
+  // SEC-HEADERS-1: copy of `logo` flattened over white as RGB PNG WITHOUT alpha channel, used as is by the A4 PDF. pdfkit decodes the pixels of
+  // a PNG with alpha (or transparency) in a Worker created from a Blob, which `worker-src 'none'` forbids; an opaque RGB PNG is embedded without decoding.
+  // The PDF page is white, so the result is identical. Keep the two files in step with the brand logo.
+  pdfLogo: "assets/images/brand/logo-inktoy-pdf.png",
   color: "#000000",
   font: "Roboto",
   quickFormat: "a4" as NoteFormat | null,

@@ -27,8 +27,11 @@ RUN --mount=type=cache,id=inktoy-pnpm4-frontend-linux-amd64-musl,target=/pnpm-st
 COPY . .
 RUN --network=none PNPM_CONFIG_OFFLINE=true /opt/pnpm/pnpm run build
 
-FROM nginx:alpine
+FROM nginx:1.31.11-alpine@sha256:05bbdd396baa23e1a0d84ea5d8794b5fc2ff3f1039570159041fd859d7fec96e
 COPY nginx.conf /etc/nginx/conf.d/default.conf
+# SEC-HEADERS-1: snippet canonico de cabeceras de la SPA. Fuera de conf.d a proposito (conf.d se incluye a nivel http y
+# alcanzaria tambien a /api/, que tiene su propia politica).
+COPY nginx-security-headers.conf /etc/nginx/inktoy/security-headers.conf
 COPY --from=build /app/dist/erp-pos-frontend/browser/ /usr/share/nginx/html/
 
 EXPOSE 80

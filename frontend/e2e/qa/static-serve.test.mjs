@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 
+import { assertSpaResponseHeaders } from './security-headers.mjs';
 import { startStaticServer } from './static-serve.mjs';
 
 // `fetch` normalises dot segments before sending; a raw request keeps the exact path under test.
@@ -14,7 +15,9 @@ function raw(origin, path, method = 'GET') {
     const call = request({ hostname, port, path, method }, response => {
       const chunks = [];
       response.on('data', chunk => chunks.push(chunk));
-      response.on('end', () => resolveRequest({ status: response.statusCode, headers: response.headers, body: Buffer.concat(chunks).toString('utf8') }));
+      response.on('end', () => resolveRequest({ status: response.statusCode, headers: response.headers, body: Buffer.concat(chunks).toString('utf8'),
+        // Cruda (conserva duplicados): [{ name, value }].
+        list: response.rawHeaders.reduce((all, item, index, source) => (index % 2 ? all : [...all, { name: item, value: source[index + 1] }]), []) }));
     });
     call.on('error', rejectRequest).end();
   });
@@ -56,6 +59,25 @@ describe('focal static server', () => {
     assert.match(shell.body, /shell/);
     assert.match((await raw(server.origin, '/main.js')).headers['content-type'], /javascript/);
     assert.equal((await raw(server.origin, '/assets/logo.svg')).headers['content-type'], 'image/svg+xml');
+  });
+
+  it('SEC-HEADERS-1 sends the canonical SPA security headers exactly once on every kind of response', async () => {
+    const responses = [
+      await raw(server.origin, '/'),
+      await raw(server.origin, '/ventas/pos'),
+      await raw(server.origin, '/main.js'),
+      await raw(server.origin, '/assets/logo.svg'),
+      await raw(server.origin, '/main.js', 'HEAD'),
+      await raw(server.origin, '/missing.js'),
+      await raw(server.origin, '/main.js', 'POST'),
+      await raw(server.origin, '/api/v1/auth/me'),
+      await raw(server.origin, '/%2e%2e/secret.txt'),
+      await raw(server.origin, '/%'),
+    ];
+    assert.deepEqual(responses.map(response => response.status), [200, 200, 200, 200, 200, 404, 405, 403, responses[8].status, 400]);
+    for (const response of responses) assertSpaResponseHeaders(response.list);
+    assert.match(responses[0].headers['content-security-policy'], /script-src 'self'; script-src-attr 'none'/);
+    assert.equal(responses[0].headers['x-frame-options'], 'DENY');
   });
 
   it('answers HEAD without a body', async () => {

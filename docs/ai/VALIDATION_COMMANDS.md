@@ -37,11 +37,27 @@ pnpm run e2e:billing-series:ci
 pnpm run e2e:internal-note:ci
 ```
 
+Cabeceras de seguridad con la imagen oficial de Nginx (SEC-HEADERS-1; requiere Docker y un build previo de producción; crea y elimina
+sus propios contenedores efímeros con backend sintético y puerto solo en loopback; no usa `docker compose`, `.env` ni secretos):
+
+```powershell
+pnpm run build
+node e2e/qa/verify-nginx-headers.mjs --dist dist/erp-pos-frontend/browser
+```
+
+`--base-url` solo admite literales de loopback en su forma canónica (`http://127.0.0.1:8080` o `http://[::1]:8080`: sin nombres, credenciales, ruta, consulta ni alternativas de la dirección), solo `http`, solo GET/HEAD y sin seguir redirecciones; no existe `--allow-host` ni ninguna otra excepción, de modo que el runner no puede apuntar a staging, producción ni a una IP privada. El CI
+ejecuta este chequeo en el job `frontend` (paso «Verify security headers on real Nginx», modo `full`). Los gates con `ng serve` (Auth y Commercial)
+no prueban la CSP de Nginx.
+
 Autopruebas de los verificadores QA (sin Docker):
 
 ```powershell
 pnpm run qa:selftest
 ```
+
+El spec `security-headers.no-write.spec.ts` (CSP en el navegador, controles negativos y PDF de la nota interna) forma parte de `e2e:focal` y
+`e2e:focal:critical`; los gates focales sirven el build con las mismas cabeceras que Nginx (`startStaticServer`). Cualquier cambio de CSP se valida
+primero ahi y luego con `verify-nginx-headers.mjs`.
 
 Gates de integracion real con PostgreSQL efimero (Docker; usan la ruta absoluta del pnpm verificado):
 
