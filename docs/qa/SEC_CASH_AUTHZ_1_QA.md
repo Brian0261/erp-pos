@@ -44,3 +44,41 @@ delegado se evaluará en COMM-RECOVERY-2. La consistencia temporal entre consult
 respuesta para ID no numérico quedan en MAINT-QUALITY-1. Evaluar la consistencia antes de usar el
 reporte para conciliación productiva. Una reversión funcional debe considerar la reapertura de la
 exposición de L0.
+
+## Correcciones de CI del PR
+
+Solo cambian pruebas; el código productivo conserva sus blobs.
+
+- **Conexiones (53300).** `CashRegisterAuthorizationIntegrationTest` declara `@DirtiesContext(AFTER_CLASS)`,
+  como otras cinco clases, para no dejar en la caché de Spring un contexto con pool propio. El margen
+  residual de 8 conexiones queda para CI-RESILIENCE-2A-OBS-RETIRE.
+- **Throttle compartido.** `LoginThrottleInstancesIntegrationTest` dependía del orden de clases: otras
+  suites dejan filas ya vencidas legítimas, como los `attempts=0` en `to_timestamp(0)`. La prueba fija un
+  instante y un corte, retira con SQL propio solo las filas vencidas del contenedor sintético y exige
+  exactamente cinco elegibles. Conserva `2 → 2 → 1 → 0`, comprueba la ventana vigente tras cada lote y
+  limpia su fixture en `finally`. Los mutantes sin `LIMIT` y con corte desplazado fallan en su garantía.
+- **BFCache (gate H-2).** Una restauración confirma el documento sin un nuevo `load`, y `goBack` espera
+  `load` por defecto; Playwright no admite BFCache. El retorno espera `commit`, y las aserciones del
+  gate acreditan la restauración. Antes de congelar la pestaña el spec comprueba que el dashboard está
+  visible y que existe un marcador de sesión, sin leer su contenido.
+  - *Resultado de seguridad acreditado.* Con BFCache real, logout real en otra pestaña y navegación real
+    de historial, la vista restaurada con `persisted=true` retira `app-dashboard`, redirige a login y
+    elimina el marcador. En Linux, con y sin saturación de CPU, 10 retornos originales y 10 corregidos
+    conservaron el mismo documento sin nuevo `load`.
+  - *Sensibilidad.* Con BFCache desactivado el gate falla. Un mutante en la salida común `install()` de
+    `AuthService`, que impide retirar una vista activa por cambio externo o reverificación y conserva
+    el logout propio, el 401 y el login, hace fallar `app-dashboard` `toHaveCount(0)` tras pasar el
+    `persisted`. El mutante se ejecutó en una copia externa, que se restauró y verificó.
+  - *Redundancia.* Retirar uno a uno `pageshow`, `storage`, `focus` y la revalidación del dashboard no
+    hizo fallar el gate: la retirada tiene varias vías independientes. La garantía es de resultado, no
+    de un listener, y el spec no exige que cada vía sea indispensable.
+  - *Causa histórica.* El timeout de CI (`goBack` esperando `load`) no se reprodujo localmente. La
+    atribución a la espera de `load` es una hipótesis plausible, no una causa demostrada.
+  - *Límites.* Playwright no admite BFCache. No hay evidencia sobre píxeles compuestos antes de
+    JavaScript, y no se afirma ausencia de exposición visual.
+- **Aislamiento local.** Testcontainers publica puertos en todas las interfaces. La validación local
+  los ligó a `127.0.0.1`, igual que los servidores embebidos, con un SPI temporal fuera del repositorio.
+  No cambió la configuración de Docker, Windows ni firewall. No hubo escuchas en `0.0.0.0` ni en `::`.
+
+Resultados, controles y manifiesto: `C:/Users/USUARIO/InkToyBackups/SEC-CASH-AUTHZ-1-CLAUDE-CORRECTION-eea06c40`.
+Control final de H-2 y precondiciones: `C:/Users/USUARIO/InkToyBackups/SEC-CASH-AUTHZ-1-CLAUDE-H2-FINAL-eea06c40`.

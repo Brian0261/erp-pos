@@ -18,10 +18,15 @@ test("@no-write H-2 a page restored from the back-forward cache after its sessio
   const other = await context.newPage();
   await other.goto("/dashboard");                         // it shares the stored session
   await expect(other).toHaveURL(/\/dashboard$/);
+  // The tab that will be frozen really is in the protected state this gate is about (the marker's content is never read).
+  await expect(page.locator("app-dashboard")).toBeVisible();
+  expect(await marker(page), "a session marker exists before the tab is frozen").not.toBeNull();
   await page.goto("about:blank");                          // the first tab enters the back-forward cache
   await closeFromMenu(other);                              // the session is closed elsewhere while the tab is frozen
   await expect(other).toHaveURL(/\/login$/);
-  await page.goBack();
+  // A back-forward cache restore commits the cached document without a new "load" (Playwright documents BFCache as
+  // unsupported and its default goBack waits for load): wait only for the commit; the assertions below prove the restore.
+  await page.goBack({ waitUntil: "commit" });
   await expect.poll(() => page.evaluate(() => (window as unknown as { __persisted?: boolean }).__persisted === true), { message: "the page really came from the cache" }).toBe(true);
   await expect(page.locator("app-dashboard")).toHaveCount(0);
   await expect(page).toHaveURL(/\/login$/);
