@@ -63,6 +63,12 @@ obtener localmente el mismo resumen compacto que publica el CI, indicar un direc
 $env:INKTOY_FOCAL_EVIDENCE_DIR = "$env:TEMP\inktoy-focal-evidence"; pnpm run e2e:focal:critical
 ```
 
+## Presupuesto de conexiones, aislamiento y bootstrap de Maven (CI-RESILIENCE-2A-OBS-RETIRE)
+
+- Las suites backend usan dos PostgreSQL efimeros compartidos (HTTP y sesiones, `max_connections=100`). Cada contexto Spring en cache tiene su propio pool de HikariCP; `backend/src/test/resources/application.properties` fija `minimum-idle=2` e `idle-timeout=10000` solo para pruebas (el maximo sigue en 10 y la configuracion productiva no cambia). Los guardias `HttpSuiteConnectionBudgetIntegrationTest` y `SessionSuiteConnectionBudgetIntegrationTest` verifican la configuracion efectiva y el margen real del servidor. Si una fase agrega contextos exclusivos, medir de nuevo (ver [la QA de la fase](../qa/CI_RESILIENCE_2A_OBS_RETIRE_QA.md)); no subir `max_connections` ni bajar el maximo del pool para absorberlos.
+- Todo servicio efimero de las pruebas se publica solo en loopback: `com.erppos.backend.testcontainers.LoopbackOnlyPortBindings` (SPI de Testcontainers, solo classpath de pruebas) re-liga cada puerto a `127.0.0.1` y falla cerrado ante publish-all, red del anfitrion o una direccion no loopback. Las pruebas con servidores embebidos usan `--server.address=127.0.0.1`. No requiere argumentos de Maven ni cambios de Docker o del firewall. Comprobar con `docker inspect` (`HostIp`) y `Get-NetTCPConnection -State Listen` cuando se toque esta zona.
+- Bootstrap de Maven del CI (`backend/mvnw` + `backend/.mvn/wrapper/download-ci.sh`): presupuesto de 80 s con supervisor externo de 85 s, hasta 6 intentos con espera 2/4/8/16/16 s mas jitter y `Retry-After` respetado como minimo. Sus autopruebas (Linux) corren dentro de `pnpm run qa:selftest` (`.github/scripts/maven-bootstrap.test.mjs`); en Windows se omiten y deben acreditarse en Linux (imagen QA o CI).
+
 ## Validacion Docker
 
 ```powershell

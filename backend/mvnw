@@ -201,10 +201,17 @@ mkdir -p -- "${MAVEN_HOME%/*}"
 TMP_DOWNLOAD_DIR="$(mktemp -d "${MAVEN_HOME%/*}/.download.XXXXXXXX")" || die "Cannot stage Maven Wrapper"
 clean() { rm -rf -- "$TMP_DOWNLOAD_DIR"; }
 download_pid=
+# timeout leads its own process group (its pid is the group id). Its final KILL reaches the whole group with GNU
+# coreutils but only the direct child with uutils (the default timeout on Ubuntu 26.04), so a descendant that ignores
+# TERM would survive. Killing the group afterwards makes the guarantee independent of the timeout implementation.
+sweep_download() {
+  [ -z "$1" ] || kill -s KILL -- "-$1" 2>/dev/null || :
+}
 stop_download() {
   if [ -n "$download_pid" ]; then
     kill -TERM "$download_pid" 2>/dev/null || :
     wait "$download_pid" 2>/dev/null || :
+    sweep_download "$download_pid"
     download_pid=
   fi
   exit "$1"
@@ -225,10 +232,12 @@ has-password) [ -n "${MVNW_USERNAME-}" ] || MVNW_USERNAME='' MVNW_PASSWORD='' ;;
 esac
 
 if [ "${INKTOY_MAVEN_CI-}" = 1 ]; then
-  timeout -k 2s 55s sh "$scriptDir/.mvn/wrapper/download-ci.sh" "$distributionUrl" "$TMP_DOWNLOAD_DIR/$distributionUrlName" &
+  # Hard limit of the helper (its own budget is 80 s); the 2-minute CI step also covers extraction and the version check.
+  timeout -k 2s 85s sh "$scriptDir/.mvn/wrapper/download-ci.sh" "$distributionUrl" "$TMP_DOWNLOAD_DIR/$distributionUrlName" &
   download_pid=$!
   status=0
   wait "$download_pid" || status=$?
+  [ "$status" -eq 0 ] || sweep_download "$download_pid"
   download_pid=
   if [ "$status" -ne 0 ]; then
     if [ "$status" -eq 124 ] || [ "$status" -eq 137 ]; then event download deadline; fi

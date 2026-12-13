@@ -68,6 +68,7 @@ class AuthSessionTwoInstancesIntegrationTest {
     private static ConfigurableApplicationContext start() {
         return new SpringApplicationBuilder(BackendApplication.class).run(
                 "--server.port=0",
+                "--server.address=127.0.0.1",
                 "--spring.main.banner-mode=off",
                 "--spring.datasource.url=" + AbstractSessionIntegrationTest.POSTGRES.getJdbcUrl(),
                 "--spring.datasource.username=" + AbstractSessionIntegrationTest.POSTGRES.getUsername(),
@@ -232,7 +233,7 @@ class AuthSessionTwoInstancesIntegrationTest {
     }
 
     private static URI uri(ConfigurableApplicationContext instance, String path) {
-        return URI.create("http://localhost:" + instance.getEnvironment().getProperty("local.server.port") + path);
+        return URI.create("http://127.0.0.1:" + instance.getEnvironment().getProperty("local.server.port") + path);
     }
 
     private static OffsetDateTime odt(Instant instant) {
