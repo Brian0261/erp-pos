@@ -3,6 +3,8 @@ import { createReadStream } from 'node:fs';
 import { realpath, stat } from 'node:fs/promises';
 import { extname, join, resolve, sep } from 'node:path';
 
+import { readSpaHeaders } from './security-headers.mjs';
+
 const LOOPBACK_HOSTS = new Set(['127.0.0.1', '::1']);
 const MIME = Object.freeze({
   '.html': 'text/html; charset=utf-8',
@@ -33,6 +35,11 @@ const insideRoot = (root, path) => path === root || path.startsWith(root + sep);
  * and recorded instead of being forwarded anywhere. Unknown extension-less paths fall back to `index.html`
  * like the production SPA routing; unknown files are a 404.
  *
+ * SEC-HEADERS-1: every response (200, fallback, 400, 403, 404, 405, 500) carries the SPA security headers read from the
+ * canonical nginx snippet (`frontend/nginx-security-headers.conf`) and validated against the approved policy, so the browser
+ * specs of this gate run under the REAL enforced Content-Security-Policy instead of a development server without one. If the
+ * snippet drifts from the approved policy this server refuses to start.
+ *
  * `port` defaults to 0 so the operating system assigns a free port: this server can never be confused with
  * another process' server, and nothing is ever reused.
  */
@@ -43,9 +50,10 @@ export async function startStaticServer({ root, host = '127.0.0.1', port = 0 }) 
     throw new Error('QA_STATIC_SERVER_BUILD_MISSING');
   }
   const rejected = [];
+  const securityHeaders = Object.fromEntries(readSpaHeaders());
 
   const server = createServer(async (request, response) => {
-    const reject = (status, headers = {}) => { response.writeHead(status, { 'Cache-Control': 'no-store', ...headers }).end(); };
+    const reject = (status, headers = {}) => { response.writeHead(status, { 'Cache-Control': 'no-store', ...securityHeaders, ...headers }).end(); };
     try {
       if (!['GET', 'HEAD'].includes(request.method ?? '')) return reject(405, { Allow: 'GET, HEAD' });
       let pathname;
@@ -71,7 +79,7 @@ export async function startStaticServer({ root, host = '127.0.0.1', port = 0 }) 
       response.writeHead(200, {
         'Content-Type': MIME[extname(file).toLowerCase()] ?? 'application/octet-stream',
         'Cache-Control': 'no-store',
-        'X-Content-Type-Options': 'nosniff',
+        ...securityHeaders,
       });
       if (request.method === 'HEAD') return void response.end();
       createReadStream(file).on('error', () => response.destroy()).pipe(response);

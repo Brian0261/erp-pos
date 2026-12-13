@@ -259,9 +259,9 @@ test("loading, network failure and a successful retry reveal no stale document",
 
 test("generation resource failure, blocked popup and regeneration after browser reload",ciCase('recover'),async({page})=>{
   const {methods}=await setup(page);
-  await page.route('**/assets/images/brand/logo-inktoy.png',route=>route.abort());
+  await page.route('**/assets/images/brand/logo-inktoy-pdf.png',route=>route.abort());
   await page.goto('/ventas/81/nota'); await expect(page.getByRole('alert')).toContainText('No se pudo preparar');
-  await page.unroute('**/assets/images/brand/logo-inktoy.png'); await page.getByRole('button',{name:'Reintentar consulta',exact:true}).click(); await ready(page);
+  await page.unroute('**/assets/images/brand/logo-inktoy-pdf.png'); await page.getByRole('button',{name:'Reintentar consulta',exact:true}).click(); await ready(page);
   await page.evaluate(()=>{ window.open=()=>null; }); await page.getByRole('button',{name:'Imprimir',exact:true}).click();
   await expect(page.getByText(/Ventana bloqueada/)).toBeVisible();
   await page.reload(); await ready(page); await download(page,'a4-reopened');

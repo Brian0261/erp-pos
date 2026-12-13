@@ -201,7 +201,7 @@ async function pdfEngine(): Promise<typeof import("pdfmake/build/pdfmake")> {
   return engine;
 }
 async function localLogo(thermal: boolean): Promise<string> {
-  const response = await fetch(NOTE_CONFIG.logo, { credentials: "omit", cache: "force-cache" });
+  const response = await fetch(thermal ? NOTE_CONFIG.logo : NOTE_CONFIG.pdfLogo, { credentials: "omit", cache: "force-cache" });
   if (!response.ok) throw new Error("Logo local no disponible.");
   const blob = await response.blob();
   if (thermal) {
@@ -225,7 +225,9 @@ async function localLogo(thermal: boolean): Promise<string> {
     const target=cropped.getContext("2d"); if(!target) throw new Error("No se pudo preparar el logo térmico.");
     target.fillStyle="#ffffff"; target.fillRect(0,0,cropped.width,cropped.height);
     target.drawImage(canvas,left,top,right-left+1,bottom-top+1,3,3,right-left+1,bottom-top+1);
-    return cropped.toDataURL("image/png");
+    // JPEG, not PNG: the canvas always exports PNG with an alpha channel (even `alpha:false`, measured in Chromium), and pdfkit would decode its
+    // pixels in a Worker, which `worker-src 'none'` forbids. A JPEG is embedded as is. Quality 1 on a black and white image.
+    return cropped.toDataURL("image/jpeg", 1);
   }
   return new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result)); reader.onerror = reject; reader.readAsDataURL(blob); });
 }

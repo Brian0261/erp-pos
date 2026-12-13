@@ -17,6 +17,7 @@ export const FOCAL_SPECS = Object.freeze([
   'pos-workspace.no-write.spec.ts',
   'sales-consultation.no-write.spec.ts',
   'commercial-dates.no-write.spec.ts',
+  'security-headers.no-write.spec.ts',
 ]);
 
 export const TITLE_SEPARATOR = ' › ';
@@ -290,6 +291,19 @@ export const FOCAL_SCENARIOS = Object.freeze([
   ["commercial-dates.no-write.spec.ts", "America/Lima › Lima dates, navigation, report and KPI 390"],
   ["commercial-dates.no-write.spec.ts", "Asia/Tokyo › Lima dates, navigation, report and KPI 1440"],
   ["commercial-dates.no-write.spec.ts", "Asia/Tokyo › Lima dates, navigation, report and KPI 390"],
+  // security-headers.no-write.spec.ts (11): SEC-HEADERS-1. The CSP and the other SPA headers served by the production static server (the same
+  // canonical snippet Nginx ships) in a real Chromium: compatibility with zero violations, and negative controls with decoys.
+  ["security-headers.no-write.spec.ts", "SEC-HEADERS-1 the production shell is served under the enforced policy and the global stylesheet applies"],
+  ["security-headers.no-write.spec.ts", "SEC-HEADERS-1 login, dashboard and logout run without CSP violations in the light theme"],
+  ["security-headers.no-write.spec.ts", "SEC-HEADERS-1 login, dashboard and logout run without CSP violations in the dark theme"],
+  ["security-headers.no-write.spec.ts", "SEC-HEADERS-1 every application route renders without CSP violations"],
+  ["security-headers.no-write.spec.ts", "SEC-HEADERS-1 the documented style exception works: static style attributes are applied"],
+  ["security-headers.no-write.spec.ts", "SEC-HEADERS-1 internal note PDF preview, open, print and download work under the policy in A4 format"],
+  ["security-headers.no-write.spec.ts", "SEC-HEADERS-1 internal note PDF preview, open, print and download work under the policy in ticket format"],
+  ["security-headers.no-write.spec.ts", "SEC-HEADERS-1 internal note PDF preview, open, print and download work under the policy in ticket 58 mm format"],
+  ["security-headers.no-write.spec.ts", "SEC-HEADERS-1 negative controls: every stimulus is effective without the policy"],
+  ["security-headers.no-write.spec.ts", "SEC-HEADERS-1 negative controls: the policy blocks every stimulus with the responsible directive and nothing reaches the decoy"],
+  ["security-headers.no-write.spec.ts", "SEC-HEADERS-1 the ERP cannot be framed by another origin while a page without protection can"],
 ].map(row => Object.freeze(row)));
 
 export const CRITICAL_SCENARIOS = Object.freeze([
@@ -344,6 +358,15 @@ export const CRITICAL_SCENARIOS = Object.freeze([
   ["sales-consultation.no-write.spec.ts", "SEC-SESSION-UX-1 a failed read keeps focus on the session status and recovers by keyboard 1440"],
   ["sales-consultation.no-write.spec.ts", "a session change withdraws the void view and its dialog, verifies the new identity and returns to the dashboard without writes"],
   ["pos-workspace.no-write.spec.ts", "SEC-SESSION-UX-1 POS withdrawn by an unverified read keeps the cart and prepared operation and returns with focus in the shell"],
+  // SEC-HEADERS-1: the enforced CSP and its efficacy (negative controls against decoys), the note PDF viewer under the policy, anti-framing
+  ["security-headers.no-write.spec.ts", "SEC-HEADERS-1 the production shell is served under the enforced policy and the global stylesheet applies"],
+  ["security-headers.no-write.spec.ts", "SEC-HEADERS-1 login, dashboard and logout run without CSP violations in the light theme"],
+  ["security-headers.no-write.spec.ts", "SEC-HEADERS-1 internal note PDF preview, open, print and download work under the policy in A4 format"],
+  ["security-headers.no-write.spec.ts", "SEC-HEADERS-1 internal note PDF preview, open, print and download work under the policy in ticket format"],
+  ["security-headers.no-write.spec.ts", "SEC-HEADERS-1 internal note PDF preview, open, print and download work under the policy in ticket 58 mm format"],
+  ["security-headers.no-write.spec.ts", "SEC-HEADERS-1 negative controls: every stimulus is effective without the policy"],
+  ["security-headers.no-write.spec.ts", "SEC-HEADERS-1 negative controls: the policy blocks every stimulus with the responsible directive and nothing reaches the decoy"],
+  ["security-headers.no-write.spec.ts", "SEC-HEADERS-1 the ERP cannot be framed by another origin while a page without protection can"],
 ].map(row => Object.freeze(row)));
 
 export const criticalFiles = (critical = CRITICAL_SCENARIOS) => [...new Set(critical.map(([file]) => file))];

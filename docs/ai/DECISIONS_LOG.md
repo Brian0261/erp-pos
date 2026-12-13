@@ -12,6 +12,16 @@ Cada decision debe incluir:
 
 ## Decisiones vigentes
 
+### SEC-HEADERS-1 (2026-12-13) — D-025
+
+- CSP basada en orígenes (sin nonces, hashes ni Trusted Types: mejoras técnicas diferidas, sin fase propia ni fecha), con una única fuente canónica de cabeceras de la SPA y una política propia para `/api/`. `script-src 'self'` sin `'unsafe-inline'`, `'unsafe-eval'`, `data:` ni `blob:`; `script-src-attr 'none'`; `'unsafe-inline'` solo en `style-src` (compatibilidad con Angular; riesgo residual de inyección de CSS); `optimization.styles.inlineCritical: false`.
+- **`worker-src 'none'`:** el candidato inicial usó `worker-src blob:` (desviación no ratificada) porque pdfkit decodifica el PNG con alfa con un Worker de Blob. La corrección focal precommit elimina la causa: el A4 usa un activo derivado RGB sin alfa y el recorte térmico se exporta como JPEG; 0 Workers y 0 violaciones en los tres formatos. No hay excepción para workers. `blob:` se mantiene en `connect-src` y `frame-src` (vista previa del PDF), como en el plan aprobado.
+- **HSTS:** CORE-ADR-006 lo asignó a SEC-HEADERS-1, pero su activación efectiva pasa a PREPROD-GATE-1 (TLS, HSTS, redirección HTTP→HTTPS, responsabilidad del perímetro, cabeceras reenviadas confiables y sin duplicados). No se emite `includeSubDomains` ni `preload` automáticamente.
+- Los errores generados por Nginx (400, 403, 413, 414, 502, 504) llevan las cabeceras de la zona; bajo `/api/` también `Cache-Control: no-store` cuando el backend no envía ninguno. Se conservan los contratos de SEC-SESSION-1D (cookies, CSRF, Origin, CORS, sin compresión, `X-Forwarded-For` sobrescrito). Sin cambios en `SecurityConfig` ni en filtros.
+- La integración de la CI limita el chequeo real de Nginx a un paso ligero dentro del job `frontend`; si la CI oficial lo rechazara, se documenta la limitación sin crear un job requerido.
+- La aceptación residual concedida a 1C/1D para integrar no se convierte en aceptación para producción. Sin conformidad ASVS/NIST y sin afirmar que CSP elimine el XSS.
+- Fuente: autorización de Build y [QA de SEC-HEADERS-1](../qa/SEC_HEADERS_1_QA.md).
+
 ### SEC-CASH-AUTHZ-1 (2026-12-12)
 
 - El usuario dispensó la reproducción HTTP del baseline. Aceptó como L0 la evidencia estática contrastada y el estado `STATIC_CONFIRMED — BASELINE_HTTP_REPRODUCTION_NOT_EXECUTED`. La validación HTTP y transaccional corresponde al candidato corregido.
@@ -45,6 +55,7 @@ Cada decision debe incluir:
 | D-022 | Bloquear cambios de slug en productos publicados sin historial/redireccion.           | Proteger SEO y enlaces ya expuestos.                                                | Slugs publicados se vuelven estables hasta definir estrategia de historial. | Aprobada para Fase 1          | Fase 1A.2 documental          |
 | D-023 | Cerrar documentalmente Fase 1A.2 y preparar commit documental antes de Fase 1B.        | Asegurar trazabilidad y orden de entrega antes de abrir implementacion persistente. | El siguiente paso es commit documental; luego se valida Fase 1B.      | Aprobada y activa                 | CURRENT_STATUS + CHANGE_CONTROL |
 | D-024 | Adoptar GitHub Flow con ramas temporales, PR, CI y autorización humana separada para cada operación Git. | Mantener `master` estable, revisión y trazabilidad por tarea, sin confundir CI exitoso con permiso de merge. | `TASK_EXECUTION_PLAYBOOK.md` es la fuente normativa. Protección de `master` verificada: checks `backend`, `frontend`, `e2e-auth`, rama actualizada, conversaciones resueltas, historial lineal y administradores sujetos a reglas; sin force-push ni eliminación. Revalidar la configuración efectiva antes de integrar. | Adoptada; protección remota verificada el 2026-11-18 | GIT-GOV-1 + [playbook](TASK_EXECUTION_PLAYBOOK.md#protección-de-master--estado-verificado-y-control-de-cambios) + [evidencia PR #32](https://github.com/Brian0261/erp-pos/pull/32#issuecomment-6966826480) |
+| D-025 | Endurecer cabeceras con CSP basada en orígenes y una fuente canónica única; HSTS se activa en PREPROD-GATE-1. | Reducir la superficie de XSS e inyección sin cambiar Auth ni lógica comercial, con `worker-src 'none'` (el PDF no crea Workers). | CSP en la SPA y política propia de `/api/`; errores de Nginx protegidos; CI con un paso ligero sobre Nginx real restringido a loopback. | Candidato local corregido; integración pendiente | SEC-HEADERS-1 + [QA](../qa/SEC_HEADERS_1_QA.md) |
 
 D-024 registró inicialmente una adopción documental local con configuración
 remota pendiente. La consulta de reglas del 2026-11-18 y la evidencia enlazada

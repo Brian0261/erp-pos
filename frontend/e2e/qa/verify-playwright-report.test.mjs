@@ -305,7 +305,7 @@ describe('focal verifier command line', () => {
 
       const okFull = run(full, '0', 'full');
       assert.equal(okFull.status, 0);
-      assert.match(okFull.stdout, /Focal full PASS: \d+ scenarios in 7 files/);
+      assert.match(okFull.stdout, /Focal full PASS: \d+ scenarios in 8 files/);
       // The defect behind this check: a full report that silently lost one non-critical identity.
       const lost = run(noRv18, '0', 'full');
       assert.equal(lost.status, 1);
