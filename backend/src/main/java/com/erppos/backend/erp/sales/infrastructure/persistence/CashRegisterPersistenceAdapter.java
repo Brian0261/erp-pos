@@ -46,11 +46,25 @@ public class CashRegisterPersistenceAdapter implements CashRegisterRepositoryPor
     @Transactional(propagation = Propagation.MANDATORY)
     public Optional<CashRegisterSession> findByIdForUpdate(Long id) {
         entityManager.createNativeQuery("set local lock_timeout = '3s'").executeUpdate();
-        return repository.findByIdForUpdate(id).map(entity -> {
-            // A prior lookup in this transaction must not retain OPEN after a concurrent close.
-            entityManager.refresh(entity);
-            return CashRegisterMapper.toDomain(entity);
-        });
+        return repository.findByIdForUpdate(id).map(this::refreshLockedSession);
+    }
+
+    @Override
+    public Optional<CashRegisterSession> findByIdAndOwner(Long id, UUID owner) {
+        return repository.findByIdAndOpenedByUserId(id, owner).map(CashRegisterMapper::toDomain);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Optional<CashRegisterSession> findByIdAndOwnerForUpdate(Long id, UUID owner) {
+        entityManager.createNativeQuery("set local lock_timeout = '3s'").executeUpdate();
+        return repository.findByIdAndOwnerForUpdate(id, owner).map(this::refreshLockedSession);
+    }
+
+    private CashRegisterSession refreshLockedSession(CashRegisterSessionEntity entity) {
+        // A prior lookup in this transaction must not retain OPEN after a concurrent close.
+        entityManager.refresh(entity);
+        return CashRegisterMapper.toDomain(entity);
     }
 
     @Override

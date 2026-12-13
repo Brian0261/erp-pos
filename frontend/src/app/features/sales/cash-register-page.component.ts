@@ -1,5 +1,6 @@
 import { CommonModule } from "@angular/common";
-import { ChangeDetectorRef, Component, DestroyRef, DoCheck, HostListener, inject, OnInit } from "@angular/core";
+import { HttpErrorResponse } from "@angular/common/http";
+import { ChangeDetectorRef, Component, DestroyRef, DoCheck, effect, HostListener, inject, OnInit } from "@angular/core";
 import { FormBuilder, ReactiveFormsModule, Validators } from "@angular/forms";
 
 import { Subscription } from "rxjs";
@@ -278,7 +279,7 @@ import { CashRegisterResponse } from "./data/sales.models";
             </p>
           }
           @if (lookupError) {
-            <p class="ui-alert ui-alert--error">{{ lookupError }}</p>
+            <p class="ui-alert ui-alert--error" role="alert">{{ lookupError }}</p>
           }
         </div>
 
@@ -718,6 +719,7 @@ export class CashRegisterPageComponent implements OnInit, DoCheck {
   lookupInvalidated = false;
 
   private activeLookup: { id: number; transport: Subscription } | null = null;
+  private lookupScope: "denied" | "own" | "supervised" | null = null;
 
   get activeLookupId(): number | null {
     return this.activeLookup?.id ?? null;
@@ -750,7 +752,9 @@ export class CashRegisterPageComponent implements OnInit, DoCheck {
     private readonly formBuilder: FormBuilder,
     private readonly cashRegisterService: CashRegisterService,
     private readonly confirmDialogService: ConfirmDialogService,
-  ) {}
+  ) {
+    effect(() => this.checkLookupPermissions());
+  }
 
   ngOnInit(): void {
     const sessionChanges = this.auth.credentialChanges$.subscribe(() => this.checkLookupContext());
@@ -771,6 +775,23 @@ export class CashRegisterPageComponent implements OnInit, DoCheck {
     if (!this.lookupInvalidated && !this.hasCurrentViewContext()) {
       this.invalidateLookup();
     }
+    this.checkLookupPermissions();
+  }
+
+  private checkLookupPermissions(): void {
+    const roles = this.auth.verifiedProfile()?.roles;
+    const scope = !roles ? null : roles.includes("CAJERO") ? "own"
+      : roles.includes("ADMIN") || roles.includes("SUPERVISOR") ? "supervised" : "denied";
+    const lostAccess = scope === "denied" && this.lookupScope !== "denied"
+      || this.lookupScope === "supervised" && scope === "own";
+    if (lostAccess && !this.lookupInvalidated) {
+      this.cancelLookup();
+      this.lookupSession = null;
+      this.lookupValidationMessage = "";
+      this.lookupError = scope === "denied" ? "No tienes permiso para consultar cajas" : "";
+      this.changeDetector.markForCheck();
+    }
+    this.lookupScope = scope;
   }
 
   loadCurrentSession(): void {
@@ -975,7 +996,7 @@ export class CashRegisterPageComponent implements OnInit, DoCheck {
     if (this.destroyRef.destroyed) return;
     this.checkLookupContext();
     const context = this.viewContext;
-    if (!context || this.lookupInvalidated) return;
+    if (!context || this.lookupInvalidated || this.lookupScope === "denied") return;
 
     if (this.lookupForm.invalid) {
       this.lookupForm.markAllAsTouched();
@@ -1002,10 +1023,10 @@ export class CashRegisterPageComponent implements OnInit, DoCheck {
           this.invalidateLookup();
           return;
         }
-        this.lookupError = this.humanizeErrorMessage(toHttpErrorMessage(
-          error,
-          "No se pudo obtener la caja solicitada.",
-        ));
+        const status = error instanceof HttpErrorResponse ? error.status : null;
+        this.lookupError = status === 404 ? "Caja no disponible"
+          : status === 403 ? "No tienes permiso para consultar cajas"
+          : this.humanizeErrorMessage(toHttpErrorMessage(error, "No se pudo obtener la caja solicitada."));
         this.changeDetector.markForCheck();
       },
       complete: () => { this.finishLookup(lookup); },
@@ -1015,7 +1036,7 @@ export class CashRegisterPageComponent implements OnInit, DoCheck {
   private finishLookup(lookup: NonNullable<CashRegisterPageComponent["activeLookup"]>): boolean {
     if (this.destroyRef.destroyed || this.activeLookup !== lookup) return false;
     this.checkLookupContext();
-    if (this.lookupInvalidated) return false;
+    if (this.lookupInvalidated || this.activeLookup !== lookup) return false;
     this.activeLookup = null;
     return true;
   }

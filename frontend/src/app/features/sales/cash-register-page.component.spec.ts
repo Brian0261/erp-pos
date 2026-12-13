@@ -417,6 +417,49 @@ describe("CashRegisterPageComponent lookup ownership", () => {
     status: 404, statusText: "Not Found",
   });
 
+  it.each([
+    [404, "Caja no disponible"],
+    [403, "No tienes permiso para consultar cajas"],
+  ])("clears prior cash details on HTTP %s and allows another explicit query", (status, message) => {
+    const view = mount();
+    view.send("201");
+    expectGet(201).flush({ ...closedCash, id: 201 });
+    expectResult(view, 201);
+    view.send("202");
+    expect(view.page.lookupSession).toBeNull();
+    expectGet(202).flush({ message: "Synthetic server detail" }, { status, statusText: "Synthetic" });
+    if (status === 403) {
+      http.expectOne('/api/v1/auth/me').flush({ id: 'synthetic', username: 'qa', roles: ['CAJERO'] });
+    }
+    view.render();
+    expect(view.panel.querySelector('[role="alert"]')?.textContent?.trim()).toBe(message);
+    expect(view.page.lookupSession).toBeNull();
+    expect(view.page.currentSession).toEqual(openCash);
+    view.send("201");
+    expectGet(201).flush({ ...closedCash, id: 201 });
+    expectResult(view, 201);
+  });
+
+  it("discards a supervisory lookup when its current session acquires the cashier role", () => {
+    const auth = TestBed.inject(AuthService);
+    auth.me().subscribe();
+    http.expectOne('/api/v1/auth/me').flush({ id: 'synthetic', username: 'qa', roles: ['SUPERVISOR'] });
+    const view = mount();
+    view.send("201");
+    expectGet(201).flush({ ...closedCash, id: 201 });
+    expectResult(view, 201);
+    view.send("202");
+    const pending = expectGet(202);
+    const originalSession = auth.getSessionId();
+    auth.me().subscribe();
+    http.expectOne('/api/v1/auth/me').flush({ id: 'synthetic', username: 'qa', roles: ['SUPERVISOR', 'CAJERO'] });
+    view.render();
+    expect(auth.getSessionId()).toBe(originalSession);
+    expect(pending.cancelled).toBe(true);
+    expect(view.page.lookupSession).toBeNull();
+    expect(view.page.currentSession).toEqual(openCash);
+  });
+
   it("replaces a pending lookup through trusted Enter, keeps focus and renders only the latest ID", async () => {
     const view = mount();
     const { field, panel, page, render, edit } = view;
@@ -518,7 +561,7 @@ describe("CashRegisterPageComponent lookup ownership", () => {
     view.render();
     expect(view.page.activeLookupId).toBeNull();
     expect(view.panel.querySelector(".lookup-grid")).toBeNull();
-    expect(view.panel.querySelector('[role="alert"]')?.textContent).toContain("El recurso solicitado no existe.");
+    expect(view.panel.querySelector('[role="alert"]')?.textContent).toContain("Caja no disponible");
     expect(view.page.errorMessage).toBe("");
     view.send("201");
     expectGet(201).flush({ ...closedCash, id: 201 });

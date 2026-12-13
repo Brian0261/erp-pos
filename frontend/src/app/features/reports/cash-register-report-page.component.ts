@@ -1,6 +1,6 @@
 import { CommonModule } from "@angular/common";
 import { HttpContext, HttpErrorResponse } from "@angular/common/http";
-import { ChangeDetectorRef, inject, Component, DoCheck, HostListener, OnDestroy, OnInit } from "@angular/core";
+import { ChangeDetectorRef, inject, Component, DoCheck, effect, HostListener, OnDestroy, OnInit } from "@angular/core";
 import { FormBuilder, ReactiveFormsModule } from "@angular/forms";
 import { Subscription, take } from "rxjs";
 
@@ -226,7 +226,9 @@ export class CashRegisterReportPageComponent implements OnInit, OnDestroy, DoChe
     private readonly formBuilder: FormBuilder,
     private readonly authService: AuthService,
     private readonly reportsService: ReportsService,
-  ) {}
+  ) {
+    effect(() => { this.checkReportPermissions(); });
+  }
 
   ngOnInit(): void {
     let context: HttpContext;
@@ -249,7 +251,7 @@ export class CashRegisterReportPageComponent implements OnInit, OnDestroy, DoChe
     this.scope.add(this.authService.me(context).pipe(take(1)).subscribe({
       next: user => {
         if (!this.ownsView()) return;
-        if (!user?.roles?.some(role => role === "ADMIN" || role === "SUPERVISOR")) {
+        if (!user || !this.hasReportRole(user.roles)) {
           this.retire("No tienes permisos para ver este reporte.");
           return;
         }
@@ -281,12 +283,27 @@ export class CashRegisterReportPageComponent implements OnInit, OnDestroy, DoChe
     const context = this.context;
     if (!context) return false;
     try {
-      if (this.authService.getSessionId() === context.get(BOUND_AUTH_CREDENTIALS)?.sessionId) return true;
+      if (this.authService.getSessionId() === context.get(BOUND_AUTH_CREDENTIALS)?.sessionId) {
+        return this.checkReportPermissions();
+      }
     } catch {
       // The current session cannot be proven.
     }
     this.retire("La sesión cambió o no se pudo verificar. Vuelve a abrir el reporte.");
     return false;
+  }
+
+  private hasReportRole(roles: readonly string[]): boolean {
+    return !roles.includes("CAJERO") && (roles.includes("ADMIN") || roles.includes("SUPERVISOR"));
+  }
+
+  private checkReportPermissions(): boolean {
+    const profile = this.authService.verifiedProfile();
+    if (this.canView && profile && !this.hasReportRole(profile.roles)) {
+      this.retire("No tienes permisos para ver este reporte.");
+      return false;
+    }
+    return true;
   }
 
   private retire(message: string): void {

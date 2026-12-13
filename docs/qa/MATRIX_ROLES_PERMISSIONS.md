@@ -17,8 +17,10 @@ Convencion: SI = permitido, NO = denegado (403), AUTH = requiere token (sin toke
 | purchases | CRUD proveedores                                        | SI    | NO     | SI         | SI (lectura) | Operacion en ADMIN/ALMACENERO; lectura para SUPERVISOR. |
 | purchases | Crear/aprobar/recibir/cancelar OC                       | SI    | NO     | SI         | NO           | ADMIN/ALMACENERO.                                       |
 | purchases | Consultar OC                                            | SI    | NO     | SI         | SI           | Lectura de control.                                     |
-| cash      | Abrir/cerrar caja                                       | SI    | SI     | NO         | SI           | CAJERO/ADMIN/SUPERVISOR.                                |
-| cash      | Consultar caja actual                                   | SI    | SI     | NO         | SI           | ALMACENERO sin acceso.                                  |
+| cash      | Abrir/cerrar caja propia                                | SI    | SI     | NO         | SI           | La apertura y el cierre se limitan al actor, incluidos roles combinados. |
+| cash      | Consultar caja actual                                   | SI    | SI     | NO         | SI           | Caja propia OPEN. |
+| cash      | Consultar por ID caja propia OPEN/CLOSED                 | SI    | SI     | NO         | SI           | Detalle operativo sin observaciones. |
+| cash      | Consultar por ID caja ajena OPEN/CLOSED                   | SI    | NO     | NO         | SI           | Solo si el actor carece de CAJERO. El 404 de una caja ajena fuera de alcance es indistinguible del de una inexistente. |
 | sales/POS | Buscar productos POS                                    | SI    | SI     | NO         | SI           | CAJERO/ADMIN/SUPERVISOR.                                |
 | sales     | Crear venta                                             | SI    | SI     | NO         | SI           | Requiere caja abierta.                                  |
 | sales     | Listar/obtener venta                                    | SI    | SI     | NO         | SI           | Seguridad por endpoint + filtros.                       |
@@ -30,7 +32,8 @@ Convencion: SI = permitido, NO = denegado (403), AUTH = requiere token (sin toke
 | billing   | Emitir desde venta (`from-sale`, `generate-xml`)        | SI    | SI*    | NO         | SI           | CAJERO sujeto a permiso de rol y propiedad de la venta. |
 | billing   | Firmar y enviar                                         | SI    | NO     | NO         | SI           | Solo ADMIN/SUPERVISOR; también se valida el recurso.     |
 | billing   | Consultar comprobantes, XML, historial y readiness      | SI    | SI*    | NO         | SI           | CAJERO solo ventas propias, incluso con rol combinado.  |
-| reports   | Ver reportes ventas/caja/compras/quotes/e-docs          | SI    | NO     | NO         | SI           | ADMIN/SUPERVISOR.                                       |
+| reports   | Ver reporte financiero de caja por ID                   | SI    | NO     | NO         | SI           | Tener CAJERO deniega este reporte aunque el actor combine roles. |
+| reports   | Ver reportes ventas/compras/quotes/e-docs                | SI    | NO     | NO         | SI           | ADMIN/SUPERVISOR.                                       |
 | reports   | Ver reportes stock bajo/movimientos                     | SI    | NO     | SI         | SI           | Incluye ALMACENERO.                                     |
 | outbox    | Listar/ver/mark-published/retry                         | SI    | NO     | NO         | NO           | Solo ADMIN.                                             |
 | health    | `/health` y `/health/db`                                | SI    | SI     | SI         | SI           | Publico (sin token).                                    |

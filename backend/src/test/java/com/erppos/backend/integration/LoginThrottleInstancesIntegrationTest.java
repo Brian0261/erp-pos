@@ -128,23 +128,48 @@ class LoginThrottleInstancesIntegrationTest {
     @Test
     void cleanupRemovesOnlyStaleRowsAndInBoundedBatches() {
         LoginThrottleStore store = instanceA.getBean(LoginThrottleStore.class);
+        // Only ever against the disposable session Testcontainer both instances were started with.
+        assertTrue(AbstractSessionIntegrationTest.POSTGRES.isRunning());
+        assertEquals(AbstractSessionIntegrationTest.POSTGRES.getJdbcUrl(), instanceA.getEnvironment().getProperty("spring.datasource.url"));
         Instant now = Instant.now();
-        int[] stale = {61001, 61002, 61003, 61004, 61005};
-        for (int bucket : stale) {
-            jdbc.update("insert into auth_login_throttle(scope, bucket, window_start, attempts) values (3, ?, ?, 1)",
-                    bucket, odt(now.minus(3, ChronoUnit.HOURS)));
-        }
-        jdbc.update("insert into auth_login_throttle(scope, bucket, window_start, attempts) values (3, 61006, ?, 1)", odt(now));
         Instant cutoff = now.minus(1, ChronoUnit.HOURS);
+        // The table is shared with the other session suites, which legitimately leave rows that are already stale for this
+        // cutoff (e.g. attempts=0 rows born at to_timestamp(0) when an attempt on new buckets is denied). Remove only those,
+        // with plain SQL independent of deleteStale, so the fixture is the only eligible data whatever the class order;
+        // rows of a running window are never touched.
+        jdbc.update("delete from auth_login_throttle where window_start < ?", odt(cutoff));
+        assertEquals(0, fixtureRows(61001, 61006), "precondition: no other row uses the fixture's buckets");
+        try {
+            int[] stale = {61001, 61002, 61003, 61004, 61005};
+            for (int bucket : stale) {
+                jdbc.update("insert into auth_login_throttle(scope, bucket, window_start, attempts) values (3, ?, ?, 1)",
+                        bucket, odt(now.minus(3, ChronoUnit.HOURS)));
+            }
+            jdbc.update("insert into auth_login_throttle(scope, bucket, window_start, attempts) values (3, 61006, ?, 1)", odt(now));
+            assertEquals(5, jdbc.queryForObject("select count(*) from auth_login_throttle where window_start < ?", Integer.class, odt(cutoff)),
+                    "precondition: exactly the fixture's five stale rows are eligible");
+            assertEquals(5, fixtureRows(61001, 61005));
 
-        assertEquals(2, store.deleteStale(cutoff, 2), "a batch never deletes more than its bound");
-        assertEquals(2, store.deleteStale(cutoff, 2));
-        assertEquals(1, store.deleteStale(cutoff, 2));
-        assertEquals(0, store.deleteStale(cutoff, 2));
-        assertEquals(0, jdbc.queryForObject("select count(*) from auth_login_throttle where scope=3 and bucket between 61001 and 61005", Integer.class));
-        assertEquals(1, jdbc.queryForObject("select count(*) from auth_login_throttle where scope=3 and bucket=61006", Integer.class),
-                "a row of a window still running is never deleted");
-        jdbc.update("delete from auth_login_throttle where scope=3 and bucket=61006");
+            assertEquals(2, deleteStaleKeepingRunningWindow(store, cutoff), "a batch never deletes more than its bound");
+            assertEquals(2, deleteStaleKeepingRunningWindow(store, cutoff));
+            assertEquals(1, deleteStaleKeepingRunningWindow(store, cutoff));
+            assertEquals(0, deleteStaleKeepingRunningWindow(store, cutoff));
+            assertEquals(0, fixtureRows(61001, 61005));
+        } finally {
+            jdbc.update("delete from auth_login_throttle where scope=3 and bucket between 61001 and 61006");
+        }
+    }
+
+    /** Real deleteStale call (bound 2); after every batch the row of the running window must still be there. */
+    private static int deleteStaleKeepingRunningWindow(LoginThrottleStore store, Instant cutoff) {
+        int deleted = store.deleteStale(cutoff, 2);
+        assertEquals(1, fixtureRows(61006, 61006), "a row of a window still running is never deleted");
+        return deleted;
+    }
+
+    private static int fixtureRows(int fromBucket, int toBucket) {
+        return jdbc.queryForObject("select count(*) from auth_login_throttle where scope=3 and bucket between ? and ?", Integer.class,
+                fromBucket, toBucket);
     }
 
     private record Account(String username, String password) {

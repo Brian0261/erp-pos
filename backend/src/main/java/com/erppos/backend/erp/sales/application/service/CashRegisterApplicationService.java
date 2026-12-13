@@ -1,6 +1,5 @@
 package com.erppos.backend.erp.sales.application.service;
 
-import com.erppos.backend.erp.security.domain.RoleName;
 import com.erppos.backend.erp.sales.application.usecase.CashRegisterUseCase;
 import com.erppos.backend.erp.sales.application.usecase.CloseCashRegisterCommand;
 import com.erppos.backend.erp.sales.application.usecase.OpenCashRegisterCommand;
@@ -17,30 +16,30 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.util.Optional;
 import java.util.UUID;
 
 @Service
 public class CashRegisterApplicationService implements CashRegisterUseCase {
 
     private static final String USER_ALREADY_HAS_OPEN_CASH_REGISTER = "El usuario ya tiene una caja abierta.";
+    private static final String CASH_REGISTER_NOT_FOUND = "Cash register session not found";
 
     private final CashRegisterRepositoryPort cashRegisterRepositoryPort;
-    private final AuditUserProvider auditUserProvider;
 
-    public CashRegisterApplicationService(CashRegisterRepositoryPort cashRegisterRepositoryPort, AuditUserProvider auditUserProvider) {
+    public CashRegisterApplicationService(CashRegisterRepositoryPort cashRegisterRepositoryPort) {
         this.cashRegisterRepositoryPort = cashRegisterRepositoryPort;
-        this.auditUserProvider = auditUserProvider;
     }
 
     @Override
     @Transactional
     public CashRegisterSession open(OpenCashRegisterCommand command) {
+        UUID userId = CashRegisterAccess.requireOperator().getId();
         BigDecimal openingAmount = CommercialMoneyPolicy.nonNegative(command.openingAmount(), "openingAmount", SalesBusinessRuleException::new);
         if (openingAmount == null || openingAmount.compareTo(BigDecimal.ZERO) < 0) {
             throw new SalesBusinessRuleException("openingAmount must be >= 0");
         }
 
-        UUID userId = auditUserProvider.currentUserId();
         if (cashRegisterRepositoryPort.findOpenByUserId(userId).isPresent()) {
             throw new SalesConflictException(USER_ALREADY_HAS_OPEN_CASH_REGISTER);
         }
@@ -69,7 +68,7 @@ public class CashRegisterApplicationService implements CashRegisterUseCase {
 
     @Override
     public CashRegisterSession current() {
-        UUID userId = auditUserProvider.currentUserId();
+        UUID userId = CashRegisterAccess.requireOperator().getId();
         return cashRegisterRepositoryPort.findOpenByUserId(userId)
                 .orElseThrow(() -> new SalesNotFoundException("No OPEN cash register session for current user"));
     }
@@ -77,19 +76,16 @@ public class CashRegisterApplicationService implements CashRegisterUseCase {
     @Override
     @Transactional
     public CashRegisterSession close(Long id, CloseCashRegisterCommand command) {
+        UUID userId = CashRegisterAccess.requireOperator().getId();
         BigDecimal counted = CommercialMoneyPolicy.nonNegative(command.countedAmount(), "countedAmount", SalesBusinessRuleException::new);
         if (counted == null || counted.compareTo(BigDecimal.ZERO) < 0) {
             throw new SalesBusinessRuleException("countedAmount must be >= 0");
         }
 
-        CashRegisterSession current = cashRegisterRepositoryPort.findByIdForUpdate(id)
-                .orElseThrow(() -> new SalesNotFoundException("Cash register session not found"));
+        CashRegisterSession current = cashRegisterRepositoryPort.findByIdAndOwnerForUpdate(id, userId)
+                .orElseThrow(() -> new SalesNotFoundException(CASH_REGISTER_NOT_FOUND));
         if (current.status() != CashRegisterStatus.OPEN) {
             throw new SalesConflictException("Only OPEN cash register sessions can be closed");
-        }
-
-        if (auditUserProvider.hasRole(RoleName.CAJERO) && !auditUserProvider.currentUserId().equals(current.openedByUserId())) {
-            throw new SalesBusinessRuleException("Cashier can only close own cash register session");
         }
 
         BigDecimal salesTotal = defaultZero(cashRegisterRepositoryPort.sumSalesTotal(current.id()));
@@ -118,8 +114,11 @@ public class CashRegisterApplicationService implements CashRegisterUseCase {
 
     @Override
     public CashRegisterSession getById(Long id) {
-        return cashRegisterRepositoryPort.findById(id)
-                .orElseThrow(() -> new SalesNotFoundException("Cash register session not found"));
+        var actor = CashRegisterAccess.requireOperator();
+        Optional<CashRegisterSession> session = CashRegisterAccess.canReadAcrossOwners(actor)
+                ? cashRegisterRepositoryPort.findById(id)
+                : cashRegisterRepositoryPort.findByIdAndOwner(id, actor.getId());
+        return session.orElseThrow(() -> new SalesNotFoundException(CASH_REGISTER_NOT_FOUND));
     }
 
     private BigDecimal defaultZero(BigDecimal value) {

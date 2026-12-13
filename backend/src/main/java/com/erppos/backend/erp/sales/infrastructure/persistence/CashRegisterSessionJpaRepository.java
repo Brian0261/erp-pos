@@ -13,9 +13,16 @@ import java.util.Optional;
 import java.util.UUID;
 
 public interface CashRegisterSessionJpaRepository extends JpaRepository<CashRegisterSessionEntity, Long> {
+    Optional<CashRegisterSessionEntity> findByIdAndOpenedByUserId(Long id, UUID owner);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select c from CashRegisterSessionEntity c where c.id = :id")
     Optional<CashRegisterSessionEntity> findByIdForUpdate(@Param("id") Long id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select c from CashRegisterSessionEntity c where c.id = :id and c.openedByUserId = :owner")
+    Optional<CashRegisterSessionEntity> findByIdAndOwnerForUpdate(@Param("id") Long id, @Param("owner") UUID owner);
+
     Optional<CashRegisterSessionEntity> findByOpenedByUserIdAndStatus(UUID openedByUserId, CashRegisterStatus status);
     Optional<CashRegisterSessionEntity> findFirstByOpenedByUserIdOrderByOpenedAtDesc(UUID openedByUserId);
 

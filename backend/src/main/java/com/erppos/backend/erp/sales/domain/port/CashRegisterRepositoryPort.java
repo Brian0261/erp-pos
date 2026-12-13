@@ -10,6 +10,8 @@ public interface CashRegisterRepositoryPort {
     CashRegisterSession save(CashRegisterSession session);
     Optional<CashRegisterSession> findById(Long id);
     Optional<CashRegisterSession> findByIdForUpdate(Long id);
+    Optional<CashRegisterSession> findByIdAndOwner(Long id, UUID owner);
+    Optional<CashRegisterSession> findByIdAndOwnerForUpdate(Long id, UUID owner);
     Optional<CashRegisterSession> findOpenByUserId(UUID userId);
     Optional<CashRegisterSession> findLatestByUserId(UUID userId);
     Instant findFirstSaleAt(Long cashRegisterSessionId);

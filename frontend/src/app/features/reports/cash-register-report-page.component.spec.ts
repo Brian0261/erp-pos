@@ -15,7 +15,7 @@ describe('Cash register report ownership', () => {
   const a = 'synthetic-s10-a';
   const b = 'synthetic-s10-b';
   const me = '/auth/me';
-  const profile = (username: string, role: string) => ({ id: username, username, email: 'qa@example.invalid', roles: [role] });
+  const profile = (username: string, ...roles: string[]) => ({ id: username, username, email: 'qa@example.invalid', roles });
   const report = (openingAmount: number) => ({ openingAmount, status: 'OPEN', countedAmount: 0,
     expectedCashAmount: openingAmount, differenceAmount: 0, totalSales: 0, salesByPaymentMethod: [],
     openedAt: '2026-01-01T00:00:00Z', closedAt: null });
@@ -87,6 +87,34 @@ describe('Cash register report ownership', () => {
     expect(button.disabled).toBe(false);
     button.click();
   }
+
+  it.each(['ADMIN', 'SUPERVISOR'])('denies the report at admission for CAJERO with %s', role => {
+    const { root, fixture, view } = fixtureOf(CashRegisterReportPageComponent);
+    get(me).flush(profile(a, role, 'CAJERO'));
+    fixture.detectChanges();
+    expect(view.canView).toBe(false);
+    expect(view.permissionMessage).toContain('No tienes permisos');
+    expect(root.querySelector<HTMLButtonElement>('button[type=submit]')?.disabled).toBe(true);
+    http.expectNone(request => request.url.includes('/reports/cash-registers/'));
+  });
+
+  it('retires a pending query when the same verified session acquires the cashier role', () => {
+    const { root, fixture, view } = fixtureOf(CashRegisterReportPageComponent);
+    get(me).flush(profile(a, 'ADMIN'));
+    fixture.detectChanges();
+    editId(root, '71');
+    consult(root);
+    const pending = get('/reports/cash-registers/71');
+    const auth = TestBed.inject(AuthService);
+    const originalSession = auth.getSessionId();
+    auth.me().subscribe();
+    get(me).flush(profile(a, 'ADMIN', 'CAJERO'));
+    fixture.detectChanges();
+    expect(auth.getSessionId()).toBe(originalSession);
+    expect(pending.cancelled).toBe(true);
+    expect(view.canView).toBe(false);
+    expect(view.report).toBeNull();
+  });
 
   it('cancels Reporte de caja 71 on edit, links the result to request 72, and supports 404/retry and teardown', () => {
     const { root, fixture, view } = fixtureOf(CashRegisterReportPageComponent);

@@ -1,5 +1,7 @@
 # MVP Stabilization Report
 
+**Referencia posterior.** El alcance del detalle y cierre de caja se rige por la [matriz API](MATRIX_API_ENDPOINTS.md) y el [QA de SEC-CASH-AUTHZ-1](SEC_CASH_AUTHZ_1_QA.md). BT-001 sigue cubriendo la unicidad de la caja abierta del actor. El candidato de la fase requiere coordinación de cierre con checkout y la regresión de recuperación durable.
+
 Fecha: 2026-04-28
 Version validada: 0.0.1-SNAPSHOT
 Ambiente: Docker Compose (postgres + backend + frontend Nginx)
