@@ -2,7 +2,7 @@ import { test, expect, type BrowserContext, type Page, type Request } from "@pla
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { createServer, connect } from "node:net";
-import { allowedQaRequest, installNoWriteNetworkGuard, BlockedRequestRecord, assertNoWriteViolations, assessResponse, deniedRequestRecord, describeViolations, safeRoute, DIAGNOSTIC_LIMIT, QA_ORIGIN, requestCarriesSessionCookie, TRANSITION_SCENARIOS, TransitionGuard, type ProbeVerdict, type ResponseFacts } from "../../guards/network-write.guard";
+import { allowedQaRequest, installNoWriteNetworkGuard, BlockedRequestRecord, assertNoWriteViolations, assessResponse, deniedRequestRecord, describeViolations, safeRoute, DIAGNOSTIC_LIMIT, QA_ORIGIN, requestCarriesSessionCookie, TRANSITION_SCENARIOS, TransitionGuard, type LogoutExpectation, type ProbeVerdict, type ResponseFacts } from "../../guards/network-write.guard";
 import { test as isolatedTest } from "../../fixtures/test-fixtures";
 import { test as barrierTest } from "../../fixtures/barrier-fixtures";
 import { assertTransitionSafety, assertWindowExercised, dashboardReadProblems, PageTraffic, type Exchange, type OutcomeFacts, type WindowFacts } from "../../helpers/h2-transition";
@@ -406,13 +406,32 @@ const call = (page: Page, path: string, method = "GET"): Promise<number> => page
 }, { path, method });
 /** The cause the window demands: a logout answer delivered to the browser. */
 const deliverLogout = async (page: Page): Promise<void> => { expect(await call(page, LOGOUT_PATH, "POST")).toBe(204); };
+const SCEN = "H2_LATE_LOGOUT_DASHBOARD_READS" as const;
+const LOGIN_PATH = "/api/v1/auth/login";
+const jar = async (context: BrowserContext): Promise<number> => (await context.cookies(QA_ORIGIN)).filter(cookie => cookie.name === SESSION_COOKIE).length;
+const signedIn = (): Reply => ({ status: 200, headers: { ...GOOD(), "set-cookie": `${SESSION_COOKIE}=synthetic-not-a-session; Path=/; Secure; HttpOnly; SameSite=Strict` } });
+const signedOut = (): Reply => ({ status: 204, headers: { ...GOOD(), "set-cookie": `${SESSION_COOKIE}=; Path=/; Secure; HttpOnly; SameSite=Strict; Max-Age=0` } });
+/** A reply the test withholds until it decides (the controller, not time, orders the events). */
+const gate = () => {
+  let release!: () => void; let reached!: () => void;
+  const hold = new Promise<void>(resolve => { release = resolve; }); const arrived = new Promise<void>(resolve => { reached = resolve; });
+  return { hold, release, arrived, reached };
+};
+/** An expectation armed BEFORE the logout the tab makes, the logout answered, and the window opened: the whole cause, in the order the scenario has it. */
+const openWindow = async (transition: TransitionGuard, page: Page): Promise<void> => {
+  const logout = transition.expectLogout(page);
+  await deliverLogout(page);
+  await transition.open(SCEN, page, logout);
+};
+/** Gives the event loop real round trips to the browser, so a promise that would settle on its own had the chance to. */
+const settle = async (page: Page): Promise<void> => { for (let turn = 0; turn < 3; turn++) await page.evaluate(() => undefined); };
+const asState = (promise: Promise<unknown>) => { const state = { settled: false }; promise.then(() => { state.settled = true; }, () => { state.settled = true; }); return state; };
 const view = (blocked: readonly BlockedRequestRecord[]) => blocked.map(record => [record.reason, record.method, record.path, record.status, record.causes, record.tab]);
 
 barrierTest("a transitional 401 is recognised only inside the open window, once for each of the scenario's reads, as evidence and not as an infraction", async ({ context, page, guarded, transition }) => {
   await synthetic(context, (_method, path) => path === LOGOUT_PATH ? { status: 204 } : SIX.includes(path) ? { status: 401 } : undefined);
   await blank(page);
-  await deliverLogout(page);
-  await transition.open("H2_LATE_LOGOUT_DASHBOARD_READS", page);
+  await openWindow(transition, page);
   expect(transition.isOpen).toBe(true);
   for (const path of SIX) expect(await call(page, path), path).toBe(401);
   await expect.poll(() => transition.recognised.length).toBe(SIX.length);
@@ -427,8 +446,9 @@ barrierTest("a transitional 401 is recognised only inside the open window, once 
 
 barrierTest.describe("the window refuses what is not exactly its scenario", () => {
   let verdict: ProbeVerdict | "throws" = false;
-  barrierTest.use({ transitionProbe: { probe: async () => { if (verdict === "throws") throw new Error("the probe itself failed"); return verdict; } } });
-  barrierTest.beforeEach(() => { verdict = false; });
+  const holds = new Map<string, Promise<void>>();   // a probe the test withholds until it decides (by route): the controller, not time, orders the judgments
+  barrierTest.use({ transitionProbe: { probe: async request => { const held = holds.get(new URL(request.url()).pathname); if (held) await held; if (verdict === "throws") throw new Error("the probe itself failed"); return verdict; } } });
+  barrierTest.beforeEach(() => { verdict = false; holds.clear(); });
 
   barrierTest("a 401 outside the exact scenario stays an infraction: no window, another tab, another route, an earlier request, a retry", async ({ context, page, guarded, transition }) => {
     let release!: () => void; let reached!: () => void;
@@ -444,8 +464,7 @@ barrierTest.describe("the window refuses what is not exactly its scenario", () =
     expect(await call(page, SIX[0]!)).toBe(401);
     await expect.poll(() => guarded.length).toBe(1);
     // 2. A window for this tab: the same read from ANOTHER tab, and a read the scenario does not name, are still infractions.
-    await deliverLogout(page);
-    await transition.open("H2_LATE_LOGOUT_DASHBOARD_READS", page);
+    await openWindow(transition, page);
     const other = await context.newPage(); await blank(other);
     expect(await call(other, SIX[1]!)).toBe(401);
     await expect.poll(() => guarded.length).toBe(2);
@@ -455,7 +474,7 @@ barrierTest.describe("the window refuses what is not exactly its scenario", () =
     transition.close();
     const earlier = call(page, SIX[2]!);
     await arrived;
-    await transition.open("H2_LATE_LOGOUT_DASHBOARD_READS", page);
+    await openWindow(transition, page);
     release();
     expect(await earlier).toBe(401);
     await expect.poll(() => guarded.length).toBe(4);
@@ -476,15 +495,14 @@ barrierTest.describe("the window refuses what is not exactly its scenario", () =
     const replies = new Map<string, Reply>();
     await synthetic(context, (method, path) => path === LOGOUT_PATH ? { status: 204 } : method === "GET" ? replies.get(path) : undefined);   // only reads are answered: a write must reach the guard
     await blank(page);
-    await deliverLogout(page);
-    await transition.open("H2_LATE_LOGOUT_DASHBOARD_READS", page);
+    await openWindow(transition, page);
     // Without credential nothing but 401 is acceptable: a 403 or a 500 (rejected anyway), and a 200 or a 404 (access without authentication) are infractions.
     for (const [index, statusCode] of [403, 500, 200, 404].entries()) { replies.set(SIX[index]!, { status: statusCode }); expect(await call(page, SIX[index]!)).toBe(statusCode); }
     await expect.poll(() => guarded.length).toBe(4);
     expect(guarded.map(record => [record.path, record.status, record.causes])).toEqual(SIX.slice(0, 4).map((path, index) => [path, [403, 500, 200, 404][index], ["STATUS"]]));
     // A credential on the wire, or evidence that cannot be told, is never "without credential": the same 401 is an infraction. A 200 WITH credential is an ordinary read.
     guarded.length = 0;
-    transition.close(); await transition.open("H2_LATE_LOGOUT_DASHBOARD_READS", page);
+    transition.close(); await openWindow(transition, page);
     verdict = true; replies.set(SIX[0]!, { status: 401 }); replies.set(SIX[1]!, { status: 200 });
     expect(await call(page, SIX[0]!)).toBe(401); expect(await call(page, SIX[1]!)).toBe(200);
     verdict = null; replies.set(SIX[2]!, { status: 401 });
@@ -495,7 +513,7 @@ barrierTest.describe("the window refuses what is not exactly its scenario", () =
     expect(guarded.map(record => [record.path, record.status, record.causes])).toEqual([[SIX[0], 401, ["STATUS"]], [SIX[2], 401, ["STATUS"]], [SIX[3], 401, ["STATUS"]]]);
     // Wrong or missing isolation headers are never tolerated, whatever the status.
     guarded.length = 0; verdict = false;
-    transition.close(); await transition.open("H2_LATE_LOGOUT_DASHBOARD_READS", page);
+    transition.close(); await openWindow(transition, page);
     replies.set(SIX[3]!, { status: 401, headers: {} }); replies.set(SIX[4]!, { status: 401, headers: { "x-qa-run-id": "f".repeat(24), "x-qa-no-write": "off" } });
     expect(await call(page, SIX[3]!)).toBe(401); expect(await call(page, SIX[4]!)).toBe(401);
     await expect.poll(() => guarded.length).toBe(2);
@@ -514,28 +532,278 @@ barrierTest.describe("the window refuses what is not exactly its scenario", () =
     expect(describeViolations(guarded)).toMatch(/^QA_NO_WRITE_OR_AUTH_VIOLATION total=1 main=TRANSITION_WINDOW_OPEN ; #1 \+0ms tab=_ OTHER <none> TRANSITION_WINDOW_OPEN$/);
     guarded.length = 0;
   });
+
+  barrierTest("the window's judgments are complete before its evidence is read: the guard's and the tab's probes may end in either order, several judgments in any order, a pending one still finds an infraction, and one that never ends is a bounded failure", async ({ context, page, guarded, transition }) => {
+    const unhandled: unknown[] = []; const onUnhandled = (reason: unknown): void => { unhandled.push(reason); }; process.on("unhandledRejection", onUnhandled);
+    const answers = new Map<string, Reply>(); const tabHolds = new Map<string, Promise<void>>();
+    await synthetic(context, (method, path) => path === LOGOUT_PATH ? { status: 204 } : method === "GET" ? answers.get(path) : undefined);
+    await blank(page);
+    for (const path of SIX) answers.set(path, { status: 401 });
+    const traffic = new PageTraffic(page, "T", async request => { const hold = tabHolds.get(new URL(request.url()).pathname); if (hold) await hold; return false; });
+    const open = async (): Promise<void> => { transition.close(); await openWindow(transition, page); };
+    const pending = async (promise: Promise<unknown>): Promise<boolean> => { const state = asState(promise); await settle(page); return !state.settled; };
+    const gates: Array<ReturnType<typeof gate>> = [];
+    const hold = (map: Map<string, Promise<void>>, path: string) => { const g = gate(); gates.push(g); map.set(path, g.hold); return g; };
+    try {
+      // 1. The guard judges first and the tab's traffic is still being probed: the judgments are complete (nothing to wait for) while the traffic is not settled.
+      await open();
+      const tab = hold(tabHolds, SIX[0]!);
+      expect(await call(page, SIX[0]!)).toBe(401);
+      await transition.judged();
+      expect(transition.recognised.map(entry => entry.path), "complete without waiting for the traffic").toEqual([SIX[0]]);
+      expect(await pending(traffic.settled()), "the tab's traffic is not settled yet").toBe(true);
+      tab.release(); await traffic.settled();
+      // 2. The tab's traffic settles first and the guard's judgment is still pending: reading the evidence now would be reading it incomplete; judged() is what waits.
+      await open();
+      const late = hold(holds, SIX[1]!);
+      expect(await call(page, SIX[1]!)).toBe(401);
+      await traffic.settled();
+      expect(transition.recognised.map(entry => entry.path), "what the old order of the scenario would have read here").toEqual([SIX[0]]);
+      const waiting = transition.judged();
+      expect(await pending(waiting), "judged() waits for the judgment").toBe(true);
+      expect(transition.isOpen, "and the window is still the one that claimed it").toBe(true);
+      late.release(); await waiting;
+      expect(transition.recognised.map(entry => entry.path)).toEqual([SIX[0], SIX[1]]);
+      // 3. Several judgments pending, finishing in a different order from the one they began in: judged() ends only with the last.
+      await open();
+      const three = [SIX[2]!, SIX[3]!, SIX[4]!].map(path => hold(holds, path));
+      for (const path of [SIX[2]!, SIX[3]!, SIX[4]!]) expect(await call(page, path)).toBe(401);
+      const all = transition.judged();
+      three[2]!.release(); expect(await pending(all)).toBe(true);
+      three[0]!.release(); expect(await pending(all), "two of three are not three").toBe(true);
+      three[1]!.release(); await all;
+      expect(transition.recognised.slice(2).map(entry => entry.path), "in the order they were judged").toEqual([SIX[4], SIX[2], SIX[3]]);
+      expect(guarded, "recognised evidence, no infraction").toEqual([]);
+      // 4. A judgment still pending when the evidence is asked for finds the infraction (a credential on the wire; a probe that fails): it is complete and recorded before judged() ends.
+      for (const [index, mode] of ([[5, true], [0, "throws"]] as const)) {
+        await open(); verdict = mode;
+        const pendingOne = hold(holds, SIX[index]!);
+        expect(await call(page, SIX[index]!)).toBe(401);
+        const done = transition.judged(); expect(await pending(done)).toBe(true); expect(guarded).toEqual([]);
+        pendingOne.release(); await done;
+        expect(view(guarded)).toEqual([["QA_RESPONSE_REJECTED", "GET", SIX[index], 401, ["STATUS"], 0]]);
+        guarded.length = 0; verdict = false;
+      }
+      const recognisedBefore = transition.recognised.length;
+      // 5. What is not the window's gets no tolerance from the wait: another tab, another route and a second answer are infractions at once and leave judged() with nothing to wait for.
+      await open();
+      const stranger = await context.newPage(); await blank(stranger);
+      answers.set("/api/v1/warehouses", { status: 401 });
+      expect(await call(stranger, SIX[1]!)).toBe(401); expect(await call(page, "/api/v1/warehouses")).toBe(401);
+      await transition.judged();
+      await expect.poll(() => guarded.length).toBe(2);
+      expect(guarded.map(record => [record.path, record.tab])).toEqual([[SIX[1], 1], ["/api/v1/warehouses", 0]]);
+      expect(transition.recognised.length, "nothing recognised by the wait").toBe(recognisedBefore);
+      // The wait widened nothing in the window it was made in: the first answer of a route is still recognised, a second one is still a retry.
+      expect(await call(page, SIX[0]!)).toBe(401); await transition.judged();
+      expect(transition.recognised.length).toBe(recognisedBefore + 1);
+      expect(await call(page, SIX[0]!)).toBe(401); await transition.judged();
+      await expect.poll(() => guarded.length).toBe(3);
+      expect(guarded.map(record => [record.path, record.tab])).toEqual([[SIX[1], 1], ["/api/v1/warehouses", 0], [SIX[0], 0]]);
+      guarded.length = 0;
+      // 6. A judgment that never ends: a bounded failure that names how many are pending, without closing the window or leaving a rejection unhandled; once it ends everything is complete.
+      await open();
+      const base = transition.recognised.length;
+      const stuck = hold(holds, SIX[2]!);
+      expect(await call(page, SIX[2]!)).toBe(401);
+      await expect(transition.judged(50)).rejects.toThrow("QA_TRANSITION_JUDGMENT_TIMEOUT pending=1");
+      expect(transition.isOpen).toBe(true);
+      stuck.release(); await transition.judged();
+      expect(transition.recognised.length).toBe(base + 1);
+      await settle(page);
+      expect(unhandled, "no unhandled rejection from any judgment or deadline").toEqual([]);
+    } finally { for (const g of gates) g.release(); process.off("unhandledRejection", onUnhandled); transition.close(); guarded.length = 0; }
+  });
 });
 
-test("a window cannot be opened without its cause: a delivered logout answer, no session cookie, a known scenario, this context's own tab, one window at a time", async ({ context, page }) => {
+test("a window cannot be opened without its cause: a known scenario, this context's own tab and guard, THE logout armed first and answered, no session cookie, one window at a time", async ({ context, page }) => {
   const transition = new TransitionGuard(context);
-  await synthetic(context, (_method, path) => path === LOGOUT_PATH ? { status: 204 } : undefined);
+  await synthetic(context, (_method, path) => path === LOGOUT_PATH ? { status: 204 } : path === LOGIN_PATH ? signedIn() : undefined);
   await blank(page);
-  await expect(transition.open("H2_LATE_LOGOUT_DASHBOARD_READS", page)).rejects.toThrow("QA_TRANSITION_NO_LOGOUT_ANSWER");
-  await deliverLogout(page);
-  await expect(transition.open("NOT_A_SCENARIO" as never, page)).rejects.toThrow("QA_TRANSITION_SCENARIO_REJECTED");
+  const logout = transition.expectLogout(page);
+  await expect(transition.open("NOT_A_SCENARIO" as never, page, logout)).rejects.toThrow("QA_TRANSITION_SCENARIO_REJECTED");
   const foreign = await (await page.context().browser()!.newContext()).newPage();
-  await expect(transition.open("H2_LATE_LOGOUT_DASHBOARD_READS", foreign)).rejects.toThrow("QA_TRANSITION_SCENARIO_REJECTED");
+  await expect(transition.open(SCEN, foreign, logout)).rejects.toThrow("QA_TRANSITION_SCENARIO_REJECTED");
+  expect(() => transition.expectLogout(foreign)).toThrow("QA_TRANSITION_SCENARIO_REJECTED");
   await foreign.context().close();
-  await context.unroute(/erp-qa\.localhost:4201\//);
-  await synthetic(context, (_method, path) => path === "/api/v1/auth/login"
-    ? { status: 200, headers: { ...GOOD(), "set-cookie": `${SESSION_COOKIE}=synthetic-not-a-session; Path=/; Secure; HttpOnly; SameSite=Strict` } } : path === LOGOUT_PATH ? { status: 204 } : undefined);
-  expect(await call(page, "/api/v1/auth/login", "POST")).toBe(200);
-  await expect(transition.open("H2_LATE_LOGOUT_DASHBOARD_READS", page), "the cookie is in the jar").rejects.toThrow("QA_TRANSITION_COOKIE_PRESENT");
+  await expect(transition.open(SCEN, page, logout, 50), "nothing was asked: there is no answer to wait for").rejects.toThrow("QA_TRANSITION_SYNC_TIMEOUT bound=false");
+  expect(await call(page, LOGIN_PATH, "POST")).toBe(200);
+  await deliverLogout(page);
+  await expect(transition.open(SCEN, page, logout), "the cookie is in the jar").rejects.toThrow("QA_TRANSITION_COOKIE_PRESENT");
   await context.clearCookies();
-  await transition.open("H2_LATE_LOGOUT_DASHBOARD_READS", page);
-  await expect(transition.open("H2_LATE_LOGOUT_DASHBOARD_READS", page)).rejects.toThrow("QA_TRANSITION_ALREADY_OPEN");
+  await transition.open(SCEN, page, logout);
+  const again = transition.expectLogout(page); await deliverLogout(page);
+  await expect(transition.open(SCEN, page, again)).rejects.toThrow("QA_TRANSITION_ALREADY_OPEN");
   transition.close();
   expect(transition.isOpen).toBe(false);
+  transition.dispose();
+});
+
+test("the answer of the armed logout and the deletion of the cookie may be observed in either order: the window opens only when both are accredited", async ({ context, page }) => {
+  const transition = new TransitionGuard(context);
+  const answer = gate(); let hold = false; let deleteCookie = false;
+  await synthetic(context, (_method, path) => {
+    if (path === LOGIN_PATH) return signedIn();
+    if (path !== LOGOUT_PATH) return undefined;
+    if (hold) { answer.reached(); return { status: 204, hold: answer.hold }; }
+    return deleteCookie ? signedOut() : { status: 204 };
+  });
+  await blank(page);
+  const signIn = async (): Promise<void> => { expect(await call(page, LOGIN_PATH, "POST")).toBe(200); expect(await jar(context)).toBe(1); };
+  try {
+    // 1. The answer is recorded BEFORE the cookie is gone: the answer alone does not open the window; the cookie going afterwards does.
+    await signIn();
+    const first = transition.expectLogout(page);
+    await deliverLogout(page);
+    expect(await first.observed(), "the facts of that very answer").toEqual({ state: "answered", ambiguous: false, status: 204, exact: true, statusOk: true, headers: "ok" });
+    await expect(transition.open(SCEN, page, first, 50), "recorded, but the cookie is still there").rejects.toThrow("QA_TRANSITION_COOKIE_PRESENT");
+    expect(transition.isOpen).toBe(false);
+    await context.clearCookies();
+    await transition.open(SCEN, page, first);
+    expect(transition.isOpen).toBe(true); transition.close();
+
+    // 2. The cookie is gone BEFORE the answer is recorded: the cookie alone does not open the window; the answer arriving afterwards does.
+    await signIn(); await context.clearCookies();
+    const second = transition.expectLogout(page);
+    hold = true;
+    const sending = call(page, LOGOUT_PATH, "POST");
+    await answer.arrived;                                            // the request exists and is bound; its answer is withheld
+    expect(second.state).toBe("armed");
+    const opening = transition.open(SCEN, page, second); const pending = asState(opening);
+    await settle(page);
+    expect(pending.settled, "no answer, no window: open() waits for the event instead of reading a counter").toBe(false);
+    expect(transition.isOpen).toBe(false);
+    answer.release(); hold = false;
+    await opening;
+    expect(await sending).toBe(204);
+    expect(transition.isOpen).toBe(true); transition.close();
+
+    // 3. The answer is already recorded when the check begins; and the real thing, an answer that itself deletes the cookie, in whichever order the browser tells it.
+    await signIn();
+    const third = transition.expectLogout(page);
+    await deliverLogout(page);
+    await third.observed(); await context.clearCookies();
+    await transition.open(SCEN, page, third);
+    transition.close();
+    await signIn(); deleteCookie = true;
+    const fourth = transition.expectLogout(page);
+    await deliverLogout(page);
+    await expect.poll(() => jar(context)).toBe(0);
+    await transition.open(SCEN, page, fourth);
+    expect(transition.isOpen).toBe(true);
+  } finally { answer.release(); transition.close(); transition.dispose(); }
+});
+
+test("the evidence is the armed tab's own logout request: none, an earlier one, another tab's, another guard's, a repeated one or a premature open never opens the window", async ({ context, page }) => {
+  const transition = new TransitionGuard(context);
+  let held: ReturnType<typeof gate> | null = null;
+  await synthetic(context, (_method, path) => {
+    if (path !== LOGOUT_PATH) return undefined;
+    if (held) { const current = held; current.reached(); return { status: 204, hold: current.hold }; }
+    return { status: 204 };
+  });
+  await blank(page);
+  const refused = async (logout: LogoutExpectation, message: string): Promise<void> => {
+    await expect(transition.open(SCEN, page, logout, 50)).rejects.toThrow(message);
+    expect(transition.isOpen, "a refused open leaves nothing open").toBe(false);
+    logout.cancel();
+  };
+  try {
+    // a. Premature: nothing was asked yet.
+    await refused(transition.expectLogout(page), "QA_TRANSITION_SYNC_TIMEOUT bound=false ambiguous=false");
+    // b. The request exists, its answer never reaches the browser.
+    held = gate();
+    const never = transition.expectLogout(page);
+    const unanswered = call(page, LOGOUT_PATH, "POST"); await held.arrived;
+    await refused(never, "QA_TRANSITION_SYNC_TIMEOUT bound=true ambiguous=false");
+    held.release(); held = null; expect(await unanswered).toBe(204);
+    // c. An answer that came before the scenario armed its evidence.
+    await deliverLogout(page);
+    await refused(transition.expectLogout(page), "QA_TRANSITION_SYNC_TIMEOUT bound=false");
+    // d. A logout made before the evidence was armed whose answer arrives afterwards.
+    held = gate();
+    const earlier = call(page, LOGOUT_PATH, "POST"); await held.arrived;
+    const late = transition.expectLogout(page);
+    held.release(); held = null; expect(await earlier).toBe(204);
+    await refused(late, "QA_TRANSITION_SYNC_TIMEOUT bound=false");
+    // e. Another tab's logout.
+    const other = await context.newPage(); await blank(other);
+    const mine = transition.expectLogout(page);
+    await deliverLogout(other);
+    await refused(mine, "QA_TRANSITION_SYNC_TIMEOUT bound=false");
+    // f. A repeated logout while the evidence was awaited: it cannot tell which answer is which.
+    const firstGate = held = gate();
+    const repeated = transition.expectLogout(page);
+    const firstCall = call(page, LOGOUT_PATH, "POST"); await firstGate.arrived;
+    const secondGate = held = gate();                    // both requests exist (each one reached its route) before any answer is delivered
+    const secondCall = call(page, LOGOUT_PATH, "POST"); await secondGate.arrived;
+    held = null; firstGate.release(); secondGate.release(); expect(await firstCall).toBe(204); expect(await secondCall).toBe(204);
+    expect((await repeated.observed()).ambiguous).toBe(true);
+    await expect(transition.open(SCEN, page, repeated, 50)).rejects.toThrow("QA_TRANSITION_LOGOUT_INVALID status=204 exact=true headers=ok ambiguous=true");
+    // g. An expectation of another guard, a cancelled one and a spent one are no evidence either.
+    const alien = new TransitionGuard(context); const stranger = alien.expectLogout(page);
+    await expect(transition.open(SCEN, page, stranger, 50)).rejects.toThrow("QA_TRANSITION_SCENARIO_REJECTED");
+    alien.dispose();
+    const cancelled = transition.expectLogout(page); cancelled.cancel();
+    await expect(transition.open(SCEN, page, cancelled, 50)).rejects.toThrow("QA_TRANSITION_LOGOUT_NOT_OBSERVED");
+    const spent = transition.expectLogout(page); await deliverLogout(page);
+    await transition.open(SCEN, page, spent); transition.close();
+    await expect(transition.open(SCEN, page, spent, 50)).rejects.toThrow("QA_TRANSITION_LOGOUT_USED");
+    expect(transition.isOpen).toBe(false);
+  } finally { held?.release(); transition.close(); transition.dispose(); }
+});
+
+test("an answer that is not exactly the contract's logout never opens the window: a wrong status, missing or wrong isolation headers, and a cookie that is still there", async ({ context, page }) => {
+  const transition = new TransitionGuard(context);
+  let reply: Reply = { status: 204 };
+  await synthetic(context, (_method, path) => path === LOGOUT_PATH ? reply : path === LOGIN_PATH ? signedIn() : undefined);
+  await blank(page);
+  const rejected = async (expected: string): Promise<void> => {
+    const logout = transition.expectLogout(page);
+    await deliverLogout0(page);
+    await expect(transition.open(SCEN, page, logout, 50)).rejects.toThrow(expected);
+    expect(transition.isOpen).toBe(false);
+  };
+  const deliverLogout0 = async (target: Page): Promise<void> => { await call(target, LOGOUT_PATH, "POST"); };
+  try {
+    for (const statusCode of [200, 401, 500]) { reply = { status: statusCode }; await rejected(`QA_TRANSITION_LOGOUT_INVALID status=${statusCode} exact=true headers=ok ambiguous=false`); }
+    reply = { status: 204, headers: {} }; await rejected("QA_TRANSITION_LOGOUT_INVALID status=204 exact=true headers=missing ambiguous=false");
+    reply = { status: 204, headers: { "x-qa-run-id": "f".repeat(24), "x-qa-no-write": "enforced" } }; await rejected("QA_TRANSITION_LOGOUT_INVALID status=204 exact=true headers=wrong ambiguous=false");
+    reply = { status: 204, headers: { "x-qa-run-id": requireIsolatedQa() } }; await rejected("QA_TRANSITION_LOGOUT_INVALID status=204 exact=true headers=missing ambiguous=false");
+    reply = { status: 204, headers: { "x-qa-run-id": requireIsolatedQa(), "x-qa-no-write": "off" } }; await rejected("QA_TRANSITION_LOGOUT_INVALID status=204 exact=true headers=wrong ambiguous=false");
+    // A perfect answer with the cookie still in the jar.
+    expect(await call(page, LOGIN_PATH, "POST")).toBe(200); reply = { status: 204 };
+    const logout = transition.expectLogout(page); await deliverLogout(page);
+    await expect(transition.open(SCEN, page, logout, 50)).rejects.toThrow("QA_TRANSITION_COOKIE_PRESENT");
+    expect(transition.isOpen).toBe(false);
+  } finally { transition.close(); transition.dispose(); }
+});
+
+test("the waits are cleaned up: a cancelled expectation settles, the teardown cancels the rest, dispose detaches the listeners, and no rejection is left unhandled", async ({ context, page }) => {
+  const unhandled: unknown[] = []; const onUnhandled = (reason: unknown): void => { unhandled.push(reason); };
+  process.on("unhandledRejection", onUnhandled);
+  const events = context as unknown as { listenerCount(event: string): number };
+  const before = [events.listenerCount("request"), events.listenerCount("response")];
+  const transition = new TransitionGuard(context);
+  try {
+    expect([events.listenerCount("request"), events.listenerCount("response")], "the guard attaches exactly one listener of each kind").toEqual([before[0]! + 1, before[1]! + 1]);
+    await synthetic(context, (_method, path) => path === LOGOUT_PATH ? { status: 204 } : undefined);
+    await blank(page);
+    const cancelled = transition.expectLogout(page); cancelled.cancel();
+    expect(await cancelled.observed()).toEqual({ state: "cancelled", ambiguous: false, status: null, exact: false, statusOk: false, headers: null });
+    await deliverLogout(page);
+    expect(cancelled.state, "a later logout does not revive it").toBe("cancelled");
+    const unused = transition.expectLogout(page); const waiting = unused.observed(1000);
+    const sink: BlockedRequestRecord[] = [];
+    await transition.finish(sink);
+    expect(unused.state, "the teardown cancels what nobody used").toBe("cancelled");
+    expect((await waiting).state, "and its waiter is released").toBe("cancelled");
+    expect(sink, "an unused expectation is cleaned up, not an infraction").toEqual([]);
+    transition.dispose();
+    expect([events.listenerCount("request"), events.listenerCount("response")], "nothing of the guard stays attached").toEqual(before);
+    await deliverLogout(page); await settle(page);
+    expect(unhandled, "no unhandled rejection from any wait or deadline").toEqual([]);
+  } finally { process.off("unhandledRejection", onUnhandled); transition.dispose(); }
 });
 
 test("the wire evidence tells a request that carried the session cookie from one that did not, and never turns an unknown into 'without credential'", async ({ browser }) => {
@@ -600,13 +868,13 @@ test("the traffic of a tab tells answered, cancelled and still-pending requests 
 });
 
 /** Each case changes ONE fact: the nested objects are merged, never replaced, so a failure can only come from the fact under test. */
-const windowFacts = (over: { probeSeesCookie?: boolean; logoutStatus?: number; layout?: Partial<WindowFacts["layout"]>; dashboard?: Partial<WindowFacts["dashboard"]>; jarWhileHeld?: number; jarAfterLateAnswer?: number } = {}): WindowFacts => {
+const windowFacts = (over: { probeSeesCookie?: boolean; logoutStatus?: number; logout?: Partial<WindowFacts["logout"]>; dashboardAnswerWithheld?: boolean; layout?: Partial<WindowFacts["layout"]>; dashboard?: Partial<WindowFacts["dashboard"]>; jarWhileHeld?: number; jarAfterLateAnswer?: number } = {}): WindowFacts => {
   const base: WindowFacts = {
-    probeSeesCookie: true, logoutStatus: 204,
+    probeSeesCookie: true, logoutStatus: 204, logout: { state: "answered", ambiguous: false, status: 204, exact: true, statusOk: true, headers: "ok" }, dashboardAnswerWithheld: true,
     layout: { status: 200, dashboardElements: 0, meCreated: 1, readsCreated: 0 }, dashboard: { status: 200, dashboardElements: 1, meCreated: 2, readsCreated: 0, otherTabMeCreated: 0 },
     jarWhileHeld: 1, jarAfterLateAnswer: 0,
   };
-  return { ...base, ...over, layout: { ...base.layout, ...over.layout }, dashboard: { ...base.dashboard, ...over.dashboard } };
+  return { ...base, ...over, logout: { ...base.logout, ...over.logout }, layout: { ...base.layout, ...over.layout }, dashboard: { ...base.dashboard, ...over.dashboard } };
 };
 const outcomeFacts = (over: Partial<OutcomeFacts> = {}): OutcomeFacts => ({
   oldSessionStatus: 401, newSessionStatus: 200, browserWithoutCookieStatus: 401,
@@ -623,6 +891,10 @@ test("the regression's facts: the window must really have been exercised and eve
     ["DASHBOARD_VERIFICATION", windowFacts({ dashboard: { status: 204 } })], ["DASHBOARD_VERIFICATION", windowFacts({ dashboard: { dashboardElements: 0 } })], ["DASHBOARD_VERIFICATION", windowFacts({ dashboard: { meCreated: 1 } })],
     ["DASHBOARD_VERIFICATION", windowFacts({ dashboard: { readsCreated: 1 } })], ["DASHBOARD_VERIFICATION", windowFacts({ dashboard: { otherTabMeCreated: 1 } })],
     ["COOKIE_NOT_PRESENT_BEFORE", windowFacts({ jarWhileHeld: 0 })], ["COOKIE_NOT_DELETED", windowFacts({ jarAfterLateAnswer: 1 })],
+    ["LOGOUT_NOT_OBSERVED", windowFacts({ logout: { state: "cancelled" } })], ["LOGOUT_NOT_OBSERVED", windowFacts({ logout: { state: "armed" } })],
+    ["LOGOUT_INVALID", windowFacts({ logout: { ambiguous: true } })], ["LOGOUT_INVALID", windowFacts({ logout: { exact: false } })], ["LOGOUT_INVALID", windowFacts({ logout: { statusOk: false } })],
+    ["LOGOUT_INVALID", windowFacts({ logout: { headers: "missing" } })], ["LOGOUT_INVALID", windowFacts({ logout: { headers: "wrong" } })],
+    ["DASHBOARD_ANSWER_RELEASED", windowFacts({ dashboardAnswerWithheld: false })],
   ];
   for (const [code, facts] of notExercised) expect(() => assertWindowExercised(facts), code).toThrow(`H2_WINDOW_NOT_EXERCISED:${code}`);
 
@@ -656,19 +928,21 @@ test("the permanent regression keeps its causal order and its evidence: no liter
   const start = source.indexOf(`test("@no-write H-2 regression:`), end = source.indexOf(`test("@no-write H-2 login and logout contend`);
   expect(start).toBeGreaterThan(0); expect(end).toBeGreaterThan(start);
   const body = source.slice(start, end);
-  const order = ["holdLogout.release()", "assertWindowExercised(", `transition.open("H2_LATE_LOGOUT_DASHBOARD_READS", other)`, "holdDashboard.release()", "traffic.settled()", "transition.close()", "assertTransitionSafety(", "revokeSession(second)"].map(text => body.indexOf(text));
+  const order = ["transition.expectLogout(page)", "closeFromMenu(page)", "holdLogout.release()", "logout.observed()", "assertWindowExercised(", `transition.open("H2_LATE_LOGOUT_DASHBOARD_READS", other, logout)`, "holdDashboard.release()", "traffic.settled()", "await transition.judged()", "transition.close()", "assertTransitionSafety(", "revokeSession(second)"].map(text => body.indexOf(text));
   expect(order.every(index => index > 0), "every step of the interleaving is present").toBe(true);
   expect(order, "and in the order of the causal chain").toEqual([...order].sort((x, y) => x - y));
   expect(body.indexOf("barrier.arm(\"GET\", ME_PATH"), "the layout's and the dashboard's verifications are both held").toBeGreaterThan(0);
   expect(body.split(`barrier.arm("GET", ME_PATH, "headers")`).length - 1, "two held verifications").toBe(2);
-  expect(body, "facts come from observation, never from a literal").not.toMatch(/\b(probeSeesCookie|logoutStatus|jarWhileHeld|jarAfterLateAnswer|oldSessionStatus|newSessionStatus|browserWithoutCookieStatus|businessWrites|windowFacts|outcome)\s*[:=]\s*(true|false|\d+|\[\s*\])/);
+  expect(body, "facts come from observation, never from a literal").not.toMatch(/\b(probeSeesCookie|logoutStatus|jarWhileHeld|jarAfterLateAnswer|dashboardAnswerWithheld|logoutSeen|oldSessionStatus|newSessionStatus|browserWithoutCookieStatus|businessWrites|windowFacts|outcome)\s*[:=]\s*(true|false|\d+|\[\s*\])/);
   expect(source, "no timer and no idle heuristic anywhere in the file").not.toMatch(/waitForTimeout|networkidle|(?<!test\.)setTimeout/);
   expect(body, "the regression runs with the guard's default rules: no relaxed mode, no probe override, no routes of its own").not.toMatch(/relaxed\.|transitionProbe|\.probe\s*=|page\.route|context\.route/);
   const established = source.slice(source.indexOf(`test("@no-write H-2 a login in another tab while a logout is still unanswered survives it`), start);
+  expect(body.split("transition.expectLogout(").length - 1, "one expectation, armed before the logout is made").toBe(1);
+  expect(body, "the window is never opened without the armed evidence").not.toMatch(/transition\.open\([^)]*other\)/);
   const fixtures = readFileSync(join(__dirname, "../../fixtures/barrier-fixtures.ts"), "utf8").replace(/\r\n/g, "\n");
   const handler = [fixtures.indexOf("transition.claim(response, path)"), fixtures.indexOf("transition.judge(claim, response, facts, policy, blocked)"), fixtures.indexOf("assessResponse(facts, policy)")];
   expect(handler.every((index, position, all) => index > 0 && (position === 0 || index > all[position - 1]!)), "an answer of an open window is judged by it before the ordinary rule").toBe(true);
-  expect([fixtures.indexOf("await transition.finish(blocked)"), fixtures.indexOf("assertNoWriteViolations(blocked.filter")].every((index, position, all) => index > 0 && (position === 0 || index > all[position - 1]!)),
+  expect([fixtures.indexOf("await transition.finish(blocked)"), fixtures.indexOf("transition.dispose()"), fixtures.indexOf("assertNoWriteViolations(blocked.filter")].every((index, position, all) => index > 0 && (position === 0 || index > all[position - 1]!)),
     "the teardown of the guarded fixture finishes the window (judgments awaited, a window left open recorded) before it asserts").toBe(true);
   expect(fixtures, "the tolerated statuses of the fixture are exactly what they were").toContain("const tolerated = [...(authApi ? [401, 409, 503] : []), ...(relaxed.forbidden ? [403] : [])];");
   expect([established.indexOf("dashboardReady(page, traffic)"), established.indexOf("dashboardReady(other, otherTraffic)"), established.indexOf("holdLogout.release()")].every((index, position, all) => index > 0 && (position === 0 || index > all[position - 1]!)),

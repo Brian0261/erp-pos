@@ -3,8 +3,10 @@ const RUN_LABEL = 'inktoy.qa.run';
 // Negative tests of the safety project (the runner fails if one is omitted, skipped or added without updating this number).
 // 19 + 4 of SEC-HEADERS-1 T4 (guard diagnostics: rule preserved, safe bounded text, real guard, real isolation fixture)
 // + 8 of the H-2 regression (contextual transitional 401: recognised inside its window, refused outside it, refused inside it for other statuses/wire/headers/writes,
-// window preconditions, wire evidence of the cookie, per-tab traffic and dashboard readiness, the regression's facts, its static causal contract).
-const SAFETY_TESTS = 31;
+// window preconditions, wire evidence of the cookie, per-tab traffic and dashboard readiness, the regression's facts, its static causal contract)
+// + 4 of the logout synchronisation (the armed logout and the cookie deletion in either order, the causal negatives, the invalid-answer negatives, the cleanup of the waits)
+// + 1 of the judgments (complete before the evidence is read, whichever probe ends first).
+const SAFETY_TESTS = 36;
 const assert = (condition, code) => { if (!condition) throw new Error(code); };
 
 function rejectInherited(env) {

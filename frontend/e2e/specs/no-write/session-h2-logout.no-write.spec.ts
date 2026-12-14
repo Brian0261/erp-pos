@@ -177,6 +177,8 @@ test("@no-write H-2 regression: a late logout answer deletes the cookie while th
     const old = await browserSession(page);
     expect(old).not.toBeNull();
     // 2. Its logout: the server revokes the session; the answer (`Max-Age=0`) is held.
+    //    The guard's evidence about THIS logout is armed first, before the operation that creates it, so the event of its answer cannot be missed.
+    const logout = transition.expectLogout(page);
     const holdLogout = barrier.arm("POST", LOGOUT, "headers");
     await closeFromMenu(page);
     const logoutStatus = (await holdLogout.arrived).status;
@@ -205,16 +207,22 @@ test("@no-write H-2 regression: a late logout answer deletes the cookie while th
     // 5. The old logout answer arrives now: the shared cookie disappears while the dashboard's verification is still undelivered.
     holdLogout.release();
     await expect.poll(() => jarSize(context), { message: "the late answer deleted the new cookie locally" }).toBe(0);
-    const windowFacts: WindowFacts = { probeSeesCookie, logoutStatus, layout, dashboard, jarWhileHeld, jarAfterLateAnswer: await jarSize(context) };
+    // The guard may have recorded the answer before or after the cookie was seen gone: that order is recorded and decides nothing, the wait below is on the recorded answer.
+    const logoutOrder = logout.state === "answered" ? "answer-first" : "cookie-first";
+    const logoutSeen = await logout.observed();
+    const dashboardMes = traffic.exchanges.filter(exchange => exchange.method === "GET" && exchange.path === ME_PATH);
+    const dashboardAnswerWithheld = dashboardMes.length === 2 && dashboardMes[1]!.state === "pending";
+    const windowFacts: WindowFacts = { probeSeesCookie, logoutStatus, logout: logoutSeen, dashboardAnswerWithheld, layout, dashboard, jarWhileHeld, jarAfterLateAnswer: await jarSize(context) };
     assertWindowExercised(windowFacts);                      // otherwise this run proved nothing about the window
     // 6. The contextual window opens only now (a logout answer was delivered and the cookie is gone) and is bound to this tab; then the held answer is delivered.
-    await transition.open("H2_LATE_LOGOUT_DASHBOARD_READS", other);
+    await transition.open("H2_LATE_LOGOUT_DASHBOARD_READS", other, logout);
     const releasedAt = traffic.exchanges.length;
     holdDashboard.release();
     // 7. The product may ask for its reads (without credential: the server must refuse) or withdraw the view first, cancelling them: both are safe; a stall is neither.
     await traffic.when(() => traffic.reads(releasedAt).length > 0 || new URL(other.url()).pathname === "/login", "after the release the tab neither asked for reads nor was withdrawn");
     await expect(other).toHaveURL(/\/login$/);
     await traffic.settled();
+    await transition.judged();   // every answer claimed by the window has been judged (recognised or recorded): the tab's probe and the guard's are independent
     transition.close();
     // 8. What happened, from the evidence of the tab (not from what Playwright says it cancelled) and of the real server.
     const reads = traffic.reads(releasedAt).map(read => ({ method: read.method, path: read.path, status: read.state === "answered" ? read.status ?? null : null, wireCookie: read.wireCookie ?? null }));
@@ -226,7 +234,7 @@ test("@no-write H-2 regression: a late logout answer deletes the cookie while th
       businessWrites: businessWrites(barrier).length,
     };
     assertTransitionSafety(outcome, DASHBOARD_READS);
-    testInfo.annotations.push({ type: "h2-transition", description: `reads=${reads.length} answered401=${reads.filter(read => read.status === 401).length} cancelled=${reads.filter(read => read.status === null).length} recognised=${outcome.recognised.length}` });
+    testInfo.annotations.push({ type: "h2-transition", description: `reads=${reads.length} answered401=${reads.filter(read => read.status === 401).length} cancelled=${reads.filter(read => read.status === null).length} recognised=${outcome.recognised.length} logout-order=${logoutOrder}` });
     await revokeSession(second);
     second = null;
   } catch (error) {

@@ -171,7 +171,7 @@ Origen de cada evidencia: **nueva** (ejecutada sobre el candidato corregido), **
 | Vitest | 1310/1310 en 59 archivos | Nueva |
 | `tsc` de aplicación y de pruebas | sin errores | Nueva |
 | `pnpm run build` de producción | OK; el HTML no lleva `<style>` ni `onload`; los 14 archivos de salida son idénticos, por SHA-256, a los del build usado en los gates de navegador | Nueva |
-| `qa:selftest` (Linux) | **222/222**, 0 omitidas | Nueva (116 + 105 + 1; antes 196/196 con 79 pruebas de `security-headers.test.mjs`: histórica) |
+| `qa:selftest` (Linux) | **222/222**, 0 omitidas | Nueva (antes 196/196 con 79 pruebas de `security-headers.test.mjs`: histórica) |
 | `e2e:focal:critical` | **52/52** en 6 archivos | Nueva (51 + 1: ticket de 58 mm) |
 | `e2e:focal` completo | **262/262** en 8 archivos; 0 faltantes, inesperadas, duplicadas, omitidas o con reintento | Nueva (261 + 1) |
 | `e2e:billing-series:ci` | 6/6 | Nueva |
@@ -188,7 +188,7 @@ Auth y Commercial (gates con PostgreSQL y `ng serve`) no se tocaron y quedan par
 Notas de la ejecución, sin ocultar nada:
 
 - **Backend, primera corrida del Build (evidencia preservada, dos fallos distintos sin causa común demostrada):** con un jar de aislamiento de loopback redundante (el repositorio ya trae `LoopbackOnlyPortBindings`) fallaron (1) `LoopbackOnlyPortBindingsTest`, que rechazó el segundo descriptor SPI (la guardia funcionó como debe: error del arnés, determinista) y (2) `AuthAuditLoggingIntegrationTest.authenticationEventsAreAuditedWithoutSensitiveData` en la aserción de `TOKEN_MISMATCH` (la línea de `SecurityAuditLogger.admissionRejected` se registra en DEBUG). La corrida limpia sin el jar pasó 1239/1239 y esa clase con `ApiSecurityHeadersIntegrationTest` en la misma JVM también pasó. El segundo fallo no se reprodujo y **no se atribuye ni al candidato ni a la infraestructura**: no se modificó Auth, auditoría, sesiones, throttle, filtros ni pruebas históricas, y si reaparece en una corrida requerida o en la CI oficial se diagnosticará antes de autorizar el merge. No se repitió la suite completa del backend porque ningún blob de backend ni su configuración cambió.
-- **Host Windows (Node 22.16):** 2 pruebas de `qa-toolchain` fallan por exigir Node 22.23.4 (idénticas sobre un `git archive` del baseline). En Linux, `qa:selftest` pasa 222/222 tras normalizar a LF los scripts de shell del árbol CRLF dentro del contenedor (artefacto del arnés).
+- **Host Windows (Node 22.16):** 2 pruebas de `qa-toolchain` fallan por exigir Node 22.23.4; con la cadena de herramientas acreditada (Node 22.23.4) aprueban. En Linux, `qa:selftest` pasa 222/222 tras normalizar a LF los scripts de shell del árbol CRLF dentro del contenedor (artefacto del arnés).
 - La CI oficial sigue siendo el gate de integración.
 
 ## Archivos fuera del inventario original (justificados)
@@ -216,7 +216,7 @@ Archivo ya ratificado por el usuario: `frontend/e2e/qa/verify-playwright-report.
 | Una ruta inexistente con sesión responde 500 (R-14, preexistente). | Baja | MAINT-QUALITY-1. |
 | Spring emite `X-XSS-Protection: 0`. | Informativa | Ninguna. |
 | Los errores 400 y 414 de nivel `server` no llevan `no-store` (solo los de `/api/`). | Baja | Ninguna necesaria: no hay datos sensibles. |
-| Dos pruebas de `qa-toolchain` fallan con Node 22.16 del anfitrión (exigen 22.23.4); también fallan sobre un `git archive` del baseline. | Entorno | Ejecutar con la cadena de herramientas verificada. |
+| Dos pruebas de `qa-toolchain` fallan con Node 22.16 del anfitrión (exigen 22.23.4); con la cadena de herramientas acreditada aprueban. | Entorno | Ejecutar con la cadena de herramientas verificada. |
 
 ## T4 — arnés H-2 y regresión de concurrencia (corrección posmerge, 2026-12-13)
 
@@ -259,6 +259,66 @@ Evidencia sobre el candidato congelado (blobs de los siete archivos verificados 
 Los cinco archivos de la instrumentación (`network-write.guard.ts`, `barrier-fixtures.ts`, `test-fixtures.ts`, `no-write-safety.spec.ts`, `safety-policy.cjs`), `session-h2-logout.no-write.spec.ts` y **un archivo nuevo**, `frontend/e2e/helpers/h2-transition.ts` (rastreador de tráfico por pestaña y afirmaciones puras de hechos): lo comparten el escenario H-2 y los controles negativos de la suite de seguridad, y un archivo de especificación no puede importarse desde otro. Sin código productivo, backend, Auth, guards, `LayoutComponent`, `DashboardComponent`, CSP, Nginx ni PDF.
 
 **Riesgo residual (identificado, no corregido aquí):** la sesión nueva queda viva en el servidor tras perder su cookie hasta su caducidad (contrato de SEC-SESSION-1D intacto). Los escenarios 2, 3A y 4 comparten el patrón «login → URL del tablero → logout»; no hay evidencia de una carrera equivalente allí y no se tocaron.
+
+## T4 — corrección focal de la sincronización del logout (2026-12-13)
+
+La CI posmerge del PR #98 (run `49191277823`, push en `master`, SHA `7f423c37c74e0c9d1f3ae33ae2b44539eeaa16d3`, job `e2e-auth`) falló con `QA_TRANSITION_NO_LOGOUT_ANSWER` en la regresión permanente de H-2 tras `SAFETY PASS: 31`. Este apartado separa seis cosas que **no** deben confundirse:
+
+| Concepto | Estado |
+| --- | --- |
+| **Incidente original** | Run `49158178557` (posmerge del PR #97, prueba 3 de H-2 logout). Causa histórica **sin atribución concluyente** (ver el apartado anterior). |
+| **Incidente posterior** | Run `49191277823` (posmerge del PR #98). Fallo cerrado del arnés: ningún dato de negocio, escritura ni identidad adoptada. No se reprodujo en laboratorio. |
+| **Deficiencia identificada** | `TransitionGuard.open()` exigía un contador global de respuestas de logout incrementado por un listener de `response`; la regresión esperaba solo a que el cookie jar quedara en 0 y abría de inmediato. Entre «la cookie desaparece» y «el guardia registra la respuesta» no había sincronización, y el contador no estaba ligado a la solicitud de logout del escenario (lo satisfacía cualquier respuesta de logout anterior o de otra pestaña). Demostrado por lectura de código; en el navegador local la cookie se observa vacía **antes** de que el guardia registre la respuesta (`logout-order=cookie-first` en 6/6 ejecuciones oficiales de la regresión). |
+| **Mecanismo corregido** | Evidencia causal única ligada a la solicitud (abajo), esperada por eventos, en el orden que sea. |
+| **Validación del mecanismo** | Controles deterministas de ambos órdenes, negativos y mutaciones focales (abajo) y gate Auth oficial sobre el candidato congelado. |
+| **Causa histórica de la CI** | **No confirmada.** Los órdenes se acreditan con controles sintéticos y con el navegador real; no se afirma haber reproducido el fallo de la CI. |
+
+### Mecanismo
+
+- `TransitionGuard.expectLogout(page)` se arma **antes** de la operación (antes de retener y de provocar el logout). Liga la **primera** solicitud `POST` al logout autorizado (origen QA, ruta exacta, sin `userinfo`, consulta ni fragmento) creada en la pestaña de la expectativa después de armarla; una segunda hace la evidencia **ambigua** y nunca la sustituye. Es de un solo uso.
+- La respuesta se registra solo si `response.request()` **es** esa solicitud (identidad, no URL ni contador) y se evalúan una vez: estado esperado (204), ruta/método/origen exactos y cabeceras de aislamiento QA (`ok|wrong|missing`).
+- `open(escenario, página, logout, plazo)` espera la promesa de esa expectativa; un plazo acotado sirve solo para **fallar** (`QA_TRANSITION_SYNC_TIMEOUT bound=<bool> ambiguous=<bool>`), nunca para abrir. Abre solo con respuesta registrada válida **y** cookie ausente del jar; con cualquier otra cosa falla cerrado (`QA_TRANSITION_LOGOUT_NOT_OBSERVED`, `QA_TRANSITION_LOGOUT_INVALID status= exact= headers= ambiguous=`, `QA_TRANSITION_LOGOUT_USED`, `QA_TRANSITION_COOKIE_PRESENT`, `QA_TRANSITION_SCENARIO_REJECTED`, `QA_TRANSITION_ALREADY_OPEN`).
+- La regresión comprueba además, con hechos observados, que la `auth/me` retenida del tablero de B seguía retenida al abrir (`DASHBOARD_ANSWER_RELEASED`), que el logout fue observado (`LOGOUT_NOT_OBSERVED`) y que fue el válido (`LOGOUT_INVALID`).
+- Limpieza: el cierre del fixture cancela expectativas sin usar (no es infracción) y `dispose()` retira los listeners; los temporizadores del plazo se limpian siempre.
+- Diagnóstico seguro: solo categorías, estados HTTP, booleanos y orden relativo (`logout-order=answer-first|cookie-first` en la anotación de la regresión). Sin cookies, valores de cabeceras, URLs completas ni cuerpos.
+- No se tocó `claim`/`judge`, ni listas de rutas, métodos, estados tolerados o ventanas, ni código productivo.
+
+### Controles deterministas (SAFETY 31 → 36)
+
+Cinco pruebas de seguridad nuevas (cuatro de sincronización del logout y una de juicios asíncronos, ver abajo), con rutas sintéticas controladas por promesas (sin temporizadores ni esperas arbitrarias): (1) los dos órdenes: respuesta registrada antes que la cookie borrada, cookie borrada antes que la respuesta (con `open()` pendiente que **no** abre hasta recibir la respuesta) y respuesta ya registrada al empezar la comprobación, más la respuesta real que borra la cookie; (2) causalidad: sin respuesta, solicitud sin respuesta, respuesta anterior al escenario, logout de otra pestaña, logout anterior cuya respuesta llega después, logout repetido (ambiguo), expectativa de otro guardia, cancelada y gastada; (3) respuesta no exacta: estados 200/401/500, cabeceras ausentes o erróneas y cookie aún presente; (4) limpieza: cancelación, `finish`, `dispose` (cuenta de listeners), sin rechazos no manejados. Se actualizaron la matriz de hechos y el contrato estático del orden causal de la regresión. Estos controles acreditan **posibles** órdenes de eventos; no son una reproducción del incidente histórico.
+
+### Juicios asíncronos de la ventana (comprobación preventiva)
+
+**Hallazgo:** `TransitionGuard.judge()` calcula cada juicio en una promesa propia (espera la sonda de cookie del cable) que registra en `judging`; `PageTraffic.settled()` espera solo las sondas de la pestaña, independientes de las del guardia. El listener de contexto (que reclama y juzga) se ejecuta síncronamente antes que el de la página (el cliente de Playwright emite primero `BrowserContext.Response` y después `Page.Response`), así que el juicio siempre está registrado cuando el tráfico ve la respuesta, pero **no hay garantía de que haya terminado** cuando `traffic.settled()` resuelve. La regresión podía leer `transition.recognised` incompleto antes de construir `OutcomeFacts` (fallo cerrado por inconsistencia, no fuga; el teardown ya esperaba los juicios con `finish()`). Identificado por inspección estática; **no reproducido ni atribuido como causa de los incidentes históricos**.
+
+**Corrección mínima:** `TransitionGuard.judged(plazo)` reutiliza el mismo conjunto `judging` que espera `finish()`: espera a todos los juicios iniciados (y los iniciados durante la espera) y falla con `QA_TRANSITION_JUDGMENT_TIMEOUT pending=<n>` si alguno no termina (el plazo acota el fallo, nunca sustituye la espera). No cierra la ventana, no reclama ni amplía nada. La regresión espera `traffic.settled()`, después `await transition.judged()` y solo entonces cierra la ventana y lee la evidencia. El contrato del teardown (`finish`, `dispose`, ventana abierta = infracción) no cambia; la promesa derivada de cada juicio ya no puede quedar como rechazo no gestionado.
+
+**Control (1 prueba de seguridad, SAFETY 35 → 36):** sondas retenidas por ruta, sin temporizadores: (1) el guardia termina antes que el tráfico de la pestaña; (2) el tráfico termina antes que el guardia (el estado que leería el orden anterior: evidencia incompleta; `judged()` espera y la ventana sigue siendo la que reclamó); (3) tres juicios que terminan en orden distinto; (4) un juicio pendiente que detecta una infracción real (credencial en el cable y sonda que falla) y queda registrada antes de que termine la espera; (5) otra pestaña, otra ruta y un reintento siguen siendo infracciones y la espera no amplía la ventana; (6) un juicio que no termina es un fallo acotado que no cierra la ventana ni deja rechazos sin gestionar. El contrato estático exige `await transition.judged()` entre `traffic.settled()` y `transition.close()`.
+
+### Mutaciones focales
+
+30 mutantes del mecanismo nuevo (reintroducir la dependencia de orden, quitar la espera, aceptar cualquier respuesta o la de otra pestaña, ignorar ambigüedad, estado, cabeceras o cookie, no marcar uso, no limpiar, abrir antes de la evidencia, armar tras la operación, hechos literales) y 2 de los preservados del PR #98 cuyo texto cambió y 10 de la espera de juicios (no esperar, esperar una sola vez, sin plazo, plazo que miente, plazo que cierra la ventana, ampliar la ventana, juicio fallido omitido, regresión sin espera, cierre antes de la espera, espera sin `await`): 41 muertos, 1 supervivencia justificada (S8: `!summary.exact` es inalcanzable porque el listener solo liga solicitudes POST a la dirección autorizada exacta, es defensa en profundidad). Los 56 mutantes del PR #98 se reejecutaron: 51 muertos, 5 no muertos (2 ya justificados antes —G2/G3, defensa en profundidad— y 3 con ancla cambiada, cubiertos por S1/S2/S21 y P3b/P7b). La tabla completa está en el respaldo.
+
+### Rectificaciones documentales
+
+Se retiran dos afirmaciones que ya se habían retirado en la publicación del PR #97 y habían quedado en este documento: (1) el desglose «116 + 105 + 1» de `qa:selftest` (no estaba acreditado en los registros; se conserva el total 222/222 y 0 omitidas); (2) que los dos fallos de `qa-toolchain` con Node 22.16 se reprodujeran también sobre un `git archive` del baseline (esa ejecución no se realizó; no se ha repetido para acreditarla). Se conserva lo acreditado: las dos pruebas fallan con Node 22.16, el toolchain exige Node 22.23.4 y con el toolchain acreditado aprueban.
+
+### Resultados locales del candidato congelado
+
+Evidencia sobre el candidato congelado (blobs de los seis archivos idénticos antes y después del gate y byte a byte con la copia que ejecutó el runner), entorno efímero y datos sintéticos, Node 22.23.4:
+
+- **Gate Auth oficial completo** (runner `qa-toolchain.mjs launch auth`, 275 s, salida 0; segundo gate completo, sobre el candidato final con la espera de juicios; el primero, de 249 s, validó el candidato anterior y no se presenta como evidencia del actual): `5 PASS / 0 FAIL / 0 SKIPPED; setup 1 PASS; safety 36 PASS; hypotheses 19 PASS`; aislamiento y limpieza PASS. Identidades preservadas por título: SAFETY 31 anteriores + 5 nuevas = 36; hypotheses 19 (el título de la regresión no cambia).
+- **Pasada focal previa** de las dos escenas H-2 en el runner oficial (aislada tras la fase de seguridad, ×6): 12/12 PASS; la regresión registró siempre `logout-order=cookie-first` (la cookie se observa vacía antes de que el guardia registre la respuesta) y 6 lecturas, con 1–5 respuestas 401 y el resto cancelado en el navegador: el número de 401 no se fija.
+- **Controles sintéticos locales:** las 13 pruebas afectadas pasaron 20/20 ejecuciones consecutivas del candidato final (25/25 antes de añadir la espera de juicios) tras corregir una carrera del propio control de «logout repetido» (esperaba solo a la primera solicitud; ahora ambas solicitudes alcanzan su ruta antes de entregar respuesta alguna), detectada al ver 1 fallo en 3 ejecuciones del conjunto y 2 en 8 del control aislado.
+- **Autopruebas del runner** (Node 22.23.4): `qa-toolchain.test.mjs` 7/7; `verify-playwright-report.test.mjs` 26/26.
+- **Tipado** (`tsc --noEmit` sobre `frontend/e2e/**/*.ts`, configuración estricta del repo, que no tipa `e2e` en su mecanismo): 41 errores preexistentes en `master` (`7f423c3`) y 41 en el candidato, mismo conjunto normalizado (diff vacío): ninguno introducido.
+- **No ejecutado, por no estar afectado:** backend, Vitest, PDF, Nginx, Commercial y campañas históricas. Sin campañas de repetición aleatoria para la intermitencia: la confianza se apoya en los controles deterministas de orden.
+
+### Alcance de archivos de esta corrección
+
+`frontend/e2e/guards/network-write.guard.ts`, `frontend/e2e/fixtures/barrier-fixtures.ts`, `frontend/e2e/helpers/h2-transition.ts`, `frontend/e2e/specs/no-write/session-h2-logout.no-write.spec.ts`, `frontend/e2e/specs/safety/no-write-safety.spec.ts` y `frontend/e2e/qa/safety-policy.cjs` (solo el recuento `SAFETY_TESTS` 31 → 36 y su comentario), más esta documentación. Sin archivos nuevos, dependencias, código productivo, backend, Auth, guards de la aplicación, CSP, Nginx, PDF ni Storefront.
+
+**Riesgos residuales:** la causa histórica de los dos fallos de CI sigue sin confirmarse; la confianza se apoya en controles deterministas y en el gate oficial, no en repeticiones aleatorias; el comportamiento en el runner Linux de CI se verá solo en la CI del PR y en la posmerge. El riesgo residual de la sesión nueva viva en el servidor (SEC-SESSION-1D) no cambia.
 
 ## Gates pendientes y límites
 
