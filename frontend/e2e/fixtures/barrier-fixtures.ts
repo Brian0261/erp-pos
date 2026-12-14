@@ -37,6 +37,7 @@ export const test = base.extend<{ guarded: BlockedRequestRecord[]; transition: T
     });
     try { await use(blocked); } finally {
       await transition.finish(blocked);
+      transition.dispose();
       assertNoWriteViolations(blocked.filter(entry => !(relaxed.reads && entry.reason === "QA_REQUEST_DENIED" && entry.method === "GET")));
     }
   }, { auto: true }],

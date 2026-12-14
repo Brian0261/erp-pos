@@ -99,10 +99,15 @@ export async function dashboardReady(page: Page, traffic: PageTraffic): Promise<
 }
 
 // ---- Facts of the race regression -------------------------------------------------------------------------------------------------------
+export interface LogoutFacts { state: string; ambiguous: boolean; status: number | null; exact: boolean; statusOk: boolean; headers: string | null; }
 export interface WindowFacts {
   /** Tab A's own reads, under a valid session, carried the cookie according to the probe: the evidence of "no cookie" below is not blindness. */
   probeSeesCookie: boolean;
   logoutStatus: number;
+  /** What the guard recorded about THE logout of tab A (armed before it was made): bound by identity, so no other logout can stand in for it. */
+  logout: LogoutFacts;
+  /** The dashboard's own `auth/me` was still without an answer in the browser when the preconditions were checked (its release is the next step, not an accident). */
+  dashboardAnswerWithheld: boolean;
   /** State while the FIRST `auth/me` of the new session (the layout's) is held. */
   layout: { status: number; dashboardElements: number; meCreated: number; readsCreated: number };
   /** State while the SECOND one (the dashboard's own) is held. */
@@ -114,10 +119,13 @@ export function assertWindowExercised(f: WindowFacts): void {
   const fail = (code: string): never => { throw new Error(`H2_WINDOW_NOT_EXERCISED:${code}`); };
   if (!f.probeSeesCookie) fail("PROBE_BLIND");
   if (f.logoutStatus !== 204) fail("LOGOUT_NOT_COMMITTED");
+  if (f.logout.state !== "answered") fail("LOGOUT_NOT_OBSERVED");
+  if (f.logout.ambiguous || !f.logout.exact || !f.logout.statusOk || f.logout.headers !== "ok") fail("LOGOUT_INVALID");
   if (f.layout.status !== 200 || f.layout.dashboardElements !== 0 || f.layout.meCreated !== 1 || f.layout.readsCreated !== 0) fail("LAYOUT_VERIFICATION");
   if (f.dashboard.status !== 200 || f.dashboard.dashboardElements < 1 || f.dashboard.meCreated !== 2 || f.dashboard.readsCreated !== 0 || f.dashboard.otherTabMeCreated !== 0) fail("DASHBOARD_VERIFICATION");
   if (f.jarWhileHeld !== 1) fail("COOKIE_NOT_PRESENT_BEFORE");
   if (f.jarAfterLateAnswer !== 0) fail("COOKIE_NOT_DELETED");
+  if (!f.dashboardAnswerWithheld) fail("DASHBOARD_ANSWER_RELEASED");
 }
 
 export interface ReadFact { method: string; path: string; status: number | null; wireCookie: boolean | null; }
