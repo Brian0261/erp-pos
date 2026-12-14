@@ -20,6 +20,7 @@ Cada decision debe incluir:
 - Los errores generados por Nginx (400, 403, 413, 414, 502, 504) llevan las cabeceras de la zona; bajo `/api/` también `Cache-Control: no-store` cuando el backend no envía ninguno. Se conservan los contratos de SEC-SESSION-1D (cookies, CSRF, Origin, CORS, sin compresión, `X-Forwarded-For` sobrescrito). Sin cambios en `SecurityConfig` ni en filtros.
 - La integración de la CI limita el chequeo real de Nginx a un paso ligero dentro del job `frontend`; si la CI oficial lo rechazara, se documenta la limitación sin crear un job requerido.
 - La aceptación residual concedida a 1C/1D para integrar no se convierte en aceptación para producción. Sin conformidad ASVS/NIST y sin afirmar que CSP elimine el XSS.
+- **T4 (posmerge, 2026-12-13):** el fallo de la CI posmerge del PR #97 (run `49158178557`, prueba 3 de H-2 logout) no tiene atribución concluyente. Se reprodujo el mecanismo (respuesta de logout tardía que borra la cookie de la sesión nueva mientras su tablero verifica) y se corrigió el arnés (espera por eventos) y se añadió una regresión permanente; el 401 transitorio se trata solo de forma contextual (escenario, pestaña, GET, seis rutas, cookie ausente en el cable), sin ampliar tolerancias globales. Aceptado: `MECHANISM_REPRODUCED — HISTORICAL_INCIDENT_UNATTRIBUTED`. Riesgo residual: la sesión nueva queda viva en el servidor hasta caducar (sin cambio del contrato de SEC-SESSION-1D).
 - Fuente: autorización de Build y [QA de SEC-HEADERS-1](../qa/SEC_HEADERS_1_QA.md).
 
 ### SEC-CASH-AUTHZ-1 (2026-12-12)

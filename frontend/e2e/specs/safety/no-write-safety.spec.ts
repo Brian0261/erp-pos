@@ -1,6 +1,11 @@
-import { test, expect } from "@playwright/test";
+import { test, expect, type BrowserContext, type Page, type Request } from "@playwright/test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { createServer, connect } from "node:net";
-import { allowedQaRequest, installNoWriteNetworkGuard, BlockedRequestRecord, assertNoWriteViolations } from "../../guards/network-write.guard";
+import { allowedQaRequest, installNoWriteNetworkGuard, BlockedRequestRecord, assertNoWriteViolations, assessResponse, deniedRequestRecord, describeViolations, safeRoute, DIAGNOSTIC_LIMIT, QA_ORIGIN, requestCarriesSessionCookie, TRANSITION_SCENARIOS, TransitionGuard, type ProbeVerdict, type ResponseFacts } from "../../guards/network-write.guard";
+import { test as isolatedTest } from "../../fixtures/test-fixtures";
+import { test as barrierTest } from "../../fixtures/barrier-fixtures";
+import { assertTransitionSafety, assertWindowExercised, dashboardReadProblems, PageTraffic, type Exchange, type OutcomeFacts, type WindowFacts } from "../../helpers/h2-transition";
 import { requireIsolatedQa } from "../../guards/environment.guard";
 import { createServer as createHttpServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -231,4 +236,441 @@ test("the Node client never follows a redirect, forwards a credential to a secon
   const closedPort = await listen(() => undefined); closedPort.close();
   const failure = await requestAt(closedPort.base, "/api/v1/auth/me", { session: sample }).catch((error: Error) => error);
   expect(failure instanceof Error && failure.message === "QA_REQUEST_FAILED" && (failure as Error & { cause?: unknown }).cause === undefined).toBe(true);
+});
+
+// SEC-HEADERS-1 T4: the guard error used to be a bare code, so a CI failure could not say WHICH infraction happened. These four tests pin the
+// diagnostics that replace it: the rejection rule itself is unchanged, the published text is closed-vocabulary and bounded, decoy secrets never
+// reach it, and the real guard and the real isolation fixture produce it. Synthetic responses exist only to prove the instrumentation.
+const RUN_ID = "a".repeat(24);
+// `#n` is the order of an infraction; any other `#` would be a fragment.
+const SAFE = (text: string) => { expect(text).not.toMatch(/DECOY|secret|token|pass|[?@]|#(?!\d+ )|https?:|\n/i); expect(text).toMatch(/^[\x20-\x7e]+$/); };
+const facts = (over: Partial<ResponseFacts> = {}): ResponseFacts =>
+  ({ method: "GET", pathname: "/api/v1/sales/today", status: 200, runIdHeader: RUN_ID, noWriteHeader: "enforced", tab: 0, ...over });
+
+test("response diagnostics keep the former rejection rule and tell the status, a missing header and a wrong header apart", () => {
+  const statuses = [200, 201, 204, 302, 400, 401, 403, 404, 405, 409, 429, 500, 502, 503, 504];
+  const policies = [
+    { rejected: [401, 403, 405, 409, 500, 502, 503], tolerated: [] as number[] },          // barrier fixture, no tolerance
+    { rejected: [401, 403, 405, 409, 500, 502, 503], tolerated: [401, 409, 503] },         // barrier fixture, authentication API
+    { rejected: [401, 403, 405, 409, 500, 502, 503], tolerated: [403] },                   // barrier fixture, least-privilege scenario
+    { rejected: [401, 403, 405, 500, 502, 503], tolerated: [401] },                        // plain fixture, anonymous probe
+  ];
+  // The rule as it was written before the diagnostics existed.
+  const former = (status: number, run: string | undefined, noWrite: string | undefined, rejected: number[], tolerated: number[]) =>
+    run !== RUN_ID || noWrite !== "enforced" || (rejected.includes(status) && !tolerated.includes(status));
+  let infractions = 0, accepted = 0;
+  for (const policy of policies) for (const status of statuses) for (const run of [RUN_ID, undefined, "b".repeat(24), ""]) for (const noWrite of ["enforced", undefined, "off", ""]) {
+    const record = assessResponse(facts({ status, runIdHeader: run, noWriteHeader: noWrite }), { runId: RUN_ID, ...policy });
+    expect(record !== null, `${status} ${String(run)} ${String(noWrite)}`).toBe(former(status, run, noWrite, policy.rejected, policy.tolerated));
+    if (record) {
+      infractions++;
+      expect(record.causes!.includes("STATUS")).toBe(policy.rejected.includes(status) && !policy.tolerated.includes(status));
+      expect(record.causes!.includes("RUN_ID_HEADER")).toBe(run !== RUN_ID);
+      expect(record.causes!.includes("NO_WRITE_HEADER")).toBe(noWrite !== "enforced");
+    } else accepted++;
+  }
+  expect(infractions).toBeGreaterThan(0); expect(accepted).toBeGreaterThan(0);
+  const strict = { runId: RUN_ID, rejected: [401, 403, 405, 409, 500, 502, 503], tolerated: [] as number[] };
+  // 1. the status alone, headers fine: a protected read that answered 401.
+  const byStatus = assessResponse(facts({ status: 401 }), strict)!;
+  expect(byStatus).toMatchObject({ reason: "QA_RESPONSE_REJECTED", method: "GET", path: "/api/v1/sales/today", status: 401, causes: ["STATUS"], runIdHeader: "ok", noWriteHeader: "ok" });
+  // 2. headers missing, status fine.   3. headers wrong, status fine.
+  expect(assessResponse(facts({ runIdHeader: undefined, noWriteHeader: undefined }), strict)).toMatchObject({ causes: ["RUN_ID_HEADER", "NO_WRITE_HEADER"], runIdHeader: "missing", noWriteHeader: "missing" });
+  expect(assessResponse(facts({ runIdHeader: "b".repeat(24), noWriteHeader: "off" }), strict)).toMatchObject({ causes: ["RUN_ID_HEADER", "NO_WRITE_HEADER"], runIdHeader: "wrong", noWriteHeader: "wrong" });
+  // 4. every cause at once is kept; a tolerated status leaves only the header causes.
+  expect(assessResponse(facts({ status: 502, runIdHeader: undefined, noWriteHeader: "off" }), strict)).toMatchObject({ causes: ["STATUS", "RUN_ID_HEADER", "NO_WRITE_HEADER"], runIdHeader: "missing", noWriteHeader: "wrong" });
+  expect(assessResponse(facts({ pathname: "/api/v1/auth/session", status: 401, runIdHeader: undefined }), { ...strict, tolerated: [401, 409, 503] })).toMatchObject({ causes: ["RUN_ID_HEADER"] });
+  expect(assessResponse(facts({ pathname: "/api/v1/auth/session", status: 401 }), { ...strict, tolerated: [401, 409, 503] })).toBeNull();
+  // The text a person reads tells them apart.
+  expect(describeViolations([byStatus])).toContain("GET /api/v1/sales/today RESPONSE_REJECTED status=401 causes=STATUS run=ok nowrite=ok");
+  expect(describeViolations([byStatus])).toMatch(/^QA_NO_WRITE_OR_AUTH_VIOLATION total=1 main=RESPONSE_REJECTED\/STATUS ; #1 \+0ms tab=0 GET /);
+});
+
+test("violation diagnostics publish only safe, bounded text and no decoy secret", () => {
+  // Decoys are recognisable on purpose: any of them in the published text is a leak.
+  const addresses = [
+    "http://erp-qa.localhost:4201/api/v1/sales/DECOY-ID-1?token=DECOY-TOKEN#DECOY-FRAGMENT",
+    "http://erp-qa.localhost:4201/api/v1/DECOY-RESOURCE/segment/DECOY-SEGMENT",
+    "http://erp-qa.localhost:4201/api/v1/auth/DECOY-AUTH-SEGMENT",
+    "http://erp-qa.localhost:4201/api/v1/sales%2FDECOY-ENCODED",
+    "http://erp-qa.localhost:4201/api/v1/sales-DECOY-PREFIX",
+    "http://erp-qa.localhost:4201/DECOY-STATIC/app.js?secret=DECOY",
+    "http://user:DECOY-PASSWORD@erp-qa.localhost:4201/api/v1/sales/today",
+    "http://decoy-host.invalid/api/v1/sales/DECOY-EXTERNAL?token=DECOY",
+    "not a url DECOY-RAW",
+  ];
+  const records = addresses.map((address, index) => deniedRequestRecord(index % 2 ? "post" : "DECOY-METHOD", address, index % 3));
+  expect(records.map(record => record.path)).toEqual(["/api/v1/sales/*", "<unknown-api>", "/api/v1/auth/*", "<unknown-api>", "<unknown-api>", "<non-api>", "/api/v1/sales/today", "<external-origin>", "<invalid-url>"]);
+  expect(records.map(record => record.method)).toEqual(["OTHER", "POST", "OTHER", "POST", "OTHER", "POST", "OTHER", "POST", "OTHER"]);
+  const known = ["/api/v1/sales/today", "/api/v1/auth/login", "/api/v2/inventory/stocks", "/api/v1/cash-registers/current"];
+  for (const route of known) expect(safeRoute(route), "a known route is published as such").toBe(route);
+  for (const route of [...known, ...records.map(record => record.path)]) expect(safeRoute(safeRoute(route)), "idempotent").toBe(safeRoute(route));
+  const text = describeViolations(records);
+  SAFE(text);
+  expect(text).toMatch(/^QA_NO_WRITE_OR_AUTH_VIOLATION total=9 main=REQUEST_DENIED ; #1 /);
+  // A record that did not come from the guard (any shape, any value) cannot carry a decoy into the text either.
+  const forged = { method: "DECOY-METHOD", path: "/api/v1/sales/DECOY?token=DECOY", reason: "DECOY-REASON", status: 99999, causes: ["DECOY-CAUSE"], runIdHeader: "DECOY", noWriteHeader: "DECOY", tab: 12345, at: 1 } as unknown as BlockedRequestRecord;
+  SAFE(describeViolations([forged]));
+  expect(describeViolations([forged])).toContain("OTHER /api/v1/sales/* UNKNOWN");   // only the known resource survives; the rest of the forged path is dropped
+  const forgedResponse = { ...forged, reason: "QA_RESPONSE_REJECTED" } as BlockedRequestRecord;
+  SAFE(describeViolations([forgedResponse]));
+  expect(describeViolations([forgedResponse]), "out-of-vocabulary values become placeholders").toContain("RESPONSE_REJECTED status=_ causes=_ run=_ nowrite=_");
+  // Bounded: many infractions keep the code, the total, the main reason and one line within the reporter's 500 characters ("Error: " + text).
+  const many = Array.from({ length: 500 }, (_, i) => assessResponse(facts({ pathname: "/api/v1/quotes/DECOY-" + i, status: 401 }), { runId: RUN_ID, rejected: [401], tolerated: [] })!);
+  const bounded = describeViolations(many);
+  SAFE(bounded);
+  expect(bounded.length).toBeLessThanOrEqual(DIAGNOSTIC_LIMIT);
+  expect("Error: ".length + bounded.length).toBeLessThan(500);
+  expect(bounded).toMatch(/^QA_NO_WRITE_OR_AUTH_VIOLATION total=500 main=RESPONSE_REJECTED\/STATUS ; #1 /);
+  expect(bounded).toMatch(/\+\d+ more$/);
+  const shown = (bounded.match(/#\d+ /g) ?? []).length;
+  expect(bounded).toContain(`+${500 - shown} more`);
+  expect(describeViolations([])).toBe("QA_NO_WRITE_OR_AUTH_VIOLATION total=0 main=NONE");
+  expect(() => assertNoWriteViolations([])).not.toThrow();
+  expect(() => assertNoWriteViolations(records)).toThrow(/^QA_NO_WRITE_OR_AUTH_VIOLATION total=9 /);
+});
+
+test("the browser guard names a denied request, a denied WebSocket and several infractions of one scenario without echoing what was asked", async ({ context, page }) => {
+  const blocked: BlockedRequestRecord[] = []; await installNoWriteNetworkGuard(context, blocked);
+  await page.goto("/login");
+  await page.evaluate(async () => {
+    const attempts: [string, string][] = [["POST", "/api/v1/sales/DECOY-ID-1?token=DECOY-TOKEN#DECOY-FRAGMENT"], ["PUT", "/api/v1/DECOY-RESOURCE/segment"],
+      ["GET", "/api/v1/unknown-DECOY"], ["GET", "http://decoy-host.invalid/DECOY-EXTERNAL?secret=DECOY-QUERY"]];
+    for (const [method, url] of attempts) { try { await fetch(url, { method, ...(method === "GET" ? {} : { body: "{}" }) }); } catch { /* aborted by the guard */ } }
+    const socket = new WebSocket("ws://erp-qa.localhost:4201/DECOY-SOCKET?token=DECOY");
+    await new Promise<void>(done => { socket.onclose = () => done(); socket.onerror = () => done(); });
+  });
+  expect(blocked.map(record => [record.reason, record.method, record.path])).toEqual([
+    ["QA_REQUEST_DENIED", "POST", "/api/v1/sales/*"], ["QA_REQUEST_DENIED", "PUT", "<unknown-api>"], ["QA_REQUEST_DENIED", "GET", "<unknown-api>"],
+    ["QA_REQUEST_DENIED", "GET", "<external-origin>"], ["QA_WEBSOCKET_DENIED", "WEBSOCKET", "<none>"],
+  ]);
+  expect(blocked.every(record => record.tab === (record.reason === "QA_WEBSOCKET_DENIED" ? -1 : 0))).toBe(true);
+  expect(blocked.every((record, index) => index === 0 || record.at! >= blocked[index - 1].at!), "the order of the infractions is the order of the array").toBe(true);
+  const text = describeViolations(blocked);
+  SAFE(text);
+  expect(text).toMatch(/^QA_NO_WRITE_OR_AUTH_VIOLATION total=5 main=REQUEST_DENIED ; #1 \+0ms tab=0 POST \/api\/v1\/sales\/\* REQUEST_DENIED ; #2 /);
+  expect(text).toContain("WEBSOCKET <none> WEBSOCKET_DENIED");
+  expect(text).toContain("GET <external-origin> REQUEST_DENIED");
+  expect(() => assertNoWriteViolations(blocked)).toThrow(text);
+});
+
+isolatedTest("the isolation fixture records a rejected status and wrong or missing isolation headers with their cause, and its teardown would fail with them", async ({ context, page, blockedRequests }) => {
+  const runId = requireIsolatedQa();
+  await page.goto("/login");   // the real application: its anonymous probe (401 on auth/session) is the one tolerated answer, so nothing is recorded yet
+  expect(blockedRequests).toEqual([]);
+  const good = { "x-qa-run-id": runId, "x-qa-no-write": "enforced" };
+  const answers: Record<string, { status: number; headers: Record<string, string> }> = {
+    "/api/v1/sales/today": { status: 200, headers: good },                                                          // control: accepted
+    "/api/v1/quotes": { status: 401, headers: good },                                                               // status only
+    "/api/v1/warehouses": { status: 200, headers: {} },                                                             // both headers missing
+    "/api/v1/billing/series": { status: 200, headers: { "x-qa-run-id": "f".repeat(24), "x-qa-no-write": "off" } },  // both headers wrong
+    "/api/v1/inventory/stocks": { status: 502, headers: { "x-qa-no-write": "enforced" } },                          // status and missing run id
+  };
+  await context.route(/\/api\/v1\/(sales\/today|quotes|warehouses|billing\/series|inventory\/stocks)$/, route =>
+    route.fulfill({ status: answers[new URL(route.request().url()).pathname].status, headers: answers[new URL(route.request().url()).pathname].headers, contentType: "application/json", body: "{}" }));
+  for (const path of Object.keys(answers)) await page.evaluate(async address => { await fetch(address); }, path);
+  await expect.poll(() => blockedRequests.length).toBe(4);
+  const view = blockedRequests.map(record => [record.path, record.status, record.causes, record.runIdHeader, record.noWriteHeader]);
+  expect(view).toEqual([
+    ["/api/v1/quotes", 401, ["STATUS"], "ok", "ok"],
+    ["/api/v1/warehouses", 200, ["RUN_ID_HEADER", "NO_WRITE_HEADER"], "missing", "missing"],
+    ["/api/v1/billing/series", 200, ["RUN_ID_HEADER", "NO_WRITE_HEADER"], "wrong", "wrong"],
+    ["/api/v1/inventory/stocks", 502, ["STATUS", "RUN_ID_HEADER"], "missing", "ok"],
+  ]);
+  const text = describeViolations(blockedRequests);
+  SAFE(text);
+  expect(() => assertNoWriteViolations(blockedRequests)).toThrow(/total=4 main=RESPONSE_REJECTED\/STATUS ; #1 \+0ms tab=0 GET \/api\/v1\/quotes RESPONSE_REJECTED status=401 causes=STATUS run=ok nowrite=ok ; #2 /);
+  // These infractions were provoked on purpose and have just been asserted: consuming them is what lets this test (not the fixture) pass its teardown.
+  blockedRequests.length = 0;
+});
+
+// ---- SEC-HEADERS-1 T4: the transitional 401 of the H-2 regression is recognised only inside its exact scenario --------------------------------
+const GOOD = (): Record<string, string> => ({ "x-qa-run-id": requireIsolatedQa(), "x-qa-no-write": "enforced" });
+const SIX: readonly string[] = TRANSITION_SCENARIOS.H2_LATE_LOGOUT_DASHBOARD_READS;
+const LOGOUT_PATH = "/api/v1/auth/logout";
+interface Reply { status: number; headers?: Record<string, string>; hold?: Promise<void> }
+/** Answers made up by the test (never the application's): what the page asks for is real, what comes back is synthetic and carries the isolation headers unless the case says otherwise. */
+async function synthetic(context: BrowserContext, reply: (method: string, path: string) => Reply | undefined): Promise<void> {
+  await context.route(/erp-qa\.localhost:4201\//, async route => {
+    const request = route.request(); const url = new URL(request.url());
+    if (url.pathname === "/__t4/blank") { await route.fulfill({ status: 200, contentType: "text/html", body: "<!doctype html><title>t4</title>" }); return; }
+    const answer = reply(request.method(), url.pathname);
+    if (!answer) { await route.fallback(); return; }
+    if (answer.hold) await answer.hold;
+    await route.fulfill({ status: answer.status, headers: answer.headers ?? GOOD(), contentType: "application/json", body: "{}" });
+  });
+}
+const blank = async (page: Page): Promise<void> => { await page.goto(QA_ORIGIN + "/__t4/blank"); };
+const call = (page: Page, path: string, method = "GET"): Promise<number> => page.evaluate(async ({ path, method }) => {
+  try { return (await fetch(path, { method, ...(method === "GET" ? {} : { body: "{}" }) })).status; } catch { return -1; }
+}, { path, method });
+/** The cause the window demands: a logout answer delivered to the browser. */
+const deliverLogout = async (page: Page): Promise<void> => { expect(await call(page, LOGOUT_PATH, "POST")).toBe(204); };
+const view = (blocked: readonly BlockedRequestRecord[]) => blocked.map(record => [record.reason, record.method, record.path, record.status, record.causes, record.tab]);
+
+barrierTest("a transitional 401 is recognised only inside the open window, once for each of the scenario's reads, as evidence and not as an infraction", async ({ context, page, guarded, transition }) => {
+  await synthetic(context, (_method, path) => path === LOGOUT_PATH ? { status: 204 } : SIX.includes(path) ? { status: 401 } : undefined);
+  await blank(page);
+  await deliverLogout(page);
+  await transition.open("H2_LATE_LOGOUT_DASHBOARD_READS", page);
+  expect(transition.isOpen).toBe(true);
+  for (const path of SIX) expect(await call(page, path), path).toBe(401);
+  await expect.poll(() => transition.recognised.length).toBe(SIX.length);
+  expect(transition.recognised.map(entry => [entry.method, entry.path, entry.status]).sort()).toEqual(SIX.map(path => ["GET", path, 401]).sort());
+  expect(guarded, "recognised, not recorded as infractions (the teardown of this very fixture checks it once more)").toEqual([]);
+  transition.close();
+  expect(await call(page, SIX[0]!), "the same answer after the window closed").toBe(401);
+  await expect.poll(() => guarded.length).toBe(1);
+  expect(view(guarded)).toEqual([["QA_RESPONSE_REJECTED", "GET", SIX[0], 401, ["STATUS"], 0]]);
+  guarded.length = 0;   // provoked on purpose and just asserted
+});
+
+barrierTest.describe("the window refuses what is not exactly its scenario", () => {
+  let verdict: ProbeVerdict | "throws" = false;
+  barrierTest.use({ transitionProbe: { probe: async () => { if (verdict === "throws") throw new Error("the probe itself failed"); return verdict; } } });
+  barrierTest.beforeEach(() => { verdict = false; });
+
+  barrierTest("a 401 outside the exact scenario stays an infraction: no window, another tab, another route, an earlier request, a retry", async ({ context, page, guarded, transition }) => {
+    let release!: () => void; let reached!: () => void;
+    const hold = new Promise<void>(resolve => { release = resolve; }); const arrived = new Promise<void>(resolve => { reached = resolve; });
+    let heldOnce = false;
+    await synthetic(context, (_method, path) => {
+      if (path === LOGOUT_PATH) return { status: 204 };
+      if (path === SIX[2] && !heldOnce) { heldOnce = true; reached(); return { status: 401, hold }; }
+      return SIX.includes(path) || path === "/api/v1/warehouses" ? { status: 401 } : undefined;
+    });
+    await blank(page);
+    // 1. No window: the ordinary rule.
+    expect(await call(page, SIX[0]!)).toBe(401);
+    await expect.poll(() => guarded.length).toBe(1);
+    // 2. A window for this tab: the same read from ANOTHER tab, and a read the scenario does not name, are still infractions.
+    await deliverLogout(page);
+    await transition.open("H2_LATE_LOGOUT_DASHBOARD_READS", page);
+    const other = await context.newPage(); await blank(other);
+    expect(await call(other, SIX[1]!)).toBe(401);
+    await expect.poll(() => guarded.length).toBe(2);
+    expect(await call(page, "/api/v1/warehouses")).toBe(401);
+    await expect.poll(() => guarded.length).toBe(3);
+    // 3. A request created BEFORE the window opened, answered inside it, is not causally part of it.
+    transition.close();
+    const earlier = call(page, SIX[2]!);
+    await arrived;
+    await transition.open("H2_LATE_LOGOUT_DASHBOARD_READS", page);
+    release();
+    expect(await earlier).toBe(401);
+    await expect.poll(() => guarded.length).toBe(4);
+    // 4. The first answer for a route is the only one recognised: a second one is a retry.
+    expect(await call(page, SIX[3]!)).toBe(401);
+    await expect.poll(() => transition.recognised.length).toBe(1);
+    expect(await call(page, SIX[3]!)).toBe(401);
+    await expect.poll(() => guarded.length).toBe(5);
+    expect(view(guarded)).toEqual([
+      ["QA_RESPONSE_REJECTED", "GET", SIX[0], 401, ["STATUS"], 0], ["QA_RESPONSE_REJECTED", "GET", SIX[1], 401, ["STATUS"], 1], ["QA_RESPONSE_REJECTED", "GET", "/api/v1/warehouses", 401, ["STATUS"], 0],
+      ["QA_RESPONSE_REJECTED", "GET", SIX[2], 401, ["STATUS"], 0], ["QA_RESPONSE_REJECTED", "GET", SIX[3], 401, ["STATUS"], 0],
+    ]);
+    expect(transition.recognised.map(entry => entry.path), "only the first answer of the one legitimate request was recognised").toEqual([SIX[3]]);
+    transition.close(); guarded.length = 0;
+  });
+
+  barrierTest("inside the window an unauthenticated success, a credential on the wire, an unknown wire, wrong isolation headers, a write, and a window left open stay infractions", async ({ context, page, guarded, transition }) => {
+    const replies = new Map<string, Reply>();
+    await synthetic(context, (method, path) => path === LOGOUT_PATH ? { status: 204 } : method === "GET" ? replies.get(path) : undefined);   // only reads are answered: a write must reach the guard
+    await blank(page);
+    await deliverLogout(page);
+    await transition.open("H2_LATE_LOGOUT_DASHBOARD_READS", page);
+    // Without credential nothing but 401 is acceptable: a 403 or a 500 (rejected anyway), and a 200 or a 404 (access without authentication) are infractions.
+    for (const [index, statusCode] of [403, 500, 200, 404].entries()) { replies.set(SIX[index]!, { status: statusCode }); expect(await call(page, SIX[index]!)).toBe(statusCode); }
+    await expect.poll(() => guarded.length).toBe(4);
+    expect(guarded.map(record => [record.path, record.status, record.causes])).toEqual(SIX.slice(0, 4).map((path, index) => [path, [403, 500, 200, 404][index], ["STATUS"]]));
+    // A credential on the wire, or evidence that cannot be told, is never "without credential": the same 401 is an infraction. A 200 WITH credential is an ordinary read.
+    guarded.length = 0;
+    transition.close(); await transition.open("H2_LATE_LOGOUT_DASHBOARD_READS", page);
+    verdict = true; replies.set(SIX[0]!, { status: 401 }); replies.set(SIX[1]!, { status: 200 });
+    expect(await call(page, SIX[0]!)).toBe(401); expect(await call(page, SIX[1]!)).toBe(200);
+    verdict = null; replies.set(SIX[2]!, { status: 401 });
+    expect(await call(page, SIX[2]!)).toBe(401);
+    verdict = "throws"; replies.set(SIX[3]!, { status: 401 });   // a probe that fails is an infraction, never a free pass
+    expect(await call(page, SIX[3]!)).toBe(401);
+    await expect.poll(() => guarded.length).toBe(3);
+    expect(guarded.map(record => [record.path, record.status, record.causes])).toEqual([[SIX[0], 401, ["STATUS"]], [SIX[2], 401, ["STATUS"]], [SIX[3], 401, ["STATUS"]]]);
+    // Wrong or missing isolation headers are never tolerated, whatever the status.
+    guarded.length = 0; verdict = false;
+    transition.close(); await transition.open("H2_LATE_LOGOUT_DASHBOARD_READS", page);
+    replies.set(SIX[3]!, { status: 401, headers: {} }); replies.set(SIX[4]!, { status: 401, headers: { "x-qa-run-id": "f".repeat(24), "x-qa-no-write": "off" } });
+    expect(await call(page, SIX[3]!)).toBe(401); expect(await call(page, SIX[4]!)).toBe(401);
+    await expect.poll(() => guarded.length).toBe(2);
+    expect(guarded.map(record => [record.path, record.causes, record.runIdHeader, record.noWriteHeader])).toEqual([[SIX[3], ["RUN_ID_HEADER", "NO_WRITE_HEADER"], "missing", "missing"], [SIX[4], ["RUN_ID_HEADER", "NO_WRITE_HEADER"], "wrong", "wrong"]]);
+    expect(transition.recognised, "nothing was recognised in this case").toEqual([]);
+    // A write is denied by the guard whatever window is open.
+    guarded.length = 0;
+    expect(await call(page, "/api/v1/sales", "POST")).toBe(-1); expect(await call(page, SIX[5]!, "PUT")).toBe(-1);
+    expect(guarded.map(record => [record.reason, record.method])).toEqual([["QA_REQUEST_DENIED", "POST"], ["QA_REQUEST_DENIED", "PUT"]]);
+    // A window left open by the scenario is an infraction of its own, and the teardown closes it.
+    guarded.length = 0;
+    expect(transition.isOpen).toBe(true);
+    await transition.finish(guarded);
+    expect(view(guarded)).toEqual([["QA_TRANSITION_WINDOW_OPEN", "OTHER", "<none>", undefined, undefined, -1]]);
+    expect(transition.isOpen).toBe(false);
+    expect(describeViolations(guarded)).toMatch(/^QA_NO_WRITE_OR_AUTH_VIOLATION total=1 main=TRANSITION_WINDOW_OPEN ; #1 \+0ms tab=_ OTHER <none> TRANSITION_WINDOW_OPEN$/);
+    guarded.length = 0;
+  });
+});
+
+test("a window cannot be opened without its cause: a delivered logout answer, no session cookie, a known scenario, this context's own tab, one window at a time", async ({ context, page }) => {
+  const transition = new TransitionGuard(context);
+  await synthetic(context, (_method, path) => path === LOGOUT_PATH ? { status: 204 } : undefined);
+  await blank(page);
+  await expect(transition.open("H2_LATE_LOGOUT_DASHBOARD_READS", page)).rejects.toThrow("QA_TRANSITION_NO_LOGOUT_ANSWER");
+  await deliverLogout(page);
+  await expect(transition.open("NOT_A_SCENARIO" as never, page)).rejects.toThrow("QA_TRANSITION_SCENARIO_REJECTED");
+  const foreign = await (await page.context().browser()!.newContext()).newPage();
+  await expect(transition.open("H2_LATE_LOGOUT_DASHBOARD_READS", foreign)).rejects.toThrow("QA_TRANSITION_SCENARIO_REJECTED");
+  await foreign.context().close();
+  await context.unroute(/erp-qa\.localhost:4201\//);
+  await synthetic(context, (_method, path) => path === "/api/v1/auth/login"
+    ? { status: 200, headers: { ...GOOD(), "set-cookie": `${SESSION_COOKIE}=synthetic-not-a-session; Path=/; Secure; HttpOnly; SameSite=Strict` } } : path === LOGOUT_PATH ? { status: 204 } : undefined);
+  expect(await call(page, "/api/v1/auth/login", "POST")).toBe(200);
+  await expect(transition.open("H2_LATE_LOGOUT_DASHBOARD_READS", page), "the cookie is in the jar").rejects.toThrow("QA_TRANSITION_COOKIE_PRESENT");
+  await context.clearCookies();
+  await transition.open("H2_LATE_LOGOUT_DASHBOARD_READS", page);
+  await expect(transition.open("H2_LATE_LOGOUT_DASHBOARD_READS", page)).rejects.toThrow("QA_TRANSITION_ALREADY_OPEN");
+  transition.close();
+  expect(transition.isOpen).toBe(false);
+});
+
+test("the wire evidence tells a request that carried the session cookie from one that did not, and never turns an unknown into 'without credential'", async ({ browser }) => {
+  const server = createHttpServer((_request, response) => { response.setHeader("content-type", "application/json"); response.statusCode = 401; response.end("{}"); });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    const seen: Request[] = []; page.on("request", request => { if (request.url().includes("/probe")) seen.push(request); });
+    await page.goto(base + "/blank").catch(() => undefined);
+    await context.addCookies([{ name: "qa-probe-session", value: "synthetic", url: base }, { name: "another-cookie", value: "synthetic", url: base }]);
+    await page.evaluate(() => fetch("/probe/with").then(() => undefined));
+    await context.clearCookies({ name: "qa-probe-session" });
+    await page.evaluate(() => fetch("/probe/without").then(() => undefined));
+    await context.clearCookies();
+    await page.evaluate(() => fetch("/probe/none").then(() => undefined));
+    expect(seen.length).toBe(3);
+    expect(await Promise.all(seen.map(request => requestCarriesSessionCookie(request, "qa-probe-session")))).toEqual([true, false, false]);
+    expect(await requestCarriesSessionCookie(seen[0]!, "qa-probe"), "a cookie that only starts with the name is not the session cookie").toBe(false);
+    expect(await requestCarriesSessionCookie(seen[0]!), "the real cookie name is not the probe's").toBe(false);
+    expect(await requestCarriesSessionCookie({ headerValue: () => Promise.reject(new Error("no raw headers")) } as unknown as Request), "an unreadable request is unknown, not cookieless").toBeNull();
+  } finally { await context.close(); await new Promise<void>(resolve => server.close(() => resolve())); }
+});
+
+test("the traffic of a tab tells answered, cancelled and still-pending requests apart, wakes its waiters by events and judges a dashboard's initial reads without assuming its routes", async ({ browser }) => {
+  const parked: Array<() => void> = [];
+  const server = createHttpServer((request, response) => {
+    if (request.url === "/blank") { response.setHeader("content-type", "text/html"); response.end("<!doctype html><title>t</title>"); return; }
+    if (request.url === "/api/v1/sales") { response.setHeader("content-type", "application/json"); response.end("{}"); return; }
+    if (request.url === "/api/v1/quotes") { response.statusCode = 401; response.end(); return; }   // body-less 401: Chromium may later report it as failed
+    if (request.url === "/api/v1/billing/documents") { parked.push(() => response.end("{}")); return; }
+    response.statusCode = 404; response.end();
+  });
+  await new Promise<void>(resolve => server.listen(0, "127.0.0.1", resolve));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    const traffic = new PageTraffic(page, "T", request => requestCarriesSessionCookie(request, "qa-probe-session"));
+    await page.goto(base + "/blank");
+    await context.addCookies([{ name: "qa-probe-session", value: "synthetic", url: base }]);
+    await page.evaluate(async () => { await fetch("/api/v1/sales"); await fetch("/api/v1/quotes"); });
+    await page.evaluate(() => { const control = new AbortController(); (window as unknown as { stop: () => void }).stop = () => control.abort(); void fetch("/api/v1/billing/documents", { signal: control.signal }).catch(() => undefined); });
+    await traffic.when(() => traffic.exchanges.some(exchange => exchange.path === "/api/v1/billing/documents"), "the parked request was created");
+    expect(traffic.exchanges.map(exchange => [exchange.path, exchange.state]).slice(-1)).toEqual([["/api/v1/billing/documents", "pending"]]);
+    await expect(traffic.settled(60), "a pending request is data, and the bound reports it instead of waiting").rejects.toThrow(/^H2_TRAFFIC_TIMEOUT traffic never settled T\[3\]: .*GET \/api\/v1\/billing\/documents pending c=_/);
+    await page.evaluate(() => (window as unknown as { stop: () => void }).stop());
+    await traffic.settled();
+    expect(traffic.exchanges.map(exchange => [exchange.path, exchange.state, exchange.status ?? null, exchange.wireCookie ?? null])).toEqual([
+      ["/api/v1/sales", "answered", 200, true], ["/api/v1/quotes", "answered", 401, true], ["/api/v1/billing/documents", "aborted", null, null]]);
+    expect(traffic.meCount()).toBe(0);
+    expect(traffic.describe()).toBe("T[3]: GET /api/v1/sales 200 c=1 ; GET /api/v1/quotes 401 c=1 ; GET /api/v1/billing/documents aborted c=_");
+  } finally { parked.splice(0).forEach(release => release()); await context.close(); await new Promise<void>(resolve => server.close(() => resolve())); }
+  const ok = (path: string, status = 200, wireCookie: boolean | null = true): Exchange => ({ n: 0, method: "GET", path, auth: false, state: "answered", status, wireCookie });
+  expect(dashboardReadProblems([ok("/api/v1/sales"), ok("/api/v1/quotes"), ok("/api/v1/cash-registers/current", 404)]), "a 404 is legitimate only for 'no open cash register'").toEqual([]);
+  expect(dashboardReadProblems([ok("/api/v1/sales")]), "the routes are the role's, not a fixed list").toEqual([]);
+  expect(dashboardReadProblems([])).toEqual(["NO_READS"]);
+  expect(dashboardReadProblems([ok("/api/v1/sales"), ok("/api/v1/quotes", 404)])).toEqual(["STATUS_404:/api/v1/quotes"]);
+  expect(dashboardReadProblems([ok("/api/v1/sales", 401), ok("/api/v1/quotes", 500)])).toEqual(["STATUS_401:/api/v1/sales", "STATUS_500:/api/v1/quotes"]);
+  expect(dashboardReadProblems([{ ...ok("/api/v1/sales"), state: "aborted" }, { ...ok("/api/v1/quotes"), state: "pending" }])).toEqual(["ABORTED:/api/v1/sales", "PENDING:/api/v1/quotes"]);
+});
+
+/** Each case changes ONE fact: the nested objects are merged, never replaced, so a failure can only come from the fact under test. */
+const windowFacts = (over: { probeSeesCookie?: boolean; logoutStatus?: number; layout?: Partial<WindowFacts["layout"]>; dashboard?: Partial<WindowFacts["dashboard"]>; jarWhileHeld?: number; jarAfterLateAnswer?: number } = {}): WindowFacts => {
+  const base: WindowFacts = {
+    probeSeesCookie: true, logoutStatus: 204,
+    layout: { status: 200, dashboardElements: 0, meCreated: 1, readsCreated: 0 }, dashboard: { status: 200, dashboardElements: 1, meCreated: 2, readsCreated: 0, otherTabMeCreated: 0 },
+    jarWhileHeld: 1, jarAfterLateAnswer: 0,
+  };
+  return { ...base, ...over, layout: { ...base.layout, ...over.layout }, dashboard: { ...base.dashboard, ...over.dashboard } };
+};
+const outcomeFacts = (over: Partial<OutcomeFacts> = {}): OutcomeFacts => ({
+  oldSessionStatus: 401, newSessionStatus: 200, browserWithoutCookieStatus: 401,
+  reads: [{ method: "GET", path: SIX[0]!, status: 401, wireCookie: false }, { method: "GET", path: SIX[1]!, status: null, wireCookie: null }, { method: "GET", path: SIX[2]!, status: 401, wireCookie: false }],
+  recognised: [{ path: SIX[0]!, status: 401 }, { path: SIX[2]!, status: 401 }],
+  ui: { bUrlPath: "/login", bDashboard: 0, bKpiCards: 0, bMarker: false, aDashboard: 0, aKpiCards: 0, aMarker: false }, businessWrites: 0, ...over,
+});
+
+test("the regression's facts: the window must really have been exercised and every security property fails on its own, whatever order the browser cancels its reads in", () => {
+  expect(() => assertWindowExercised(windowFacts())).not.toThrow();
+  const notExercised: Array<[string, WindowFacts]> = [
+    ["PROBE_BLIND", windowFacts({ probeSeesCookie: false })], ["LOGOUT_NOT_COMMITTED", windowFacts({ logoutStatus: 401 })],
+    ["LAYOUT_VERIFICATION", windowFacts({ layout: { status: 401 } })], ["LAYOUT_VERIFICATION", windowFacts({ layout: { dashboardElements: 1 } })], ["LAYOUT_VERIFICATION", windowFacts({ layout: { meCreated: 2 } })], ["LAYOUT_VERIFICATION", windowFacts({ layout: { readsCreated: 1 } })],
+    ["DASHBOARD_VERIFICATION", windowFacts({ dashboard: { status: 204 } })], ["DASHBOARD_VERIFICATION", windowFacts({ dashboard: { dashboardElements: 0 } })], ["DASHBOARD_VERIFICATION", windowFacts({ dashboard: { meCreated: 1 } })],
+    ["DASHBOARD_VERIFICATION", windowFacts({ dashboard: { readsCreated: 1 } })], ["DASHBOARD_VERIFICATION", windowFacts({ dashboard: { otherTabMeCreated: 1 } })],
+    ["COOKIE_NOT_PRESENT_BEFORE", windowFacts({ jarWhileHeld: 0 })], ["COOKIE_NOT_DELETED", windowFacts({ jarAfterLateAnswer: 1 })],
+  ];
+  for (const [code, facts] of notExercised) expect(() => assertWindowExercised(facts), code).toThrow(`H2_WINDOW_NOT_EXERCISED:${code}`);
+
+  expect(() => assertTransitionSafety(outcomeFacts(), SIX)).not.toThrow();
+  const ui = outcomeFacts().ui; const reads = outcomeFacts().reads;
+  expect(() => assertTransitionSafety(outcomeFacts({ reads: [], recognised: [] }), SIX), "every read cancelled before the wire, or none created, is a valid way to be safe").not.toThrow();
+  expect(() => assertTransitionSafety(outcomeFacts({ reads: reads.map(read => ({ ...read, status: null, wireCookie: null })), recognised: [] }), SIX)).not.toThrow();
+  const unsafe: Array<[string, OutcomeFacts]> = [
+    ["OLD_SESSION_NOT_REVOKED", outcomeFacts({ oldSessionStatus: 200 })], ["NEW_SESSION_REVOKED", outcomeFacts({ newSessionStatus: 401 })], ["BROWSER_NOT_ANONYMOUS", outcomeFacts({ browserWithoutCookieStatus: 200 })],
+    ["READ_OUT_OF_SCOPE", outcomeFacts({ reads: [...reads, { method: "GET", path: "/api/v1/warehouses", status: null, wireCookie: null }] })],
+    ["READ_OUT_OF_SCOPE", outcomeFacts({ reads: [{ method: "POST", path: SIX[0]!, status: null, wireCookie: null }] })],
+    ["READ_REPEATED", outcomeFacts({ reads: [...reads, { method: "GET", path: SIX[0]!, status: null, wireCookie: null }] })],
+    ["UNAUTHENTICATED_SUCCESS", outcomeFacts({ reads: [{ method: "GET", path: SIX[3]!, status: 200, wireCookie: false }] })],
+    ["UNAUTHENTICATED_SUCCESS", outcomeFacts({ reads: [{ method: "GET", path: SIX[3]!, status: 204, wireCookie: false }] })],
+    ["UNEXPECTED_STATUS", outcomeFacts({ reads: [{ method: "GET", path: SIX[3]!, status: 500, wireCookie: false }] })],
+    ["UNEXPECTED_STATUS", outcomeFacts({ reads: [{ method: "GET", path: SIX[3]!, status: 403, wireCookie: false }] })],
+    ["CREDENTIAL_ON_WIRE", outcomeFacts({ reads: [{ method: "GET", path: SIX[0]!, status: 401, wireCookie: true }], recognised: [{ path: SIX[0]!, status: 401 }] })],
+    ["CREDENTIAL_ON_WIRE", outcomeFacts({ reads: [{ method: "GET", path: SIX[0]!, status: 401, wireCookie: null }], recognised: [{ path: SIX[0]!, status: 401 }] })],
+    ["TOLERANCE_MISMATCH", outcomeFacts({ recognised: [{ path: SIX[0]!, status: 401 }] })],
+    ["TOLERANCE_MISMATCH", outcomeFacts({ recognised: [...outcomeFacts().recognised, { path: SIX[4]!, status: 401 }] })],
+    ["VIEW_NOT_WITHDRAWN", outcomeFacts({ ui: { ...ui, bUrlPath: "/dashboard" } })], ["VIEW_NOT_WITHDRAWN", outcomeFacts({ ui: { ...ui, bDashboard: 1 } })], ["VIEW_NOT_WITHDRAWN", outcomeFacts({ ui: { ...ui, bMarker: true } })],
+    ["IDENTITY_ADOPTED", outcomeFacts({ ui: { ...ui, aDashboard: 1 } })], ["IDENTITY_ADOPTED", outcomeFacts({ ui: { ...ui, aMarker: true } })],
+    ["DATA_IN_UI", outcomeFacts({ ui: { ...ui, bKpiCards: 1 } })], ["DATA_IN_UI", outcomeFacts({ ui: { ...ui, aKpiCards: 2 } })],
+    ["BUSINESS_WRITE", outcomeFacts({ businessWrites: 1 })],
+  ];
+  for (const [code, facts] of unsafe) expect(() => assertTransitionSafety(facts, SIX), code).toThrow(`H2_TRANSITION_UNSAFE:${code}`);
+});
+
+test("the permanent regression keeps its causal order and its evidence: no literal facts, no timers, the window opened after the cause and closed before the verdict, and the scenario that releases a late logout waits for its dashboards", () => {
+  const source = readFileSync(join(__dirname, "../no-write/session-h2-logout.no-write.spec.ts"), "utf8").replace(/\r\n/g, "\n");
+  const start = source.indexOf(`test("@no-write H-2 regression:`), end = source.indexOf(`test("@no-write H-2 login and logout contend`);
+  expect(start).toBeGreaterThan(0); expect(end).toBeGreaterThan(start);
+  const body = source.slice(start, end);
+  const order = ["holdLogout.release()", "assertWindowExercised(", `transition.open("H2_LATE_LOGOUT_DASHBOARD_READS", other)`, "holdDashboard.release()", "traffic.settled()", "transition.close()", "assertTransitionSafety(", "revokeSession(second)"].map(text => body.indexOf(text));
+  expect(order.every(index => index > 0), "every step of the interleaving is present").toBe(true);
+  expect(order, "and in the order of the causal chain").toEqual([...order].sort((x, y) => x - y));
+  expect(body.indexOf("barrier.arm(\"GET\", ME_PATH"), "the layout's and the dashboard's verifications are both held").toBeGreaterThan(0);
+  expect(body.split(`barrier.arm("GET", ME_PATH, "headers")`).length - 1, "two held verifications").toBe(2);
+  expect(body, "facts come from observation, never from a literal").not.toMatch(/\b(probeSeesCookie|logoutStatus|jarWhileHeld|jarAfterLateAnswer|oldSessionStatus|newSessionStatus|browserWithoutCookieStatus|businessWrites|windowFacts|outcome)\s*[:=]\s*(true|false|\d+|\[\s*\])/);
+  expect(source, "no timer and no idle heuristic anywhere in the file").not.toMatch(/waitForTimeout|networkidle|(?<!test\.)setTimeout/);
+  expect(body, "the regression runs with the guard's default rules: no relaxed mode, no probe override, no routes of its own").not.toMatch(/relaxed\.|transitionProbe|\.probe\s*=|page\.route|context\.route/);
+  const established = source.slice(source.indexOf(`test("@no-write H-2 a login in another tab while a logout is still unanswered survives it`), start);
+  const fixtures = readFileSync(join(__dirname, "../../fixtures/barrier-fixtures.ts"), "utf8").replace(/\r\n/g, "\n");
+  const handler = [fixtures.indexOf("transition.claim(response, path)"), fixtures.indexOf("transition.judge(claim, response, facts, policy, blocked)"), fixtures.indexOf("assessResponse(facts, policy)")];
+  expect(handler.every((index, position, all) => index > 0 && (position === 0 || index > all[position - 1]!)), "an answer of an open window is judged by it before the ordinary rule").toBe(true);
+  expect([fixtures.indexOf("await transition.finish(blocked)"), fixtures.indexOf("assertNoWriteViolations(blocked.filter")].every((index, position, all) => index > 0 && (position === 0 || index > all[position - 1]!)),
+    "the teardown of the guarded fixture finishes the window (judgments awaited, a window left open recorded) before it asserts").toBe(true);
+  expect(fixtures, "the tolerated statuses of the fixture are exactly what they were").toContain("const tolerated = [...(authApi ? [401, 409, 503] : []), ...(relaxed.forbidden ? [403] : [])];");
+  expect([established.indexOf("dashboardReady(page, traffic)"), established.indexOf("dashboardReady(other, otherTraffic)"), established.indexOf("holdLogout.release()")].every((index, position, all) => index > 0 && (position === 0 || index > all[position - 1]!)),
+    "the established-session scenario waits for both dashboards before it releases the late answer").toBe(true);
 });

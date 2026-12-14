@@ -2,9 +2,11 @@ import type { BrowserContext, Page } from "@playwright/test";
 import { getQaCredentials } from "../../fixtures/qa-users";
 import { BARRIER_USE, expect, relaxed, test } from "../../fixtures/barrier-fixtures";
 import { requireIsolatedQa } from "../../guards/environment.guard";
+import { TRANSITION_SCENARIOS } from "../../guards/network-write.guard";
 import type { BarrierProxy, Seen } from "../../helpers/barrier-proxy";
 import { browserSession, qaRequest, status, type QaSession } from "../../helpers/session-http";
 import { closeFromMenu, fillLogin, marker, sessionCookies, signInUi, submitLogin, type Credentials } from "../../helpers/session-ui";
+import { assertTransitionSafety, assertWindowExercised, dashboardReady, PageTraffic, type OutcomeFacts, type WindowFacts } from "../../helpers/h2-transition";
 
 // SEC-SESSION-1D, gate H-2 (login and logout concurrent in the real browser): real cookies, the real server and the barrier proxy that
 // withholds what the browser receives AFTER the server has committed. The cookie jar is shared by every tab, and a logout answer carries
@@ -13,9 +15,15 @@ import { closeFromMenu, fillLogin, marker, sessionCookies, signInUi, submitLogin
 // that the browser ends anonymous (never operating as the old or the new identity) and that no tab shows a view of an identity it was
 // not asked to adopt. Deterministic: every wait is a promise or an observed state, never a timer. Only statuses, counts and booleans
 // are compared and the session credentials live in memory only.
+// SEC-HEADERS-1 T4: a dashboard that has just been mounted is still travelling (its own `auth/me`, then its protected reads) when the URL already says
+// /dashboard. A scenario that RELEASES a held logout answer must therefore say which of two things it verifies: (1) the effect of the late answer on a
+// session that is already established (the scenarios below wait for the dashboard's initial reads to end, successfully, before releasing it), or
+// (2) the race during the dashboard's initialisation, which is the permanent regression at the end of this file (an exact, contextual interleaving).
 const ITERATIONS = 100;
 const LOGIN = "/api/v1/auth/login";
 const LOGOUT = "/api/v1/auth/logout";
+const ME_PATH = "/api/v1/auth/me";
+const DASHBOARD_READS: readonly string[] = TRANSITION_SCENARIOS.H2_LATE_LOGOUT_DASHBOARD_READS;
 const LOCK_KEY = "erp_pos_session:erp-qa.localhost";   // the name AuthService gives its lock: the marker key of the host
 test.use(BARRIER_USE);
 
@@ -121,8 +129,10 @@ test("@no-write H-2 logout followed by a new login: the new session is untouched
 });
 
 test("@no-write H-2 a login in another tab while a logout is still unanswered survives it: the late answer deletes only the cookie, the stale view is withdrawn at the next verification", async ({ page, context, barrier }) => {
+  const traffic = new PageTraffic(page, "A");              // registered before the first request of the scenario
   await signInUi(page, credentials());
   await expect(page).toHaveURL(/\/dashboard$/);
+  await dashboardReady(page, traffic);                     // the initial reads of A's dashboard ended successfully: nothing of A is still travelling when it logs out
   const old = await browserSession(page);
   expect(old).not.toBeNull();
   const holdLogout = barrier.arm("POST", LOGOUT, "headers");
@@ -130,11 +140,13 @@ test("@no-write H-2 a login in another tab while a logout is still unanswered su
   expect((await holdLogout.arrived).status, "the server revoked the old session; its answer is held").toBe(204);
   expect(await status("/api/v1/auth/me", old!)).toBe(401);
   const other = await context.newPage();
+  const otherTraffic = new PageTraffic(other, "B");
   await other.goto("/login");
   await expect.poll(() => marker(other, "erp_pos_logout_pending:"), { message: "the other tab learned that the closure is moot (the credential is already dead)" }).toBeNull();
   await fillLogin(other, credentials());
   await submitLogin(other);
   await expect(other).toHaveURL(/\/dashboard$/);           // the new session is installed in the other tab
+  await dashboardReady(other, otherTraffic);               // ... and its dashboard finished its initial reads (all succeeded, with the credential) before the old answer is released
   const fresh = await browserSession(other);
   expect(fresh).not.toBeNull();
   await expect(page.locator("app-dashboard")).toHaveCount(0);   // the tab that closed does not adopt it
@@ -150,6 +162,81 @@ test("@no-write H-2 a login in another tab while a logout is still unanswered su
   await expect(page.locator("app-dashboard")).toHaveCount(0);
   await revokeSession(fresh!);
   expect(businessWrites(barrier)).toEqual([]);
+});
+
+test("@no-write H-2 regression: a late logout answer deletes the cookie while the new session's dashboard verification is answered but undelivered, its first reads leave without credential and are refused, and the stale view is withdrawn", async ({ page, context, barrier, transition }, testInfo) => {
+  const a = new PageTraffic(page, "A");
+  let b: PageTraffic | null = null;
+  let second: QaSession | null = null;
+  try {
+    // 1. The old session, in tab A, with its own dashboard fully loaded: nothing of A can interleave, and its reads show that the wire evidence sees the cookie.
+    await signInUi(page, credentials());
+    await expect(page).toHaveURL(/\/dashboard$/);
+    await dashboardReady(page, a);
+    const probeSeesCookie = a.reads().length > 0 && a.reads().every(read => read.wireCookie === true);
+    const old = await browserSession(page);
+    expect(old).not.toBeNull();
+    // 2. Its logout: the server revokes the session; the answer (`Max-Age=0`) is held.
+    const holdLogout = barrier.arm("POST", LOGOUT, "headers");
+    await closeFromMenu(page);
+    const logoutStatus = (await holdLogout.arrived).status;
+    expect(await status(ME_PATH, old!), "the server revoked the old session").toBe(401);
+    // 3. Tab B logs in. The FIRST `auth/me` of the new session is the layout's verification (the roleGuard does not verify for /dashboard): while it is held
+    //    the dashboard does not exist. Provenance is shown by states (tab, dashboard present or not, `auth/me` created by each tab, reads created), not by order alone.
+    const other = await context.newPage();
+    const traffic = new PageTraffic(other, "B"); b = traffic;
+    await other.goto("/login");
+    await expect.poll(() => marker(other, "erp_pos_logout_pending:"), { message: "the other tab learned that the closure is moot (the credential is already dead)" }).toBeNull();
+    await fillLogin(other, credentials());
+    const holdLogin = barrier.arm("POST", LOGIN, "headers");
+    const holdLayout = barrier.arm("GET", ME_PATH, "headers");
+    await submitLogin(other);
+    second = asSession(await holdLogin.arrived); holdLogin.release();
+    const layoutSeen = await holdLayout.arrived;
+    const otherMeBefore = a.meCount();
+    const layout = { status: layoutSeen.status, dashboardElements: await other.locator("app-dashboard").count(), meCreated: traffic.meCount(), readsCreated: traffic.reads().length };
+    // 4. Armed only now (the layout's answer is held, so the dashboard cannot have asked yet) and before that answer is released: the next `auth/me` is the dashboard's own.
+    const holdDashboard = barrier.arm("GET", ME_PATH, "headers");
+    holdLayout.release();
+    const dashboardSeen = await holdDashboard.arrived;       // the server answered 200 with the cookie; the answer is held before the page receives it
+    const dashboard = { status: dashboardSeen.status, dashboardElements: await other.locator("app-dashboard").count(), meCreated: traffic.meCount(),
+      readsCreated: traffic.reads().length, otherTabMeCreated: a.meCount() - otherMeBefore };
+    const jarWhileHeld = await jarSize(context);
+    // 5. The old logout answer arrives now: the shared cookie disappears while the dashboard's verification is still undelivered.
+    holdLogout.release();
+    await expect.poll(() => jarSize(context), { message: "the late answer deleted the new cookie locally" }).toBe(0);
+    const windowFacts: WindowFacts = { probeSeesCookie, logoutStatus, layout, dashboard, jarWhileHeld, jarAfterLateAnswer: await jarSize(context) };
+    assertWindowExercised(windowFacts);                      // otherwise this run proved nothing about the window
+    // 6. The contextual window opens only now (a logout answer was delivered and the cookie is gone) and is bound to this tab; then the held answer is delivered.
+    await transition.open("H2_LATE_LOGOUT_DASHBOARD_READS", other);
+    const releasedAt = traffic.exchanges.length;
+    holdDashboard.release();
+    // 7. The product may ask for its reads (without credential: the server must refuse) or withdraw the view first, cancelling them: both are safe; a stall is neither.
+    await traffic.when(() => traffic.reads(releasedAt).length > 0 || new URL(other.url()).pathname === "/login", "after the release the tab neither asked for reads nor was withdrawn");
+    await expect(other).toHaveURL(/\/login$/);
+    await traffic.settled();
+    transition.close();
+    // 8. What happened, from the evidence of the tab (not from what Playwright says it cancelled) and of the real server.
+    const reads = traffic.reads(releasedAt).map(read => ({ method: read.method, path: read.path, status: read.state === "answered" ? read.status ?? null : null, wireCookie: read.wireCookie ?? null }));
+    const outcome: OutcomeFacts = {
+      oldSessionStatus: await status(ME_PATH, old!), newSessionStatus: await status(ME_PATH, second), browserWithoutCookieStatus: await meFromBrowser(other),
+      reads, recognised: transition.recognised.map(entry => ({ path: entry.path, status: entry.status })),
+      ui: { bUrlPath: new URL(other.url()).pathname, bDashboard: await other.locator("app-dashboard").count(), bKpiCards: await other.locator(".kpi-card").count(), bMarker: (await marker(other)) !== null,
+        aDashboard: await page.locator("app-dashboard").count(), aKpiCards: await page.locator(".kpi-card").count(), aMarker: (await marker(page)) !== null },
+      businessWrites: businessWrites(barrier).length,
+    };
+    assertTransitionSafety(outcome, DASHBOARD_READS);
+    testInfo.annotations.push({ type: "h2-transition", description: `reads=${reads.length} answered401=${reads.filter(read => read.status === 401).length} cancelled=${reads.filter(read => read.status === null).length} recognised=${outcome.recognised.length}` });
+    await revokeSession(second);
+    second = null;
+  } catch (error) {
+    // The runner publishes the first line of the message: it names the failed property and the traffic of the tab (safe routes, statuses and booleans only).
+    const first = String((error as Error).message ?? error).split("\n")[0].slice(0, 170);
+    throw new Error(`${first} | ${(b ?? a).describe(250)}`);
+  } finally {
+    transition.close();
+    if (second) await qaRequest(LOGOUT, { method: "POST", session: second }).catch(() => undefined);
+  }
 });
 
 test("@no-write H-2 login and logout contend for the session lock across tabs: the login of another identity is never adopted, and the old answer never ends its session", async ({ page, context, barrier }) => {

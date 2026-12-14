@@ -1,5 +1,14 @@
 # Change Control - InkToy ERP/POS
 
+## SEC-HEADERS-1 — T4: corrección del arnés H-2 y regresión de concurrencia (2026-12-13)
+
+- Base `fe29719562f5d1bc4891a02f3e6375438d7c22b5` (PR #97 integrado), rama `fix/sec-headers-1-t4-diagnostics`. Sin staging, commit, push, PR, merge ni ejecución remota. Sin cambios en código productivo, backend, Auth, guards, `LayoutComponent`, `DashboardComponent`, CSP, Nginx ni PDF.
+- Origen: la CI posmerge del PR #97 (run `49158178557`, `e2e-auth`) falló en la prueba 3 de `session-h2-logout.no-write.spec.ts`. Se instrumentó el guardia (diagnósticos acotados y sin material sensible) y una campaña diagnóstica determinista **reprodujo el mecanismo** 3/3: una respuesta de logout tardía borra la cookie compartida mientras la verificación `auth/me` del tablero de la sesión nueva está respondida pero sin entregar; sus lecturas salen sin credencial, reciben 401 o se cancelan, y la vista se retira. Veredicto aceptado: `MECHANISM_REPRODUCED — HISTORICAL_INCIDENT_UNATTRIBUTED`.
+- Cambios (solo `frontend/e2e`): (1) instrumentación conservada; (2) la prueba 3 espera por eventos a que los tableros de A y B terminen sus lecturas antes de liberar el logout retenido (título y aserciones intactos); (3) regresión permanente del intercalado en el gate H-2; (4) `TransitionGuard`: tratamiento **contextual** del 401 (escenario, pestaña, GET, seis rutas, primera respuesta, solicitud creada en la ventana, cookie ausente en el cable, cabeceras válidas, precondición de logout entregado y cookie ausente), sin ampliar tolerancias ni modos generales; (5) 8 pruebas de seguridad nuevas (SAFETY 23 → 31) y la regresión (hypotheses 18 → 19); (6) archivo nuevo `frontend/e2e/helpers/h2-transition.ts`, compartido por el escenario y los controles negativos.
+- Distinciones: mecanismo reproducido ≠ defecto de secuenciación del arnés ≠ corrección ≠ regresión permanente ≠ causa histórica de la CI, que **sigue sin atribuirse**. Que la nueva QA pase no explica el fallo del run `49158178557`.
+- Riesgo residual identificado (sin corregir): la sesión nueva permanece viva en el servidor tras perder su cookie hasta caducar. No se tocó el contrato de SEC-SESSION-1D.
+- Detalle, garantías y controles negativos en [QA de SEC-HEADERS-1](../qa/SEC_HEADERS_1_QA.md). Gates remotos (CI del PR y de master) pendientes; no es CLOSED.
+
 ## SEC-HEADERS-1 — CSP y cabeceras de seguridad (2026-12-13)
 
 - Base `bcd80f5bf68e407032071eea3fddd95c238b4345`, rama local `feat/sec-headers-1`. Sin staging, commit, push ni PR. Sin cambios en `src/main` del backend, `SecurityConfig`, filtros de seguridad, Auth, comercial, DB/Flyway, contratos REST, Storefront, dependencias ni protecciones.
