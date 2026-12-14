@@ -1,5 +1,13 @@
 # Change Control - InkToy ERP/POS
 
+## SEC-HEADERS-1 — cierre T4 y regularización documental (2026-12-14)
+
+- Estado: **CLOSED_WITH_ACCEPTED_RESIDUAL**, autorizado expresamente por el usuario. SHA técnico integrado `fef3e7fe8c8f620548298f11583fdc314a5e4a09` (PR #100, base `82ca83f`). Cambio solo documental en esta entrada; sin cambios funcionales. No habilita producción ni declara conformidad ASVS/NIST.
+- Fase completa: CSP y cabeceras de seguridad (PR #97 `fe29719`); regresión determinista H-2 y arnés (PR #98 `7f423c3`); sincronización causal del logout y juicios asíncronos de la ventana (PR #99 `82ca83f`); caché verificada de Maven (PR #100 `fef3e7f`). Las tres CI posmerge de #97–#99 fallaron (Auth en #97 y #98, causa histórica sin atribuir en el primero; bootstrap Maven con HTTP 429 en #99, dos intentos del mismo run) y se conservan; el incidente HTTP 429 (origen no determinado) motivó la reevaluación de la caché diferida en CI-RESILIENCE-2A-OBS-RETIRE.
+- Evidencia real de la caché: guardado satisfactorio y reutilización efectiva del ZIP verificado en el PR #100 y en la posmerge de `master` (una descarga en frío por ejecución; `e2e-auth` y `e2e-commercial` con 0 descargas). T4 PASS con la CI posmerge 49380089626 (success, intento 1): Safety 36, hipótesis H-1/H-2 19, Auth 5 + setup 1, Commercial 10/10, Nginx real, `qa:selftest` 263 pruebas (262 aprobadas, 1 omitida: control de propietario ajeno, solo ejercitable como root). Sin rerun excepcional.
+- Aceptación residual solo para integración y cierre de SEC-HEADERS-1 (detalle en [CURRENT_STATUS](CURRENT_STATUS.md)); PREPROD-GATE-1 conserva todas sus obligaciones. Siguiente fase, SEC-SESSION-2, pendiente de autorización.
+- Detalle: [QA de SEC-HEADERS-1](../qa/SEC_HEADERS_1_QA.md) y [QA de la caché verificada](../qa/SEC_HEADERS_1_T4_MAVEN_CACHE_QA.md). Respaldo externo `SEC-HEADERS-1-COMPLETE-CLOSEOUT`.
+
 ## SEC-HEADERS-1 — T4: caché verificada de Maven en el CI (2026-12-14)
 
 - Base `82ca83f1a840cdd04cdb28744f9040fe84cc7e98` (PR #99 integrado), rama `fix/sec-headers-1-t4-maven-cache` (creada localmente; única operación Git de la tarea). Sin staging, commit, push, PR, merge, reruns ni ejecuciones remotas. Sin cambios en código productivo Angular/Spring, PostgreSQL/Flyway, Auth, CSP/Nginx, PDF, Storefront, dependencias del proyecto, versiones ni checksums de Maven (3.9.14, Wrapper 3.3.4), presupuestos de descarga, permisos, required checks ni protecciones de `master`.

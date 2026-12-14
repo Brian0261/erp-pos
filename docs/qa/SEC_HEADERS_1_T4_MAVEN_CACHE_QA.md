@@ -1,10 +1,8 @@
 # SEC-HEADERS-1 T4 · Caché verificada de Maven (alternativa B) — QA del candidato
 
-Base `82ca83f1a840cdd04cdb28744f9040fe84cc7e98` (`master`, PR #99 integrado), rama local `fix/sec-headers-1-t4-maven-cache`.
-Candidato sin staging, commit, push ni PR; sin reruns ni ejecuciones remotas. **No es CLOSED ni READY_FOR_MERGE**: exige las
-operaciones Git autorizadas, la CI oficial con los cuatro required checks y una CI posmerge completa sobre el SHA nuevo.
-SEC-HEADERS-1 T4 **no está cerrada** y SEC-SESSION-2 no se inició. Respaldo y manifiesto:
-`C:/Users/USUARIO/InkToyBackups/SEC-HEADERS-1-T4-MAVEN-CACHE`.
+Base `82ca83f1a840cdd04cdb28744f9040fe84cc7e98` (`master`, PR #99 integrado), rama `fix/sec-headers-1-t4-maven-cache`.
+**Integrado el 2026-12-14 en el PR #100** (head `c47bdab1d03209d623225a52c8d3ce07d9877d49`, SHA técnico `fef3e7fe8c8f620548298f11583fdc314a5e4a09`); CI posmerge 49380089626 en success: **T4 PASS** y SEC-HEADERS-1 `CLOSED_WITH_ACCEPTED_RESIDUAL`. Las secciones 1 a 13 describen el candidato local previo al commit; los resultados reales de CI están en la sección 14. SEC-SESSION-2 no se inició.
+Respaldos: `C:/Users/USUARIO/InkToyBackups/SEC-HEADERS-1-T4-MAVEN-CACHE` (candidato) y `SEC-HEADERS-1-COMPLETE-CLOSEOUT` (cierre).
 
 ## 1. Origen y diagnóstico
 
@@ -316,10 +314,30 @@ vive en el adendo del respaldo nuevo.
    falla en cerrado y de forma visible, solo en CI.
 8. Un PR desde un fork puede carecer de permiso de escritura de caché: warning y descarga como hoy.
 
-Pendientes tras este candidato: staging, commit, push y PR correctivo autorizados; CI oficial con los cuatro checks; revisión;
-merge autorizado; CI posmerge completa sobre el SHA nuevo que demuestre que `e2e-commercial` **se ejecutó** de verdad. El run
-`49224292027` conserva sus dos intentos fallidos. La regularización documental de SEC-HEADERS-1 (CURRENT_STATUS, CHANGE_CONTROL,
-DECISIONS_LOG D-025, QA) y el respaldo `SEC-HEADERS-1-COMPLETE-CLOSEOUT` siguen pendientes y no forman parte de esta tarea. Las
-obligaciones de PREPROD-GATE-1 (TLS real, HSTS, redirección HTTP→HTTPS, responsabilidad del perímetro, cabeceras reenviadas
-confiables, ausencia de duplicados, Firefox y Safari, impresoras físicas, humo combinado navegador/Nginx/backend real, C3-A
-concluyente, regímenes de rollback B y C y separación efectiva de hosts con Storefront) no cambian.
+Pendientes tras el candidato (**resueltos el 2026-12-14**, véase la sección 14): publicación, CI oficial con los cuatro checks, revisión, merge autorizado y CI posmerge sobre el SHA nuevo. El run `49224292027` conserva sus dos intentos fallidos. Las obligaciones de PREPROD-GATE-1 (TLS real, HSTS, redirección HTTP→HTTPS, responsabilidad del perímetro, cabeceras reenviadas confiables, ausencia de duplicados, Firefox y Safari, impresoras físicas, humo combinado navegador/Nginx/backend real, C3-A concluyente, regímenes de rollback B y C y separación efectiva de hosts con Storefront) no cambian.
+
+## 14. Resultados de CI oficial (premerge y posmerge, 2026-12-14)
+
+**PR #100**: head `c47bdab1d03209d623225a52c8d3ce07d9877d49`, base `82ca83f`, CI premerge 49378008107 (success, intento 1), Qodana en success, Codex completado sin hallazgos sobre ese SHA (no es una auditoría de seguridad independiente), cero conversaciones, `CLEAN`/`MERGEABLE`, protecciones intactas; squash merge con `--match-head-commit`, SHA técnico `fef3e7fe8c8f620548298f11583fdc314a5e4a09` (árbol idéntico al candidato). **Posmerge**: run 49380089626 (push a `master`, `full`, intento 1) en success. No se usó el rerun focal excepcional.
+
+Gates efectivos (idénticos en la CI del PR #100 y en la posmerge sobre `fef3e7f`): `backend`, `frontend`, `e2e-auth` y `e2e-commercial` en success; paso «Verify security headers on real Nginx» en success; Auth `5 PASS / 0 FAIL / 0 SKIPPED; setup 1 PASS; safety 36 PASS; hypotheses 19 PASS` (H-1 y H-2, con la regresión permanente de H-2 dentro del inventario del gate; el log oficial agrega el total y no la nombra por separado); Commercial `10/10 tests PASS`; limpieza de los entornos aislados PASS en ambos gates. `qa:selftest` (frontend): **263 pruebas, 262 aprobadas, 1 omitida, 0 fallidas** en cada ejecución; la única omisión es el control de propietario ajeno de las autopruebas de Maven, que exige root y fue acreditado localmente (72/72 en Ubuntu 24.04 y 26.04 como root); **no se presenta como ejecutado en CI**.
+
+### Evidencia real de la caché por job
+
+| Ejecución | Job | Restore (servicio de GitHub) | Eventos `archive` | Descargas de la distribución | Guardado |
+| --- | --- | --- | --- | --- | --- |
+| PR #100 (`refs/pull/100/merge`) | `backend` | `Cache not found` (sin entrada) | `absent` → `stored` | 1 (HTTP 200, intento 1) | `Cache saved` con la clave exacta |
+| PR #100 | `e2e-auth` | restaurada con la clave exacta | `reused` | 0 | omitido (`cache-hit` exacto) |
+| PR #100 | `e2e-commercial` | restaurada con la clave exacta | `reused` | 0 | omitido (`cache-hit` exacto) |
+| Posmerge `master` (`fef3e7f`) | `backend` | `Cache not found` (el ámbito de PR no es visible) | `absent` → `stored` | 1 (HTTP 200, intento 1) | `Cache saved` (`refs/heads/master`) |
+| Posmerge `master` | `e2e-auth` | restaurada con la clave exacta | `reused` | 0 | omitido |
+| Posmerge `master` | `e2e-commercial` | restaurada con la clave exacta | `reused` | 0 | omitido |
+
+En los seis jobs: `integrity verified`, `extraction complete`, `availability ready`, bootstrap correcto y pruebas posteriores ejecutadas y aprobadas; ningún evento `rejected` ni `store_failed`. El `cache hit` posterior de `backend` en cada ejecución es la **instalación privada del Wrapper** (evento `cache hit`), distinto del `cache-hit` del servicio de GitHub y de la reutilización del ZIP (`archive reused`); aquí se observaron los tres hechos por separado. Existen dos entradas de caché de ≈ 9,3 MB (`refs/heads/master` y `refs/pull/100/merge`) con la misma clave. Reutilización remota efectiva observada en las dos ejecuciones; la caché fría de `master` costó una sola descarga, como se había previsto.
+
+### Lectura y límites
+
+- Se acreditó guardado satisfactorio de una entrada válida **y** reutilización efectiva del ZIP en CI, en el PR y en `master`. La entrada del PR no fue visible desde `master` (ámbitos distintos), como se había previsto; `master` quedó con su propia entrada.
+- Las autopruebas de Maven de CI: 71 aprobadas y 1 omitida (propietario ajeno) de las 72; las 72 pasaron como root en Ubuntu 24.04 y 26.04 en local.
+- No observado: comportamiento ante una entrada remota corrupta, evicción real, fallo del servicio de caché ni dos guardados simultáneos de la misma clave. Siguen siendo riesgos aceptados y, por tanto, **no** se presentan como validados. La caché fría no elimina el HTTP 429: solo lo evita cuando existe una copia válida.
+- Los runs 49158178557, 49191277823 y 49224292027 se conservan como históricamente fallidos.
