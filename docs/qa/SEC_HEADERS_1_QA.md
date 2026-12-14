@@ -2,6 +2,8 @@
 
 ## Estado y alcance
 
+> **Actualización de cierre (2026-12-14): SEC-HEADERS-1 está `CLOSED_WITH_ACCEPTED_RESIDUAL`** (autorizado expresamente; no habilita producción ni declara conformidad ASVS/NIST). Los resultados de la CI oficial están en la sección «Cierre: CI oficial y T4». Lo que sigue describe el candidato local previo al commit y es **histórico**.
+
 Candidato local en la rama `feat/sec-headers-1` (base `master` `bcd80f5bf68e407032071eea3fddd95c238b4345`). Sin staging, commit, push ni PR. Este documento refleja el candidato tras la **corrección focal precommit**: `worker-src` vuelve a `'none'` (el candidato anterior llevaba `worker-src blob:`, una desviación que no estaba en el plan aprobado ni fue ratificada, y que se eliminó con evidencia en lugar de aceptarse).
 
 **Veredicto local: READY_FOR_COMMIT.** Las garantías locales están acreditadas y no queda ninguna decisión de seguridad pendiente: las excepciones de la política son las del plan aprobado (`'unsafe-inline'` solo en `style-src` y `blob:` en `connect-src` y `frame-src`) y no hay ninguna excepción adicional. No es READY_FOR_MERGE ni CLOSED, quedan gates remotos, no habilita producción y no declara conformidad ASVS ni NIST. **CSP reduce la superficie de XSS e inyección; no la elimina.** La aceptación de los riesgos residuales para producción corresponde a PREPROD-GATE-1.
@@ -320,7 +322,20 @@ Evidencia sobre el candidato congelado (blobs de los seis archivos idénticos an
 
 **Riesgos residuales:** la causa histórica de los dos fallos de CI sigue sin confirmarse; la confianza se apoya en controles deterministas y en el gate oficial, no en repeticiones aleatorias; el comportamiento en el runner Linux de CI se verá solo en la CI del PR y en la posmerge. El riesgo residual de la sesión nueva viva en el servidor (SEC-SESSION-1D) no cambia.
 
-## Gates pendientes y límites
+## Cierre: CI oficial y T4 (2026-12-14)
+
+| PR | Head publicado | SHA integrado en `master` | CI premerge (PR) | CI posmerge (push a `master`) |
+| --- | --- | --- | --- | --- |
+| #97 | `f64b7e33d2634fe1df08dc08d207689a09d18427` | `fe29719562f5d1bc4891a02f3e6375438d7c22b5` | 49152685762 (success) | 49158178557 (failure: gate Auth, prueba 3 de H-2; causa sin atribuir) |
+| #98 | `2f5ebd63515b25e32b603aef8a8a049a95311383` | `7f423c37c74e0c9d1f3ae33ae2b44539eeaa16d3` | 49189542908 (success) | 49191277823 (failure: `QA_TRANSITION_NO_LOGOUT_ANSWER`; corregido en #99) |
+| #99 | `875c8fb6ba7f20d6e4b5cafb149f27b0d6f75475` | `82ca83f1a840cdd04cdb28744f9040fe84cc7e98` | 49222864874 (success) | 49224292027 (failure en los intentos 1 y 2: bootstrap de Maven de `e2e-commercial` con HTTP 429; Commercial no se ejecutó) |
+| #100 | `c47bdab1d03209d623225a52c8d3ce07d9877d49` | `fef3e7fe8c8f620548298f11583fdc314a5e4a09` | 49378008107 (success) | 49380089626 (success, intento 1, sin rerun) |
+
+Gates efectivos (idénticos en la CI del PR #100 y en la posmerge sobre `fef3e7f`): `backend`, `frontend`, `e2e-auth` y `e2e-commercial` en success; paso «Verify security headers on real Nginx» en success; Auth `5 PASS / 0 FAIL / 0 SKIPPED; setup 1 PASS; safety 36 PASS; hypotheses 19 PASS` (H-1 y H-2, con la regresión permanente de H-2 dentro del inventario del gate; el log oficial agrega el total y no la nombra por separado); Commercial `10/10 tests PASS`; limpieza de los entornos aislados PASS en ambos gates. `qa:selftest` (frontend): **263 pruebas, 262 aprobadas, 1 omitida, 0 fallidas** en cada ejecución; la única omisión es el control de propietario ajeno de las autopruebas de Maven, que exige root y fue acreditado localmente (72/72 en Ubuntu 24.04 y 26.04 como root); **no se presenta como ejecutado en CI**.
+
+**T4 PASS:** CI posmerge 49380089626 sobre el SHA técnico `fef3e7fe8c8f620548298f11583fdc314a5e4a09` (push a `master`, clasificación `full`, resultado global success), con Commercial efectivamente ejecutado. El run 49224292027 mantiene sus dos intentos fallidos y no se reejecutó. Revisión de Codex completada sobre `c47bdab` sin hallazgos (no constituye una auditoría de seguridad independiente), Qodana en success, cero conversaciones, protecciones intactas. La evidencia de la caché de Maven está en [la QA de la caché verificada](SEC_HEADERS_1_T4_MAVEN_CACHE_QA.md). Riesgos residuales aceptados solo para integración y cierre: ver [CURRENT_STATUS](../ai/CURRENT_STATUS.md). PREPROD-GATE-1 conserva todas sus obligaciones.
+
+## Gates pendientes y límites (históricos; resueltos o trasladados en el cierre de 2026-12-14)
 
 - **Remotos:** push y PR autorizados por separado, CI oficial con los cuatro required checks (incluido el paso nuevo), revisión y verificación posmerge. CI verde no autoriza merge.
 - **PREPROD-GATE-1:** TLS, HSTS (sin `includeSubDomains` ni `preload` automáticos), redirección HTTP→HTTPS, responsabilidad y duplicados del perímetro, cabeceras reenviadas confiables, Firefox, Safari, impresoras físicas y humo combinado con el backend real.
