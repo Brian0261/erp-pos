@@ -218,6 +218,48 @@ Archivo ya ratificado por el usuario: `frontend/e2e/qa/verify-playwright-report.
 | Los errores 400 y 414 de nivel `server` no llevan `no-store` (solo los de `/api/`). | Baja | Ninguna necesaria: no hay datos sensibles. |
 | Dos pruebas de `qa-toolchain` fallan con Node 22.16 del anfitrión (exigen 22.23.4); también fallan sobre un `git archive` del baseline. | Entorno | Ejecutar con la cadena de herramientas verificada. |
 
+## T4 — arnés H-2 y regresión de concurrencia (corrección posmerge, 2026-12-13)
+
+La CI posmerge del PR #97 (run `49158178557`, job `e2e-auth`) falló en la prueba 3 de `session-h2-logout.no-write.spec.ts` con un `QA_NO_WRITE_OR_AUTH_VIOLATION` genérico. Este apartado separa cinco cosas que **no** deben confundirse.
+
+| Concepto | Estado |
+| --- | --- |
+| **Mecanismo de concurrencia reproducido** | Reproducido 3/3 en laboratorio (campaña diagnóstica final): si la respuesta de logout, ya revocada en el servidor, llega tarde y borra la cookie compartida mientras la verificación `GET /auth/me` del propio tablero está respondida pero sin entregar, las seis primeras lecturas del tablero salen sin credencial, el servidor responde 401 (otras se cancelan en el navegador antes de recibir respuesta), la aplicación retira la sesión y vuelve a `/login`. Sin escrituras, sin adopción de identidad. |
+| **Defecto de secuenciación del arnés** | La prueba 3 liberaba la respuesta de logout retenida sin esperar a que el tablero de la sesión nueva terminara sus lecturas iniciales: la ventana de la carrera quedaba abierta de forma no determinista. |
+| **Corrección aplicada** | La prueba 3 (título intacto, todas sus aserciones de seguridad intactas) espera ahora, con eventos y sin temporizadores, a que el tablero de A y el de B alcancen un estado terminal (`dashboardReady`) antes de liberar `holdLogout`. |
+| **Regresión permanente** | Prueba nueva en el gate H-2 que **ejecuta a propósito** la ventana con el proxy de barrera y sin tocar cookies ni simular 401 (secuencia abajo). |
+| **Causa histórica de la CI** | **Sin atribución concluyente.** Que la regresión y la corrección pasen no explica el fallo del run `49158178557`: es una hipótesis compatible, no una causa demostrada. La evidencia del fallo original se conserva. |
+
+### Regresión permanente (gate H-2)
+
+Secuencia determinista (cada paso espera un evento observable, no un tiempo): (1) sesión vieja en la pestaña A con su tablero terminado; (2) logout con la respuesta retenida tras la revocación en el servidor; (3) sesión nueva en la pestaña B; (4) se deja terminar la verificación inicial de `LayoutComponent` (1.ª `auth/me`; `roleGuard` no verifica en `/dashboard`); (5) se retiene la respuesta correcta de la `auth/me` del propio tablero (2.ª); (6) se comprueba que las lecturas del tablero aún no han empezado; (7) se libera la respuesta tardía de logout; (8) se comprueba que la cookie compartida desapareció; (9) se libera la `auth/me` retenida; (10) se observan lecturas, respuestas y cancelaciones; (11) se verifica el comportamiento seguro y el retiro de la vista obsoleta. La identificación de cada `auth/me` se confirma por pestaña y por estados observables, no solo por orden.
+
+Garantías que la prueba afirma con hechos observados (nunca literales): sesión vieja revocada (401); sesión nueva viva en el servidor (200, huérfana hasta su caducidad: riesgo residual ya identificado); navegador sin cookie recibe 401; sin lecturas fuera de las seis rutas, sin repeticiones, sin éxito sin credencial, sin credencial en la red; vista de B retirada (/login, sin tablero, sin marcador, sin tarjetas); sin adopción de identidad en A; sin escrituras comerciales. Si el producto cancelara todas las lecturas sin responder, la prueba lo acepta siempre que la ventana se haya ejercido de verdad; no fuerza ningún 401 ni fija su número (la ejecución oficial registró `reads=6 answered401=3 cancelled=3 recognised=3`).
+
+### Tratamiento contextual del 401 transitorio (`TransitionGuard`)
+
+No se amplía ninguna lista de estados tolerados ni se crea un modo general (`relaxed.reads` no interviene). Un 401 se reconoce como transitorio solo si se cumplen **a la vez**: ventana abierta por el escenario autorizado (`H2_LATE_LOGOUT_DASHBOARD_READS`); solicitud creada con la ventana abierta y en la pestaña de la ventana; GET; una de las seis rutas del escenario; primera respuesta de esa ruta; cookie ausente **en el cable** (`request.headerValue`; la evidencia desconocida nunca cuenta como «sin credencial»); cabeceras de aislamiento válidas; y apertura solo con una respuesta de logout 2xx entregada y la cookie de sesión ausente del jar. Cualquier respuesta sin credencial distinta de 401 se añade a las rechazadas (ni éxito ni 403/500 pasan). El resultado se registra como evidencia (`recognised`), la ventana se cierra antes del veredicto y el teardown espera los juicios pendientes y registra `QA_TRANSITION_WINDOW_OPEN` si quedó abierta. Por defecto sigue siendo fail-closed.
+
+### Controles negativos y mutación focal
+
+Pruebas de seguridad nuevas (SAFETY 23 → 31): 401 fuera de ventana, de otra pestaña, de otra ruta, de una solicitud anterior y reintentos; 403/500/200/404 sin credencial, 401 con cookie o con evidencia desconocida, sondeo que falla, cabeceras de aislamiento ausentes o erróneas, escrituras, ventana abandonada; precondiciones de apertura; evidencia de cable contra un servidor sintético; tráfico de pestaña (respondidas, canceladas y pendientes); matriz de hechos de la regresión (cada propiedad falla por sí sola); y un contrato estático del orden causal del escenario (sin literales de hechos, sin temporizadores, ventana abierta tras la causa y cerrada antes del veredicto). Mutación focal (distinta de las 12 históricas): 56 mutantes (guardia 16, fixture 3, rastreador y aserciones 17, hechos de la ventana 10, escenario 10), 54 muertos por las pruebas de seguridad nuevas; 2 no muertos y justificados: la comprobación de ruta se hace en dos puntos (registro y reconocimiento), por lo que quitar solo uno es redundante y quitar ambos muere; y el filtro de método del reconocimiento es equivalente (el registro solo admite GET y la guardia deniega antes cualquier escritura).
+
+### Resultados locales del candidato congelado
+
+Evidencia sobre el candidato congelado (blobs de los siete archivos verificados idénticos antes y después), entorno efímero y datos sintéticos, Node 22.23.4:
+
+- **Gate Auth oficial completo** (runner `qa-toolchain.mjs launch auth`, 303 s, salida 0): `5 PASS / 0 FAIL / 0 SKIPPED; setup 1 PASS; safety 31 PASS; hypotheses 19 PASS`; aislamiento y limpieza PASS. Identidades preservadas por título: SAFETY 19 del baseline + 4 de la instrumentación + 8 de la regresión = 31 (las 19 históricas intactas); hypotheses 18 + la regresión = 19.
+- **Pasada focal previa** de las dos escenas H-2 modificadas y repetición ×6 en el runner oficial (aislada, solo escenas H-2 tras la fase de seguridad): 12/12 PASS. La regresión registró siempre 6 lecturas, con 2–4 respuestas 401 y el resto cancelado en el navegador (`recognised` coincide con los 401 respondidos): el número de 401 no se fija.
+- **Autopruebas del runner** (Node 22.23.4): `qa-toolchain.test.mjs` 7/7; `verify-playwright-report.test.mjs` 26/26. (Node 22.16 del anfitrión falla 2 pruebas de `qa-toolchain` por entorno, como ya constaba.)
+- **Tipado** (`tsc --noEmit` sobre `frontend/e2e/**/*.ts` con la configuración estricta del repo; el repositorio no tipa `e2e` en su mecanismo): 43 errores preexistentes en HEAD y 43 en el candidato, con el mismo conjunto normalizado (diff vacío): ninguno introducido.
+- **No ejecutado, por no estar afectado:** backend, Vitest, PDF, Nginx, Commercial y campañas históricas.
+
+### Alcance de archivos de esta corrección
+
+Los cinco archivos de la instrumentación (`network-write.guard.ts`, `barrier-fixtures.ts`, `test-fixtures.ts`, `no-write-safety.spec.ts`, `safety-policy.cjs`), `session-h2-logout.no-write.spec.ts` y **un archivo nuevo**, `frontend/e2e/helpers/h2-transition.ts` (rastreador de tráfico por pestaña y afirmaciones puras de hechos): lo comparten el escenario H-2 y los controles negativos de la suite de seguridad, y un archivo de especificación no puede importarse desde otro. Sin código productivo, backend, Auth, guards, `LayoutComponent`, `DashboardComponent`, CSP, Nginx ni PDF.
+
+**Riesgo residual (identificado, no corregido aquí):** la sesión nueva queda viva en el servidor tras perder su cookie hasta su caducidad (contrato de SEC-SESSION-1D intacto). Los escenarios 2, 3A y 4 comparten el patrón «login → URL del tablero → logout»; no hay evidencia de una carrera equivalente allí y no se tocaron.
+
 ## Gates pendientes y límites
 
 - **Remotos:** push y PR autorizados por separado, CI oficial con los cuatro required checks (incluido el paso nuevo), revisión y verificación posmerge. CI verde no autoriza merge.

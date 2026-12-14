@@ -1,7 +1,10 @@
 // Shared pure fail-closed policies; CommonJS also supports Playwright's TS loader.
 const RUN_LABEL = 'inktoy.qa.run';
 // Negative tests of the safety project (the runner fails if one is omitted, skipped or added without updating this number).
-const SAFETY_TESTS = 19;
+// 19 + 4 of SEC-HEADERS-1 T4 (guard diagnostics: rule preserved, safe bounded text, real guard, real isolation fixture)
+// + 8 of the H-2 regression (contextual transitional 401: recognised inside its window, refused outside it, refused inside it for other statuses/wire/headers/writes,
+// window preconditions, wire evidence of the cookie, per-tab traffic and dashboard readiness, the regression's facts, its static causal contract).
+const SAFETY_TESTS = 31;
 const assert = (condition, code) => { if (!condition) throw new Error(code); };
 
 function rejectInherited(env) {
@@ -41,6 +44,7 @@ function verifyResults(report, mode = 'gate') {
   }
   if (mode === 'hypotheses') {
     // SEC-SESSION-1D gates H-1 and H-2: exactly these browser hypotheses, once each, none skipped, retried or added silently.
+    // SEC-HEADERS-1 T4 adds one: the H-2 regression (late logout answer during the dashboard's initialisation), 18 -> 19.
     const titles = new Set([
       '@no-write H-1 the real session cookie is host-only, Secure, HttpOnly and Strict, and it is sent only to the ERP host',
       '@no-write H-2(a) an abort before the headers never applies the cookie (100 of 100)',
@@ -59,6 +63,7 @@ function verifyResults(report, mode = 'gate') {
       '@no-write H-2 a late logout answer deletes a newer session\'s cookie locally, never ends that session on the server, and leaves the browser anonymous (100 of 100)',
       '@no-write H-2 logout followed by a new login: the new session is untouched, the closed credential stays rejected, and a stale tab is withdrawn from its view',
       '@no-write H-2 a login in another tab while a logout is still unanswered survives it: the late answer deletes only the cookie, the stale view is withdrawn at the next verification',
+      '@no-write H-2 regression: a late logout answer deletes the cookie while the new session\'s dashboard verification is answered but undelivered, its first reads leave without credential and are refused, and the stale view is withdrawn',
       '@no-write H-2 login and logout contend for the session lock across tabs: the login of another identity is never adopted, and the old answer never ends its session',
     ]);
     assert(tests.length === titles.size && new Set(tests.map(t => t.title)).size === titles.size
