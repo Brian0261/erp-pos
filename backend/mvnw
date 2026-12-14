@@ -160,7 +160,11 @@ esac
 [ "${#distributionSha256Sum}" -eq 64 ] || die "Maven Wrapper requires a 64-hex SHA-256"
 event() {
   if [ "${INKTOY_MAVEN_CI-}" = 1 ]; then
-    printf 'MAVEN_BOOTSTRAP {"scope":"ci","expectedVersion":"%s","format":"%s","phase":"%s","result":"%s"}\n' "$expected_version" "$format" "$1" "$2" >&2
+    if [ -n "${3-}" ]; then
+      printf 'MAVEN_BOOTSTRAP {"scope":"ci","expectedVersion":"%s","format":"%s","phase":"%s","result":"%s","reason":"%s"}\n' "$expected_version" "$format" "$1" "$2" "$3" >&2
+    else
+      printf 'MAVEN_BOOTSTRAP {"scope":"ci","expectedVersion":"%s","format":"%s","phase":"%s","result":"%s"}\n' "$expected_version" "$format" "$1" "$2" >&2
+    fi
   fi
 }
 if [ "${INKTOY_MAVEN_CI-}" = 1 ]; then
@@ -199,7 +203,7 @@ if ! command -v sha256sum >/dev/null && ! command -v shasum >/dev/null; then
 fi
 mkdir -p -- "${MAVEN_HOME%/*}"
 TMP_DOWNLOAD_DIR="$(mktemp -d "${MAVEN_HOME%/*}/.download.XXXXXXXX")" || die "Cannot stage Maven Wrapper"
-clean() { rm -rf -- "$TMP_DOWNLOAD_DIR"; }
+clean() { rm -rf -- "$TMP_DOWNLOAD_DIR"; [ -z "${store_tmp-}" ] || rm -f -- "$store_tmp"; }
 download_pid=
 # timeout leads its own process group (its pid is the group id). Its final KILL reaches the whole group with GNU
 # coreutils but only the direct child with uutils (the default timeout on Ubuntu 26.04), so a descendant that ignores
@@ -231,7 +235,85 @@ case "${MVNW_PASSWORD:+has-password}" in
 has-password) [ -n "${MVNW_USERNAME-}" ] || MVNW_USERNAME='' MVNW_PASSWORD='' ;;
 esac
 
-if [ "${INKTOY_MAVEN_CI-}" = 1 ]; then
+# CI only. The original archive may come from the GitHub Actions cache (INKTOY_MAVEN_ARCHIVE_DIR). That cache is an
+# availability optimization, never an authority: the SHA-256 pinned in maven-wrapper.properties decides, on a private copy
+# of exactly one expected regular file, before anything is extracted. An extracted distribution, a marker or any other
+# restored file is never used, and any doubt falls back to the authorized download below.
+archive="$TMP_DOWNLOAD_DIR/$distributionUrlName"
+archive_dir=
+archive_reused=0
+store_tmp=
+archive_max=16777216
+archive_event() { event archive "$1" "${2-}"; }
+archive_digest() {
+  if command -v sha256sum >/dev/null; then
+    actual=$(sha256sum < "$1") || return 1
+  else
+    actual=$(shasum -a 256 < "$1") || return 1
+  fi
+  [ "${actual%% *}" = "$distributionSha256Sum" ]
+}
+# Succeeds only for a non-empty regular file of at most 16 MiB.
+archive_size_ok() {
+  size=$(wc -c < "$1" 2>/dev/null | tr -d ' ') || return 1
+  case "$size" in '' | *[!0-9]*) return 1 ;; esac
+  [ "$size" -ge 1 ] && [ "$size" -le "$archive_max" ]
+}
+reuse_archive() {
+  cached="$archive_dir/$distributionUrlName"
+  if [ ! -e "$cached" ] && [ ! -L "$cached" ]; then archive_event absent; return 1; fi
+  if [ ! -f "$cached" ] || [ -L "$cached" ]; then archive_event rejected entry; return 1; fi
+  archive_size_ok "$cached" || { archive_event rejected size; return 1; }
+  # Only the private copy is measured, hashed and extracted, never the path that was checked above.
+  if ! head -c "$((archive_max + 1))" < "$cached" > "$archive" 2>/dev/null; then
+    rm -f -- "$archive"
+    archive_event rejected copy
+    return 1
+  fi
+  archive_size_ok "$archive" || { rm -f -- "$archive"; archive_event rejected size; return 1; }
+  archive_digest "$archive" || { rm -f -- "$archive"; archive_event rejected digest; return 1; }
+  archive_event reused
+}
+# Publishes the verified archive, and nothing else, with one rename; a failure never fails the bootstrap.
+store_archive() {
+  target="$archive_dir/$distributionUrlName"
+  store_tmp=$(mktemp "$archive_dir/.inktoy-store.XXXXXXXX" 2>/dev/null) || { store_tmp=; archive_event store_failed publish; return 0; }
+  if ! head -c "$((archive_max + 1))" < "$archive" > "$store_tmp" 2>/dev/null || ! archive_size_ok "$store_tmp" || ! archive_digest "$store_tmp"; then
+    rm -f -- "$store_tmp"
+    store_tmp=
+    archive_event store_failed digest
+    return 0
+  fi
+  if mv -T -- "$store_tmp" "$target" 2>/dev/null; then
+    store_tmp=
+    archive_event stored
+  else
+    rm -f -- "$store_tmp"
+    store_tmp=
+    archive_event store_failed publish
+  fi
+  return 0
+}
+if [ "${INKTOY_MAVEN_CI-}" = 1 ] && [ -n "${INKTOY_MAVEN_ARCHIVE_DIR-}" ]; then
+  archive_dir=$INKTOY_MAVEN_ARCHIVE_DIR
+  temp_root=${RUNNER_TEMP-}
+  case "$temp_root" in /*) temp_root=${temp_root%/} ;; *) temp_root= ;; esac
+  # Only the dedicated, private, physical directory directly under RUNNER_TEMP qualifies: no symbolic link in its path,
+  # owned by this user and writable by nobody else.
+  if [ -z "$temp_root" ] || [ "$archive_dir" != "$temp_root/inktoy-maven-archive" ] ||
+    [ "$(cd -P -- "$temp_root" 2>/dev/null && pwd -P)" != "$temp_root" ] ||
+    [ ! -d "$archive_dir" ] || [ -L "$archive_dir" ] || [ ! -O "$archive_dir" ] ||
+    [ "$(cd -P -- "$archive_dir" 2>/dev/null && pwd -P)" != "$archive_dir" ] ||
+    [ -n "$(find "$archive_dir" -maxdepth 0 \( -perm -020 -o -perm -002 \) -print 2>/dev/null)" ]; then
+    archive_event rejected directory
+    archive_dir=
+  fi
+fi
+if [ -n "$archive_dir" ] && reuse_archive; then archive_reused=1; fi
+
+if [ "$archive_reused" = 1 ]; then
+  verbose "Reusing the verified Maven archive"
+elif [ "${INKTOY_MAVEN_CI-}" = 1 ]; then
   # Hard limit of the helper (its own budget is 80 s); the 2-minute CI step also covers extraction and the version check.
   timeout -k 2s 85s sh "$scriptDir/.mvn/wrapper/download-ci.sh" "$distributionUrl" "$TMP_DOWNLOAD_DIR/$distributionUrlName" &
   download_pid=$!
@@ -294,6 +376,13 @@ else
 fi
 
 source_dir="$TMP_DOWNLOAD_DIR/$distributionUrlNameMain"
+if [ "${INKTOY_MAVEN_CI-}" = 1 ]; then
+  # What came out of the archive must be exactly the expected directory, with a regular launcher.
+  [ -d "$source_dir" ] && [ ! -L "$source_dir" ] && [ -f "$source_dir/bin/$MVN_CMD" ] && [ ! -L "$source_dir/bin/$MVN_CMD" ] ||
+    die "Extracted Maven launcher missing"
+  [ -z "$(find "$TMP_DOWNLOAD_DIR" -mindepth 1 -maxdepth 1 ! -name "$distributionUrlName" ! -name "$distributionUrlName.headers" ! -name "$distributionUrlNameMain" -print)" ] ||
+    die "Unexpected content in the Maven archive"
+fi
 [ -x "$source_dir/bin/$MVN_CMD" ] || die "Extracted Maven launcher missing"
 printf '%s\n' "$distributionSha256Sum" >"$source_dir/.inktoy-verified"
 # GNU mv -T avoids nesting when concurrent installers publish.
@@ -310,6 +399,7 @@ else
 fi
 valid_install || die "Maven Wrapper published an invalid cache"
 event extraction complete
+if [ -n "$archive_dir" ] && [ "$archive_reused" != 1 ]; then store_archive; fi
 event availability ready
 
 clean || :

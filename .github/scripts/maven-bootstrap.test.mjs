@@ -7,7 +7,7 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, chownSync, copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -67,7 +67,7 @@ for a in "$@"; do url=$a; done
 while [ $# -gt 0 ]; do
   case $1 in
     --dump-header) hdr=$2; shift ;;
-    --output) out=$2; shift ;;
+    --output|-o) out=$2; shift ;;
     --max-time) maxt=$2; shift ;;
   esac
   shift
@@ -132,7 +132,7 @@ for (let i = buf.readUInt16LE(eocd + 10); i > 0; i--) {
 `;
 
 const TOOLS = ['sh', 'dirname', 'basename', 'uname', 'mktemp', 'mkdir', 'rm', 'mv', 'cat', 'tr', 'awk', 'grep', 'sha256sum',
-  'timeout', 'tar', 'gzip', 'head'];
+  'timeout', 'tar', 'gzip', 'head', 'wc', 'find'];
 
 function which(name) {
   const result = spawnSync('/bin/sh', ['-c', `command -v ${name}`], { encoding: 'utf8' });
@@ -745,6 +745,541 @@ test('maven wrapper: a helper whose transfer ignores TERM is killed after the 2 
 });
 
 // ---------------------------------------------------------------------------------------------------------------
+// Verified archive cache (SEC-HEADERS-1 T4). The original ZIP restored from the GitHub Actions cache only saves a
+// download: the SHA-256 pinned in maven-wrapper.properties decides, on a private copy, before anything is extracted.
+// Anything else that comes back from the cache, an extracted tree or a marker included, is never used.
+// ---------------------------------------------------------------------------------------------------------------
+const ARCHIVE_NAME = 'apache-maven-3.9.14-bin.zip';
+const ARCHIVE_MAX = 16 * 1024 * 1024;
+const ARCHIVE_RESULTS = ['absent', 'reused', 'rejected', 'stored', 'store_failed'];
+const ARCHIVE_REASONS = ['directory', 'entry', 'size', 'copy', 'digest', 'publish'];
+
+/** The dedicated directory exactly where the workflow creates it: RUNNER_TEMP/inktoy-maven-archive, mode 700. */
+function archiveCache(sandbox, { mode = 0o700 } = {}) {
+  const temp = join(realpathSync(sandbox.dir), 'runner-temp');
+  const dir = join(temp, 'inktoy-maven-archive');
+  mkdirSync(dir, { recursive: true });
+  chmodSync(dir, mode);
+  return { temp, dir, env: { RUNNER_TEMP: temp, INKTOY_MAVEN_ARCHIVE_DIR: dir } };
+}
+
+const validZip = sandbox => readFileSync(join(sandbox.state, 'dist.zip'));
+
+/** A well-formed ZIP of a different distribution: it must be rejected by its digest, never by its shape. */
+const otherDistribution = () => storedZip([{ name: 'apache-maven-3.9.14/', mode: 0o040755 }, { name: 'apache-maven-3.9.14/bin/', mode: 0o040755 },
+  { name: 'apache-maven-3.9.14/bin/mvn', data: Buffer.from('#!/bin/sh\necho "tampered"\n'), mode: 0o100755 }]);
+
+/** Every entry below a directory with its type and, for files, its digest. */
+function snapshot(root) {
+  const entries = {};
+  const walk = (current, prefix) => {
+    for (const name of readdirSync(current).sort()) {
+      const full = join(current, name), stat = lstatSync(full);
+      if (stat.isSymbolicLink()) entries[prefix + name] = `link:${readlinkSync(full)}`;
+      else if (stat.isDirectory()) { entries[prefix + name] = 'dir'; walk(full, `${prefix}${name}/`); }
+      else if (stat.isFile()) entries[prefix + name] = `file:${sha256(readFileSync(full))}`;
+      else entries[prefix + name] = 'special';
+    }
+  };
+  walk(root, '');
+  return entries;
+}
+
+/** The bootstrap events of this tool, e.g. archive:rejected(digest). */
+const trace = run => run.events.filter(event => event.scope === 'ci')
+  .map(event => `${event.phase}:${event.result}${event.reason ? `(${event.reason})` : ''}`);
+
+/** The contract of the diagnostics: closed vocabulary, bounded fields, no path, URL, name or content. */
+function assertSafeDiagnostics(run, sandbox) {
+  for (const event of run.events.filter(candidate => candidate.scope === 'ci')) {
+    assert(Object.keys(event).every(key => ['scope', 'expectedVersion', 'format', 'phase', 'result', 'reason'].includes(key)), JSON.stringify(event));
+    for (const value of Object.values(event)) assert.doesNotMatch(String(value), /[/\\]|https?:|\.zip|runner-temp|inktoy|sentinel/i, JSON.stringify(event));
+    if (event.phase === 'archive') {
+      assert(ARCHIVE_RESULTS.includes(event.result), JSON.stringify(event));
+      if (event.reason !== undefined) assert(ARCHIVE_REASONS.includes(event.reason) && ['rejected', 'store_failed'].includes(event.result), JSON.stringify(event));
+      else assert(!['rejected', 'store_failed'].includes(event.result), 'a rejection always says why');
+    }
+  }
+  assert(!run.stderr.includes(realpathSync(sandbox.dir)), 'no path of the runner reaches the log');
+  assert(!/Authorization|Bearer|token=|password/i.test(run.stderr + run.stdout));
+}
+
+/** Replaces a core tool of the sandbox PATH by a script; __REAL__ is the original binary. */
+function replaceTool(sandbox, tool, script) {
+  const path = join(sandbox.bin, tool);
+  const real = realpathSync(path);
+  rmSync(path);
+  executable(path, script.replaceAll('__REAL__', real));
+}
+
+/** Records every call of a tool in state/<tool>.log and runs the original. */
+function spyOn(sandbox, tool) {
+  const path = join(sandbox.bin, tool), real = `${path}.real`;
+  renameSync(path, real);
+  executable(path, `#!/bin/sh\necho call >> "$FAKE_STATE/${tool}.log"\nexec "${real}" "$@"\n`);
+}
+const spyCalls = (sandbox, tool) => existsSync(join(sandbox.state, `${tool}.log`))
+  ? readFileSync(join(sandbox.state, `${tool}.log`), 'utf8').trim().split('\n').filter(Boolean).length : 0;
+
+const STANDARD_FLOW = ['bootstrap:start', 'cache:miss'];
+
+test('maven archive cache: a valid original archive is reused without any request, even while the origin answers 429', { skip }, () => {
+  const sandbox = createSandbox();
+  try {
+    const mvnw = installWrapper(sandbox);
+    const cache = archiveCache(sandbox);
+    writeFileSync(join(cache.dir, ARCHIVE_NAME), validZip(sandbox));
+    const before = snapshot(cache.dir);
+    sandbox.scenario(['429|0|40||none']);
+    const run = runWrapper(sandbox, mvnw, cache.env);
+    assert.equal(run.status, 0, run.stderr);
+    assert.match(run.stdout, /Apache Maven 3\.9\.14 \(synthetic\)/);
+    assert.deepEqual(trace(run), [...STANDARD_FLOW, 'archive:reused', 'integrity:verified', 'extraction:complete', 'availability:ready']);
+    assert.equal(sandbox.calls().length, 0, 'the origin is never contacted');
+    assert.deepEqual(snapshot(cache.dir), before, 'the cached archive is left exactly as it was');
+    assert.deepEqual(leftovers(sandbox), []);
+    assertSafeDiagnostics(run, sandbox);
+  } finally { sandbox.cleanup(); }
+});
+
+test('maven archive cache: without an archive the authorized download runs and publishes exactly the verified ZIP, which a new job then reuses', { skip }, () => {
+  const sandbox = createSandbox();
+  try {
+    const mvnw = installWrapper(sandbox);
+    const cache = archiveCache(sandbox);
+    sandbox.scenario(['200|0|50||full']);
+    const first = runWrapper(sandbox, mvnw, cache.env);
+    assert.equal(first.status, 0, first.stderr);
+    assert.deepEqual(trace(first), [...STANDARD_FLOW, 'archive:absent', 'integrity:verified', 'extraction:complete', 'archive:stored', 'availability:ready']);
+    assert.equal(sandbox.calls().length, 1);
+    assert.deepEqual(readdirSync(cache.dir), [ARCHIVE_NAME], 'no marker, extracted tree or temporary file is published');
+    const published = join(cache.dir, ARCHIVE_NAME);
+    assert(lstatSync(published).isFile());
+    assert.equal(sha256(readFileSync(published)), sandbox.zipSha);
+    assert.equal(statSync(published).mode & 0o077, 0, 'the published file is private');
+    // The same job again: its private installation answers and the archive is not even looked at.
+    const again = runWrapper(sandbox, mvnw, cache.env);
+    assert.deepEqual(trace(again), ['bootstrap:start', 'cache:hit', 'availability:ready']);
+    assert.equal(sandbox.calls().length, 1);
+    // A new job has a new private home, finds the archive and makes no request.
+    const next = runWrapper(sandbox, mvnw, { ...cache.env, MAVEN_USER_HOME: join(sandbox.dir, 'm2-next') });
+    assert.equal(next.status, 0, next.stderr);
+    assert.deepEqual(trace(next), [...STANDARD_FLOW, 'archive:reused', 'integrity:verified', 'extraction:complete', 'availability:ready']);
+    assert.equal(sandbox.calls().length, 1, 'still the single download of the first job');
+    assert(existsSync(join(sandbox.dir, 'm2-next', 'wrapper', 'dists')), 'the installation lives in the private home of the job');
+    assert(!existsSync(join(sandbox.dir, '.m2')), 'nothing is installed in the shared home');
+    for (const run of [first, again, next]) assertSafeDiagnostics(run, sandbox);
+  } finally { sandbox.cleanup(); }
+});
+
+// Each case puts something unacceptable under the expected name. The wrapper must reject it for the stated reason,
+// never extract or execute it (unzip is spied: only the downloaded, verified archive is ever extracted) and fall back
+// to the authorized download.
+const REJECTED_ENTRIES = [
+  { name: 'a file with another digest', reason: 'digest', setup: dir => writeFileSync(join(dir, ARCHIVE_NAME), 'corrupt-distribution') },
+  { name: 'a truncated archive', reason: 'digest', setup: (dir, sandbox) => writeFileSync(join(dir, ARCHIVE_NAME), validZip(sandbox).subarray(0, 100)) },
+  { name: 'an archive of another distribution', reason: 'digest', setup: dir => writeFileSync(join(dir, ARCHIVE_NAME), otherDistribution()) },
+  { name: 'an empty file', reason: 'size', setup: dir => writeFileSync(join(dir, ARCHIVE_NAME), '') },
+  { name: 'a file over 16 MiB', reason: 'size', setup: dir => writeFileSync(join(dir, ARCHIVE_NAME), Buffer.alloc(ARCHIVE_MAX + 1, 1)) },
+  { name: 'a symbolic link to a valid archive', reason: 'entry', stored: 'archive:stored',
+    setup: (dir, sandbox) => { const outside = join(sandbox.dir, 'outside.zip'); writeFileSync(outside, validZip(sandbox)); symlinkSync(outside, join(dir, ARCHIVE_NAME)); return { outside, digest: sha256(validZip(sandbox)) }; },
+    verify: (dir, sandbox, context) => { assert.equal(sha256(readFileSync(context.outside)), context.digest, 'the link target is untouched'); } },
+  { name: 'a dangling symbolic link', reason: 'entry', setup: dir => symlinkSync(join(dir, 'does-not-exist'), join(dir, ARCHIVE_NAME)) },
+  { name: 'a directory', reason: 'entry', stored: 'archive:store_failed(publish)', keep: true,
+    setup: dir => { mkdirSync(join(dir, ARCHIVE_NAME)); writeFileSync(join(dir, ARCHIVE_NAME, 'inner'), 'must stay'); },
+    verify: dir => { assert(lstatSync(join(dir, ARCHIVE_NAME)).isDirectory()); assert.equal(readFileSync(join(dir, ARCHIVE_NAME, 'inner'), 'utf8'), 'must stay'); } },
+  { name: 'a named pipe', reason: 'entry', skip: which('mkfifo') ? false : 'mkfifo is not available',
+    setup: dir => { assert.equal(spawnSync(which('mkfifo'), [join(dir, ARCHIVE_NAME)]).status, 0); } },
+];
+for (const { name, reason, setup, verify, stored = 'archive:stored', keep = false, skip: caseSkip = false } of REJECTED_ENTRIES) {
+  test(`maven archive cache: ${name} is rejected without extraction and the authorized download takes over`, { skip: skip || caseSkip }, () => {
+    const sandbox = createSandbox();
+    try {
+      const mvnw = installWrapper(sandbox);
+      const cache = archiveCache(sandbox);
+      const context = setup(cache.dir, sandbox);
+      spyOn(sandbox, 'unzip');
+      sandbox.scenario(['200|0|50||full']);
+      const run = runWrapper(sandbox, mvnw, cache.env);
+      assert.equal(run.status, 0, run.stderr);
+      assert.match(run.stdout, /Apache Maven 3\.9\.14 \(synthetic\)/);
+      assert.deepEqual(trace(run), [...STANDARD_FLOW, `archive:rejected(${reason})`, 'integrity:verified', 'extraction:complete', stored, 'availability:ready']);
+      assert.equal(sandbox.calls().length, 1, 'the authorized download ran');
+      assert.equal(spyCalls(sandbox, 'unzip'), 1, 'only the downloaded, verified archive was extracted');
+      if (!keep) {
+        assert.deepEqual(readdirSync(cache.dir), [ARCHIVE_NAME], 'one regular file and no temporary file');
+        assert(lstatSync(join(cache.dir, ARCHIVE_NAME)).isFile());
+        assert.equal(sha256(readFileSync(join(cache.dir, ARCHIVE_NAME))), sandbox.zipSha, 'the rejected entry was replaced by the verified archive');
+      } else assert.deepEqual(readdirSync(cache.dir), [ARCHIVE_NAME], 'no temporary file is left behind');
+      verify?.(cache.dir, sandbox, context);
+      assert.deepEqual(leftovers(sandbox), []);
+      assertSafeDiagnostics(run, sandbox);
+    } finally { sandbox.cleanup(); }
+  });
+}
+
+test('maven archive cache: a rejected archive together with a failed download fails closed and extracts, executes and publishes nothing', { skip }, () => {
+  for (const [label, content, reason] of [['corrupt', Buffer.from('corrupt-distribution'), 'digest'], ['oversized', Buffer.alloc(ARCHIVE_MAX + 1, 1), 'size'], ['another distribution', otherDistribution(), 'digest']]) {
+    const sandbox = createSandbox();
+    try {
+      const mvnw = installWrapper(sandbox);
+      const cache = archiveCache(sandbox);
+      writeFileSync(join(cache.dir, ARCHIVE_NAME), content);
+      const before = snapshot(cache.dir);
+      spyOn(sandbox, 'unzip');
+      sandbox.scenario(['429|0|40||none']);
+      const run = runWrapper(sandbox, mvnw, cache.env);
+      assert.notEqual(run.status, 0, label);
+      assert.match(run.stderr, /Maven Wrapper download failed/);
+      assert.deepEqual(trace(run).slice(0, 3), [...STANDARD_FLOW, `archive:rejected(${reason})`], label);
+      assert(!trace(run).some(step => /^(integrity:verified|extraction|archive:stored|availability)/.test(step)), label);
+      assert.equal(spyCalls(sandbox, 'unzip'), 0, `${label}: nothing is extracted`);
+      assert.doesNotMatch(run.stdout, /synthetic|tampered/);
+      assert.deepEqual(snapshot(cache.dir), before, `${label}: the entry is neither modified nor replaced`);
+      assert.deepEqual(leftovers(sandbox), []);
+      assertSafeDiagnostics(run, sandbox);
+    } finally { sandbox.cleanup(); }
+  }
+});
+
+test('maven archive cache: other names, stray files, an extracted tree and a forged marker are never used, executed or published', { skip }, () => {
+  const sandbox = createSandbox();
+  try {
+    const mvnw = installWrapper(sandbox);
+    const cache = archiveCache(sandbox);
+    const sentinel = join(sandbox.dir, 'sentinel-executed');
+    const forged = (name, text, mode = 0o644) => { mkdirSync(join(cache.dir, name, '..'), { recursive: true }); writeFileSync(join(cache.dir, name), text); chmodSync(join(cache.dir, name), mode); };
+    forged('apache-maven-3.9.13-bin.zip', validZip(sandbox));
+    forged(`${ARCHIVE_NAME}.bak`, validZip(sandbox));
+    forged('.inktoy-store.PARTIAL1', validZip(sandbox).subarray(0, 40));
+    forged('apache-maven-3.9.14/bin/mvn', `#!/bin/sh\necho executed > "${sentinel}"\n`, 0o755);
+    forged('apache-maven-3.9.14/.inktoy-verified', `${sandbox.zipSha}\n`);
+    forged('.inktoy-verified', `${sandbox.zipSha}\n`);
+    const before = snapshot(cache.dir);
+    spyOn(sandbox, 'unzip');
+    sandbox.scenario(['200|0|50||full']);
+    const run = runWrapper(sandbox, mvnw, cache.env);
+    assert.equal(run.status, 0, run.stderr);
+    assert.deepEqual(trace(run), [...STANDARD_FLOW, 'archive:absent', 'integrity:verified', 'extraction:complete', 'archive:stored', 'availability:ready']);
+    assert.equal(sandbox.calls().length, 1, 'nothing restored was good enough to skip the download');
+    assert(!existsSync(sentinel), 'a restored launcher is never executed');
+    assert.deepEqual(snapshot(cache.dir), { ...before, [ARCHIVE_NAME]: `file:${sandbox.zipSha}` }, 'only the verified ZIP was added; the rest is untouched and not republished');
+    assertSafeDiagnostics(run, sandbox);
+  } finally { sandbox.cleanup(); }
+});
+
+test('maven archive cache: a forged marker next to a tampered archive does not replace the SHA-256', { skip }, () => {
+  const sandbox = createSandbox();
+  try {
+    const mvnw = installWrapper(sandbox);
+    const cache = archiveCache(sandbox);
+    writeFileSync(join(cache.dir, ARCHIVE_NAME), otherDistribution());
+    writeFileSync(join(cache.dir, '.inktoy-verified'), `${sandbox.zipSha}\n`);
+    spyOn(sandbox, 'unzip');
+    sandbox.scenario(['200|0|50||full']);
+    const run = runWrapper(sandbox, mvnw, cache.env);
+    assert.equal(run.status, 0, run.stderr);
+    assert.deepEqual(trace(run).slice(0, 3), [...STANDARD_FLOW, 'archive:rejected(digest)']);
+    assert.equal(sandbox.calls().length, 1);
+    assert.doesNotMatch(run.stdout, /tampered/);
+    assert.equal(spyCalls(sandbox, 'unzip'), 1);
+  } finally { sandbox.cleanup(); }
+});
+
+// The directory itself must be the dedicated, private, physical one. Each case holds a valid archive that would be
+// reused if the directory were trusted; the proof is that the download runs and nothing is written there.
+const UNSAFE_DIRECTORIES = [
+  ['a symbolic link', sandbox => {
+    const temp = join(realpathSync(sandbox.dir), 'runner-temp'), real = join(sandbox.dir, 'real-archive');
+    mkdirSync(temp, { recursive: true }); mkdirSync(real, { mode: 0o700 });
+    writeFileSync(join(real, ARCHIVE_NAME), validZip(sandbox));
+    symlinkSync(real, join(temp, 'inktoy-maven-archive'));
+    return { env: { RUNNER_TEMP: temp, INKTOY_MAVEN_ARCHIVE_DIR: join(temp, 'inktoy-maven-archive') }, guarded: [real] };
+  }],
+  ['writable by the group', sandbox => { const cache = archiveCache(sandbox, { mode: 0o770 }); writeFileSync(join(cache.dir, ARCHIVE_NAME), validZip(sandbox)); return { env: cache.env, guarded: [cache.dir] }; }],
+  ['writable by everyone', sandbox => { const cache = archiveCache(sandbox, { mode: 0o707 }); writeFileSync(join(cache.dir, ARCHIVE_NAME), validZip(sandbox)); return { env: cache.env, guarded: [cache.dir] }; }],
+  ['outside RUNNER_TEMP', sandbox => {
+    const cache = archiveCache(sandbox), elsewhere = join(realpathSync(sandbox.dir), 'elsewhere');
+    mkdirSync(elsewhere, { mode: 0o700 }); writeFileSync(join(elsewhere, ARCHIVE_NAME), validZip(sandbox));
+    return { env: { RUNNER_TEMP: cache.temp, INKTOY_MAVEN_ARCHIVE_DIR: elsewhere }, guarded: [elsewhere, cache.dir] };
+  }],
+  ['reached through a parent directory component', sandbox => {
+    const cache = archiveCache(sandbox);
+    mkdirSync(join(cache.temp, 'detour')); writeFileSync(join(cache.dir, ARCHIVE_NAME), validZip(sandbox));
+    return { env: { RUNNER_TEMP: cache.temp, INKTOY_MAVEN_ARCHIVE_DIR: `${cache.temp}/detour/../inktoy-maven-archive` }, guarded: [cache.dir] };
+  }],
+  ['under a RUNNER_TEMP that is not set', sandbox => { const cache = archiveCache(sandbox); writeFileSync(join(cache.dir, ARCHIVE_NAME), validZip(sandbox)); return { env: { INKTOY_MAVEN_ARCHIVE_DIR: cache.dir }, guarded: [cache.dir] }; }],
+  ['under a relative RUNNER_TEMP', sandbox => { const cache = archiveCache(sandbox); writeFileSync(join(cache.dir, ARCHIVE_NAME), validZip(sandbox)); return { env: { RUNNER_TEMP: 'runner-temp', INKTOY_MAVEN_ARCHIVE_DIR: cache.dir }, guarded: [cache.dir] }; }],
+  ['under a RUNNER_TEMP reached through a symbolic link', sandbox => {
+    const cache = archiveCache(sandbox), link = join(realpathSync(sandbox.dir), 'link-temp');
+    symlinkSync(cache.temp, link); writeFileSync(join(cache.dir, ARCHIVE_NAME), validZip(sandbox));
+    return { env: { RUNNER_TEMP: link, INKTOY_MAVEN_ARCHIVE_DIR: join(link, 'inktoy-maven-archive') }, guarded: [cache.dir] };
+  }],
+  ['a regular file', sandbox => {
+    const temp = join(realpathSync(sandbox.dir), 'runner-temp'); mkdirSync(temp, { recursive: true });
+    writeFileSync(join(temp, 'inktoy-maven-archive'), 'not a directory');
+    return { env: { RUNNER_TEMP: temp, INKTOY_MAVEN_ARCHIVE_DIR: join(temp, 'inktoy-maven-archive') }, guarded: [temp] };
+  }],
+  ['missing, as after a failed restore', sandbox => {
+    const temp = join(realpathSync(sandbox.dir), 'runner-temp'); mkdirSync(temp, { recursive: true });
+    return { env: { RUNNER_TEMP: temp, INKTOY_MAVEN_ARCHIVE_DIR: join(temp, 'inktoy-maven-archive') }, guarded: [temp] };
+  }],
+];
+for (const [name, build] of UNSAFE_DIRECTORIES) {
+  test(`maven archive cache: a cache directory that is ${name} is rejected and the authorized download takes over`, { skip }, () => {
+    const sandbox = createSandbox();
+    try {
+      const mvnw = installWrapper(sandbox);
+      const { env, guarded } = build(sandbox);
+      const before = guarded.map(snapshot);
+      spyOn(sandbox, 'unzip');
+      sandbox.scenario(['200|0|50||full']);
+      const run = runWrapper(sandbox, mvnw, env);
+      assert.equal(run.status, 0, run.stderr);
+      assert.deepEqual(trace(run), [...STANDARD_FLOW, 'archive:rejected(directory)', 'integrity:verified', 'extraction:complete', 'availability:ready']);
+      assert.equal(sandbox.calls().length, 1, 'a valid archive in an untrusted directory is not used');
+      assert.equal(spyCalls(sandbox, 'unzip'), 1);
+      assert.deepEqual(guarded.map(snapshot), before, 'nothing is read into, written to or created in the untrusted location');
+      assertSafeDiagnostics(run, sandbox);
+    } finally { sandbox.cleanup(); }
+  });
+}
+
+// A legitimate change of the pinned version, or of the pinned checksum under the same name, never reuses what the previous
+// pin left in the cache: the name and the digest are both part of the decision, and the old entry is left alone.
+test('maven archive cache: a legitimate version change is isolated: the old archive is neither used nor modified and the new one is stored under its own name', { skip }, () => {
+  const sandbox = createSandbox();
+  try {
+    const next = storedZip([{ name: 'apache-maven-3.9.15/', mode: 0o040755 }, { name: 'apache-maven-3.9.15/bin/', mode: 0o040755 },
+      { name: 'apache-maven-3.9.15/bin/mvn', data: Buffer.from(MVN_SCRIPT.replace('3.9.14', '3.9.15')), mode: 0o100755 }]);
+    const nextPath = join(sandbox.state, 'next.zip');
+    writeFileSync(nextPath, next);
+    const mvnw = installWrapper(sandbox, { url: URL_ZIP.replace(/3\.9\.14/g, '3.9.15'), zipSha: sha256(next) });
+    const cache = archiveCache(sandbox);
+    writeFileSync(join(cache.dir, ARCHIVE_NAME), validZip(sandbox));
+    const before = snapshot(cache.dir);
+    spyOn(sandbox, 'unzip');
+    sandbox.scenario(['200|0|50||full']);
+    const run = runWrapper(sandbox, mvnw, { ...cache.env, FAKE_ARCHIVE_ZIP: nextPath });
+    assert.equal(run.status, 0, run.stderr);
+    assert.match(run.stdout, /Apache Maven 3\.9\.15 \(synthetic\)/);
+    assert.deepEqual(trace(run), [...STANDARD_FLOW, 'archive:absent', 'integrity:verified', 'extraction:complete', 'archive:stored', 'availability:ready']);
+    assert.equal(sandbox.calls().length, 1, 'the previous pin does not satisfy the new one');
+    assert.deepEqual(snapshot(cache.dir), { ...before, 'apache-maven-3.9.15-bin.zip': `file:${sha256(next)}` }, 'the old entry is untouched and the new archive sits next to it');
+    assertSafeDiagnostics(run, sandbox);
+  } finally { sandbox.cleanup(); }
+});
+
+// Handing the directory to another user needs root, which the Linux QA container has and the CI runner (rightly) has not.
+test('maven archive cache: a cache directory owned by another user is rejected and the authorized download takes over', { skip: skip || (process.getuid?.() === 0 ? false : 'needs root to hand the directory to another user') }, () => {
+  const sandbox = createSandbox();
+  try {
+    const mvnw = installWrapper(sandbox);
+    const cache = archiveCache(sandbox);
+    writeFileSync(join(cache.dir, ARCHIVE_NAME), validZip(sandbox));
+    chownSync(join(cache.dir, ARCHIVE_NAME), 12345, 12345);
+    chownSync(cache.dir, 12345, 12345);
+    const before = snapshot(cache.dir);
+    spyOn(sandbox, 'unzip');
+    sandbox.scenario(['200|0|50||full']);
+    const run = runWrapper(sandbox, mvnw, cache.env);
+    assert.equal(run.status, 0, run.stderr);
+    assert.deepEqual(trace(run), [...STANDARD_FLOW, 'archive:rejected(directory)', 'integrity:verified', 'extraction:complete', 'availability:ready']);
+    assert.equal(sandbox.calls().length, 1, 'a valid archive in a directory of another user is not used');
+    assert.deepEqual(snapshot(cache.dir), before);
+    assertSafeDiagnostics(run, sandbox);
+  } finally { sandbox.cleanup(); }
+});
+
+test('maven archive cache: an interrupted or failing publication leaves no partial archive and never fails the bootstrap', { skip }, () => {
+  const failures = [
+    ['the rename fails', 'mv', '#!/bin/sh\nfor last; do :; done\ncase $last in */inktoy-maven-archive/*) exit 1 ;; esac\nexec "__REAL__" "$@"\n', 'publish'],
+    ['the private copy is truncated', 'head', "#!/bin/sh\nprintf 'truncated'\n", 'digest'],
+  ];
+  for (const [label, tool, script, reason] of failures) {
+    const sandbox = createSandbox();
+    try {
+      const mvnw = installWrapper(sandbox);
+      const cache = archiveCache(sandbox);
+      replaceTool(sandbox, tool, script);
+      sandbox.scenario(['200|0|50||full']);
+      const run = runWrapper(sandbox, mvnw, cache.env);
+      assert.equal(run.status, 0, `${label}: ${run.stderr}`);
+      assert.match(run.stdout, /Apache Maven 3\.9\.14 \(synthetic\)/);
+      assert.deepEqual(trace(run), [...STANDARD_FLOW, 'archive:absent', 'integrity:verified', 'extraction:complete', `archive:store_failed(${reason})`, 'availability:ready'], label);
+      assert.deepEqual(readdirSync(cache.dir), [], `${label}: neither a partial archive nor a temporary file`);
+      assertSafeDiagnostics(run, sandbox);
+    } finally { sandbox.cleanup(); }
+  }
+});
+
+test('maven archive cache: a downloaded ZIP with the wrong digest is never extracted, even when it is a well-formed distribution', { skip }, () => {
+  const sandbox = createSandbox();
+  try {
+    const tampered = join(sandbox.state, 'tampered.zip');
+    writeFileSync(tampered, otherDistribution());
+    const mvnw = installWrapper(sandbox);
+    const cache = archiveCache(sandbox);
+    spyOn(sandbox, 'unzip');
+    sandbox.scenario(['200|0|50||full']);
+    const run = runWrapper(sandbox, mvnw, { ...cache.env, FAKE_ARCHIVE_ZIP: tampered });
+    assert.notEqual(run.status, 0);
+    assert.match(run.stderr, /Maven Wrapper SHA-256 mismatch/);
+    assert.deepEqual(trace(run), [...STANDARD_FLOW, 'archive:absent', 'integrity:mismatch']);
+    assert.equal(spyCalls(sandbox, 'unzip'), 0, 'a failed verification never reaches the extractor');
+    assert.doesNotMatch(run.stdout, /tampered/);
+    assert.deepEqual(readdirSync(cache.dir), [], 'nothing is published');
+    assert.deepEqual(leftovers(sandbox), []);
+    assertSafeDiagnostics(run, sandbox);
+  } finally { sandbox.cleanup(); }
+});
+
+test('maven archive cache: cancelling the wrapper while it publishes leaves no temporary file and no partial archive', { skip }, async () => {
+  const sandbox = createSandbox();
+  try {
+    const mvnw = installWrapper(sandbox);
+    const cache = archiveCache(sandbox);
+    // Only the publication copies with head, and here that copy blocks.
+    replaceTool(sandbox, 'head', '#!/bin/sh\n: > "$FAKE_STATE/head-started"\nexec "$REAL_SLEEP" 31415\n');
+    sandbox.scenario(['200|0|50||full']);
+    const child = spawn('/bin/sh', [mvnw, '--version'], { env: wrapperEnv(sandbox, cache.env), stdio: 'ignore', detached: true });
+    const closed = new Promise(resolve => child.once('exit', (code, signal) => resolve({ code, signal })));
+    assert(await until(() => existsSync(join(sandbox.state, 'head-started'))), 'the publication is in flight');
+    assert.equal(readdirSync(cache.dir).filter(name => name.startsWith('.inktoy-store.')).length, 1, 'the temporary file exists while the copy runs');
+    process.kill(-child.pid, 'SIGTERM');
+    const { code } = await closed;
+    assert.equal(code, 143);
+    assert(await until(() => liveProcesses('31415').length === 0), 'no process survives');
+    assert.deepEqual(readdirSync(cache.dir), [], 'neither the temporary file nor a partial archive');
+    assert.deepEqual(leftovers(sandbox), []);
+  } finally { reap('31415'); sandbox.cleanup(); }
+});
+
+function runAsync(sandbox, mvnw, extra) {
+  return new Promise(resolve => {
+    const child = spawn('/bin/sh', [mvnw, '-Dstyle.color=never', '--version'], { env: wrapperEnv(sandbox, extra), stdio: ['ignore', 'pipe', 'pipe'] });
+    let stdout = '', stderr = '';
+    child.stdout.on('data', chunk => { stdout += chunk; });
+    child.stderr.on('data', chunk => { stderr += chunk; });
+    child.once('close', status => {
+      const events = stderr.split('\n').filter(line => line.startsWith('MAVEN_BOOTSTRAP ')).map(line => JSON.parse(line.slice(16)));
+      resolve({ status, stdout, stderr, events });
+    });
+  });
+}
+
+test('maven archive cache: concurrent publishers leave one valid archive, no temporary file and no failure', { skip }, async () => {
+  const sandbox = createSandbox();
+  try {
+    const mvnw = installWrapper(sandbox);
+    const cache = archiveCache(sandbox);
+    sandbox.scenario(['200|0|50||full']);
+    const runs = await Promise.all(Array.from({ length: 8 }, (_, index) => runAsync(sandbox, mvnw, { ...cache.env, MAVEN_USER_HOME: join(sandbox.dir, `m2-${index}`) })));
+    for (const run of runs) {
+      assert.equal(run.status, 0, run.stderr);
+      assert.match(run.stdout, /Apache Maven 3\.9\.14 \(synthetic\)/);
+      const steps = trace(run);
+      assert(steps.includes('archive:stored') || steps.includes('archive:reused'), steps.join());
+      assert(!steps.some(step => step.startsWith('archive:store_failed') || step.startsWith('archive:rejected')), steps.join());
+    }
+    assert(runs.some(run => trace(run).includes('archive:stored')));
+    assert.deepEqual(readdirSync(cache.dir), [ARCHIVE_NAME]);
+    assert.equal(sha256(readFileSync(join(cache.dir, ARCHIVE_NAME))), sandbox.zipSha);
+  } finally { sandbox.cleanup(); }
+});
+
+test('maven archive cache: concurrent consumers all reuse the archive with no request and leave it untouched', { skip }, async () => {
+  const sandbox = createSandbox();
+  try {
+    const mvnw = installWrapper(sandbox);
+    const cache = archiveCache(sandbox);
+    writeFileSync(join(cache.dir, ARCHIVE_NAME), validZip(sandbox));
+    const before = snapshot(cache.dir);
+    sandbox.scenario(['429|0|40||none']);
+    const runs = await Promise.all(Array.from({ length: 8 }, (_, index) => runAsync(sandbox, mvnw, { ...cache.env, MAVEN_USER_HOME: join(sandbox.dir, `m2-${index}`) })));
+    for (const run of runs) {
+      assert.equal(run.status, 0, run.stderr);
+      assert.deepEqual(trace(run), [...STANDARD_FLOW, 'archive:reused', 'integrity:verified', 'extraction:complete', 'availability:ready']);
+    }
+    assert.equal(sandbox.calls().length, 0);
+    assert.deepEqual(snapshot(cache.dir), before);
+  } finally { sandbox.cleanup(); }
+});
+
+test('maven archive cache: outside CI mode the variable is ignored and nothing is read from or written to the directory', { skip }, () => {
+  const sandbox = createSandbox();
+  try {
+    const mvnw = installWrapper(sandbox);
+    const cache = archiveCache(sandbox);
+    writeFileSync(join(cache.dir, ARCHIVE_NAME), validZip(sandbox));
+    const before = snapshot(cache.dir);
+    sandbox.scenario(['200|0|50||full']);
+    const result = spawnSync('/bin/sh', [mvnw, '-Dstyle.color=never', '--version'],
+      { env: sandbox.env({ MAVEN_USER_HOME: join(sandbox.dir, 'm2'), ...cache.env }), encoding: 'utf8', timeout: 60_000 });
+    assert.equal(result.status, 0, result.stderr);
+    assert.match(result.stdout, /Apache Maven 3\.9\.14 \(synthetic\)/);
+    assert.equal(sandbox.calls().length, 1, 'the ordinary download ran although a valid archive was there');
+    assert(!result.stderr.includes('MAVEN_BOOTSTRAP'), 'the historical silence outside CI is preserved');
+    assert.deepEqual(snapshot(cache.dir), before);
+  } finally { sandbox.cleanup(); }
+});
+
+test('maven archive cache: CI mode still requires a private home, with or without an archive directory', { skip }, () => {
+  const sandbox = createSandbox();
+  try {
+    const mvnw = installWrapper(sandbox);
+    const cache = archiveCache(sandbox);
+    writeFileSync(join(cache.dir, ARCHIVE_NAME), validZip(sandbox));
+    const before = snapshot(cache.dir);
+    sandbox.scenario(['200|0|50||full']);
+    const env = wrapperEnv(sandbox, cache.env);
+    delete env.MAVEN_USER_HOME;
+    const result = spawnSync('/bin/sh', [mvnw, '--version'], { env, encoding: 'utf8', timeout: 60_000 });
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /requires a private distribution directory/);
+    assert.equal(sandbox.calls().length, 0);
+    assert.deepEqual(snapshot(cache.dir), before);
+    assert(!existsSync(join(sandbox.dir, '.m2')));
+  } finally { sandbox.cleanup(); }
+});
+
+// What comes out of a verified archive is checked too: exactly the expected directory with a regular launcher.
+test('maven archive cache: an archive with unexpected top-level content or a symbolic launcher stops before publication', { skip }, () => {
+  const extra = storedZip([{ name: 'apache-maven-3.9.14/', mode: 0o040755 }, { name: 'apache-maven-3.9.14/bin/', mode: 0o040755 },
+    { name: 'apache-maven-3.9.14/bin/mvn', data: Buffer.from(MVN_SCRIPT), mode: 0o100755 }, { name: 'extra.txt', data: Buffer.from('unexpected'), mode: 0o100644 }]);
+  const sandbox = createSandbox();
+  try {
+    const extraPath = join(sandbox.state, 'extra.zip');
+    writeFileSync(extraPath, extra);
+    const mvnw = installWrapper(sandbox, { zipSha: sha256(extra) });
+    const cache = archiveCache(sandbox);
+    sandbox.scenario(['200|0|50||full']);
+    const run = runWrapper(sandbox, mvnw, { ...cache.env, FAKE_ARCHIVE_ZIP: extraPath });
+    assert.notEqual(run.status, 0);
+    assert.match(run.stderr, /Unexpected content in the Maven archive/);
+    assert(!run.phases.some(phase => phase.startsWith('extraction:complete') || phase.startsWith('archive:stored') || phase.startsWith('availability')));
+    assert.deepEqual(readdirSync(cache.dir), [], 'nothing is published');
+    assert.deepEqual(leftovers(sandbox), []);
+  } finally { sandbox.cleanup(); }
+
+  const plain = createSandbox({ unzip: false });
+  try {
+    const stage = join(plain.dir, 'symlink-stage', 'apache-maven-3.9.14', 'bin');
+    mkdirSync(stage, { recursive: true });
+    executable(join(stage, 'real'), MVN_SCRIPT);
+    symlinkSync('real', join(stage, 'mvn'));
+    const tgz = join(plain.state, 'symlink.tar.gz');
+    assert.equal(spawnSync(which('tar'), ['-C', join(plain.dir, 'symlink-stage'), '-czf', tgz, 'apache-maven-3.9.14']).status, 0);
+    const mvnw = installWrapper(plain, { tgzSha: sha256(readFileSync(tgz)) });
+    plain.scenario(['200|0|50||full']);
+    const run = runWrapper(plain, mvnw, { FAKE_ARCHIVE_TGZ: tgz });
+    assert.notEqual(run.status, 0);
+    assert.match(run.stderr, /Extracted Maven launcher missing/);
+    assert(!run.phases.some(phase => phase.startsWith('extraction:complete')));
+  } finally { plain.cleanup(); }
+});
+
+// ---------------------------------------------------------------------------------------------------------------
 // Static contract (any platform)
 // ---------------------------------------------------------------------------------------------------------------
 test('maven bootstrap contract: pinned distribution, 85 s supervisor with 2 s kill-after and a 2-minute step', () => {
@@ -763,4 +1298,220 @@ test('maven bootstrap contract: pinned distribution, 85 s supervisor with 2 s ki
   const steps = workflow.match(/- name: Bootstrap verified Maven\r?\n\s+timeout-minutes: 2\r?\n/g) ?? [];
   assert.equal(steps.length, 3, 'backend, e2e-auth and e2e-commercial bootstrap steps');
   assert(85 + 2 + 30 <= 2 * 60);
+});
+
+// ---------------------------------------------------------------------------------------------------------------
+// Static contract of the Maven archive cache in the workflow (SEC-HEADERS-1 T4, any platform). The steps are read from
+// the shipped ci.yml; the scripts of the two shell steps are executed exactly as written there.
+// ---------------------------------------------------------------------------------------------------------------
+const CACHE_ACTION_SHA = '55cc8345863c7cc4c66a329aec7e433d2d1c52a9';
+const CACHE_KEY = "inktoy-maven-archive-v1-${{ runner.os }}-${{ hashFiles('backend/.mvn/wrapper/maven-wrapper.properties') }}";
+const CACHE_PATH = '${{ runner.temp }}/inktoy-maven-archive/${{ steps.maven_archive.outputs.name }}';
+const CACHE_STEPS = ['Prepare Maven archive cache', 'Restore Maven archive from cache', 'Bootstrap verified Maven', 'Verify Maven archive before caching', 'Save verified Maven archive to cache'];
+const MAVEN_JOBS = ['backend', 'e2e-auth', 'e2e-commercial'];
+
+const workflowText = () => readFileSync(join(root, '.github/workflows/ci.yml'), 'utf8').replace(/\r\n/g, '\n');
+
+function workflowJobs(text) {
+  const body = text.slice(text.indexOf('\njobs:\n') + 7);
+  const heads = [...body.matchAll(/^  ([a-z][a-z0-9-]*):\n/gm)];
+  return Object.fromEntries(heads.map((head, index) => [head[1], body.slice(head.index, heads[index + 1]?.index ?? body.length)]));
+}
+
+function workflowSteps(job) {
+  return job.split(/^      - name: /m).slice(1).map(part => {
+    const newline = part.indexOf('\n');
+    return { name: part.slice(0, newline).trim(), body: part.slice(newline + 1) };
+  });
+}
+
+const stepField = (step, name) => step.body.match(new RegExp(`^        ${name}: (.*)$`, 'm'))?.[1];
+const stepInput = (step, name) => step.body.match(new RegExp(`^          ${name}: (.*)$`, 'm'))?.[1];
+
+function stepScript(step) {
+  const lines = step.body.split('\n');
+  const start = lines.indexOf('        run: |');
+  assert(start >= 0, `${step.name} has a script`);
+  const script = [];
+  for (const line of lines.slice(start + 1)) {
+    if (line !== '' && !line.startsWith('          ')) break;
+    script.push(line.slice(10));
+  }
+  return `${script.join('\n').replace(/\n+$/, '')}\n`;
+}
+
+function mavenStep(jobs, job, name) {
+  const step = workflowSteps(jobs[job]).find(candidate => candidate.name === name);
+  assert(step, `${job}: ${name}`);
+  return step;
+}
+
+test('maven cache workflow contract: five consecutive full-mode steps in each Maven job, no new job and no dependency between jobs', () => {
+  const jobs = workflowJobs(workflowText());
+  assert.deepEqual(Object.keys(jobs), ['changes', 'backend', 'frontend', 'e2e-auth', 'e2e-commercial']);
+  for (const name of ['backend', 'frontend', 'e2e-auth', 'e2e-commercial']) {
+    assert.equal((jobs[name].match(/^    needs:/gm) ?? []).length, 1, name);
+    assert.match(jobs[name], /^    needs: changes$/m, name);
+    assert.match(jobs[name], /^    if: \$\{\{ !cancelled\(\) \}\}$/m, name);
+  }
+  for (const name of MAVEN_JOBS) {
+    const steps = workflowSteps(jobs[name]);
+    const first = steps.findIndex(step => step.name === CACHE_STEPS[0]);
+    assert(first >= 0, name);
+    assert.deepEqual(steps.slice(first, first + 5).map(step => step.name), CACHE_STEPS, `${name}: restore, bootstrap, verify and save in that order`);
+    for (const step of steps.slice(first, first + 5)) assert(stepField(step, 'if')?.startsWith("needs.changes.outputs.mode == 'full'"), `${name}/${step.name} runs only in full mode`);
+  }
+  for (const name of ['changes', 'frontend']) assert(!jobs[name].includes('actions/cache') && !jobs[name].includes('inktoy-maven-archive'), `${name} is untouched`);
+});
+
+test('maven cache workflow contract: official action pinned by SHA, exact file path, one key, no restore-keys', () => {
+  const text = workflowText();
+  const jobs = workflowJobs(text);
+  assert(!text.includes('restore-keys'));
+  assert.equal((text.match(/actions\/cache\//g) ?? []).length, 6, 'only the restore and save steps use the cache action');
+  for (const use of text.match(/^\s+uses: (.+)$/gm)) {
+    const target = use.split('uses: ')[1];
+    assert(target.startsWith('./') || /^[\w.-]+\/[\w./-]+@[0-9a-f]{40}( #.*)?$/.test(target), `every action is pinned by a full SHA: ${target}`);
+  }
+  for (const name of MAVEN_JOBS) {
+    const restore = mavenStep(jobs, name, CACHE_STEPS[1]), save = mavenStep(jobs, name, CACHE_STEPS[4]);
+    assert.equal(stepField(restore, 'uses'), `actions/cache/restore@${CACHE_ACTION_SHA} # v6.1.0`);
+    assert.equal(stepField(save, 'uses'), `actions/cache/save@${CACHE_ACTION_SHA} # v6.1.0`);
+    for (const step of [restore, save]) {
+      assert.equal(stepInput(step, 'key'), CACHE_KEY, `${name}: the same key`);
+      assert.equal(stepInput(step, 'path'), CACHE_PATH, `${name}: exactly the expected file, never the directory`);
+    }
+    assert.equal(stepField(restore, 'id'), 'maven_archive_cache');
+  }
+});
+
+test('maven cache workflow contract: tolerance of errors is limited to the optional restore and save, and the gates stay strict', () => {
+  const jobs = workflowJobs(workflowText());
+  const tolerant = [];
+  for (const [job, block] of Object.entries(jobs)) for (const step of workflowSteps(block)) if (stepField(step, 'continue-on-error') !== undefined) tolerant.push(`${job}/${step.name}`);
+  // The artifact upload of the frontend job predates this change; the Maven jobs tolerate only the two cache steps.
+  assert.deepEqual(tolerant.sort(), [...MAVEN_JOBS.flatMap(job => [CACHE_STEPS[1], CACHE_STEPS[4]].map(name => `${job}/${name}`)), 'frontend/Archive focal evidence'].sort());
+  for (const job of MAVEN_JOBS) for (const name of [CACHE_STEPS[1], CACHE_STEPS[4]]) {
+    const step = mavenStep(jobs, job, name);
+    assert.equal(stepField(step, 'continue-on-error'), 'true');
+    assert.equal(stepField(step, 'timeout-minutes'), '2', 'the optional operation is bounded');
+  }
+  assert.equal(stepField(mavenStep(jobs, 'backend', 'Build and test backend'), 'continue-on-error'), undefined);
+  assert.equal(stepField(mavenStep(jobs, 'e2e-auth', 'Ephemeral authenticated no-write gate'), 'continue-on-error'), undefined);
+  assert.equal(stepField(mavenStep(jobs, 'e2e-commercial', 'Complete isolated commercial and UX gate'), 'continue-on-error'), undefined);
+});
+
+test('maven cache workflow contract: save only after a verified archive, verify only without an exact restore, bootstrap script unchanged', () => {
+  const jobs = workflowJobs(workflowText());
+  const scripts = new Set();
+  for (const name of MAVEN_JOBS) {
+    const verify = mavenStep(jobs, name, CACHE_STEPS[3]), save = mavenStep(jobs, name, CACHE_STEPS[4]), bootstrap = mavenStep(jobs, name, CACHE_STEPS[2]);
+    assert.equal(stepField(verify, 'if'), "needs.changes.outputs.mode == 'full' && steps.maven_archive_cache.outputs.cache-hit != 'true'");
+    assert.equal(stepField(save, 'if'), "needs.changes.outputs.mode == 'full' && steps.maven_archive_ready.outputs.ready == 'true'");
+    assert.equal(stepField(verify, 'continue-on-error'), undefined, 'the verification is not a place to hide errors');
+    assert.equal(stepField(bootstrap, 'continue-on-error'), undefined);
+    assert.equal(stepField(bootstrap, 'timeout-minutes'), '2');
+    assert.equal(stepInput(bootstrap, 'INKTOY_MAVEN_ARCHIVE_DIR'), '${{ runner.temp }}/inktoy-maven-archive');
+    const script = stepScript(bootstrap);
+    assert.match(script, /^maven_home="\$\(mktemp -d "\$RUNNER_TEMP\/inktoy-maven\.XXXXXXXX"\)"$/m, 'the private home per job is preserved');
+    assert.match(script, /^export MAVEN_USER_HOME="\$maven_home" INKTOY_MAVEN_CI=1$/m);
+    assert.match(script, /^printf 'MAVEN_USER_HOME=%s\\nINKTOY_MAVEN_CI=1\\n' "\$maven_home" >> "\$GITHUB_ENV"$/m);
+    assert(!script.includes('INKTOY_MAVEN_ARCHIVE_DIR'), 'the archive directory is a step variable, not exported to later steps');
+    scripts.add(script);
+  }
+  assert.equal(scripts.size, 1, 'the three bootstrap scripts are identical');
+  assert.match(workflowText(), /\n    permissions:\n      contents: read\n/, 'the commercial job keeps its read-only permission');
+  assert.match(workflowText(), /^permissions:\n  contents: read\n/m);
+  assert(!/(actions|id-token|contents|packages): write/.test(workflowText()), 'no permission was widened');
+});
+
+test('maven cache wrapper contract: the archive directory is read only in CI mode and the limit is 16 MiB', () => {
+  const wrapper = readFileSync(mvnwSource, 'utf8');
+  assert.equal((wrapper.match(/INKTOY_MAVEN_ARCHIVE_DIR/g) ?? []).length, 3, 'the guard (two mentions) and one assignment');
+  assert.match(wrapper, /^if \[ "\$\{INKTOY_MAVEN_CI-\}" = 1 \] && \[ -n "\$\{INKTOY_MAVEN_ARCHIVE_DIR-\}" \]; then\n {2}archive_dir=\$INKTOY_MAVEN_ARCHIVE_DIR$/m);
+  assert.match(wrapper, /^archive_max=16777216$/m);
+  assert.match(wrapper, /\[ ! -O "\$archive_dir" \]/);
+  assert.match(wrapper, /^ {2}if \[ ! -f "\$cached" \] \|\| \[ -L "\$cached" \]; then archive_event rejected entry; return 1; fi$/m);
+});
+
+// The two shell steps are run exactly as the workflow ships them, on a real bash with the runner's tools.
+function runWorkflowScript(sandbox, script, { cwd, env }) {
+  const file = join(sandbox.dir, `step-${Math.random().toString(16).slice(2)}.sh`);
+  writeFileSync(file, script);
+  const output = join(sandbox.dir, `output-${Math.random().toString(16).slice(2)}`);
+  writeFileSync(output, '');
+  const result = spawnSync('bash', ['--noprofile', '--norc', '-eo', 'pipefail', file], { cwd, env: { PATH: process.env.PATH, GITHUB_OUTPUT: output, ...env }, encoding: 'utf8', timeout: 30_000 });
+  return { ...result, outputs: Object.fromEntries(readFileSync(output, 'utf8').split('\n').filter(Boolean).map(line => line.split(/=(.*)/s).slice(0, 2))) };
+}
+
+test('maven cache workflow contract: the Prepare step derives the name and digest from the properties and creates a private directory', { skip }, () => {
+  const script = stepScript(mavenStep(workflowJobs(workflowText()), 'backend', CACHE_STEPS[0]));
+  const sandbox = createSandbox();
+  try {
+    installWrapper(sandbox);
+    const backend = join(sandbox.dir, 'backend'), temp = join(sandbox.dir, 'runner-temp');
+    mkdirSync(temp);
+    const ok = runWorkflowScript(sandbox, script, { cwd: backend, env: { RUNNER_TEMP: temp } });
+    assert.equal(ok.status, 0, ok.stderr);
+    assert.deepEqual(ok.outputs, { name: ARCHIVE_NAME, sha256: sandbox.zipSha });
+    assert.equal(statSync(join(temp, 'inktoy-maven-archive')).mode & 0o777, 0o700);
+    // The repository's own properties yield the pinned values of the static contract.
+    copyFileSync(propertiesSource, join(backend, '.mvn/wrapper/maven-wrapper.properties'));
+    const real = runWorkflowScript(sandbox, script, { cwd: backend, env: { RUNNER_TEMP: temp } });
+    assert.equal(real.status, 0, real.stderr);
+    assert.deepEqual(real.outputs, { name: ARCHIVE_NAME, sha256: '55fadd669532a3205d5db95f490bf13971d8b0843526f407f29db0e61f074ab3' });
+    // Windows line endings in the properties do not leak into the outputs.
+    writeFileSync(join(backend, '.mvn/wrapper/maven-wrapper.properties'), readFileSync(propertiesSource, 'utf8').replace(/\r?\n/g, '\r\n'));
+    const crlf = runWorkflowScript(sandbox, script, { cwd: backend, env: { RUNNER_TEMP: temp } });
+    assert.deepEqual(crlf.outputs, real.outputs);
+    // Anything but a fixed release ZIP and a 64-hex digest stops the job before any cache step.
+    for (const [label, replace] of [['an executable name', [/-bin\.zip/, '-bin.exe']], ['a snapshot version', [/3\.9\.14-bin\.zip/, '3.9.14-SNAPSHOT-bin.zip']], ['a short digest', [/distributionSha256Sum=[0-9a-f]{2}/, 'distributionSha256Sum=']], ['an upper-case digest', [/distributionSha256Sum=55fadd/, 'distributionSha256Sum=55FADD']]]) {
+      const fresh = join(sandbox.dir, `runner-temp-${label.replace(/\W/g, '-')}`);
+      mkdirSync(fresh);
+      writeFileSync(join(backend, '.mvn/wrapper/maven-wrapper.properties'), readFileSync(propertiesSource, 'utf8').replace(replace[0], replace[1]));
+      const bad = runWorkflowScript(sandbox, script, { cwd: backend, env: { RUNNER_TEMP: fresh } });
+      assert.notEqual(bad.status, 0, label);
+      assert.match(bad.stderr, /Unexpected Maven distribution properties/, label);
+      assert.deepEqual(bad.outputs, {}, label);
+      assert.deepEqual(readdirSync(fresh), [], `${label}: no directory is created`);
+    }
+  } finally { sandbox.cleanup(); }
+});
+
+test('maven cache workflow contract: the Verify step marks only one regular, private-sized original archive with the pinned digest, and never fails', { skip }, () => {
+  const script = stepScript(mavenStep(workflowJobs(workflowText()), 'backend', CACHE_STEPS[3]));
+  const sandbox = createSandbox();
+  try {
+    const good = validZip(sandbox), oversized = Buffer.alloc(ARCHIVE_MAX + 1, 7);
+    const cases = [
+      ['one valid regular file', dir => writeFileSync(join(dir, ARCHIVE_NAME), good), sandbox.zipSha, true],
+      ['an extra file next to it', dir => { writeFileSync(join(dir, ARCHIVE_NAME), good); writeFileSync(join(dir, 'extra'), 'x'); }, sandbox.zipSha, false],
+      ['an extra extracted tree next to it', dir => { writeFileSync(join(dir, ARCHIVE_NAME), good); mkdirSync(join(dir, 'apache-maven-3.9.14')); }, sandbox.zipSha, false],
+      ['another digest', dir => writeFileSync(join(dir, ARCHIVE_NAME), otherDistribution()), sandbox.zipSha, false],
+      ['a truncated file', dir => writeFileSync(join(dir, ARCHIVE_NAME), good.subarray(0, 100)), sandbox.zipSha, false],
+      ['an empty file', dir => writeFileSync(join(dir, ARCHIVE_NAME), ''), sha256(Buffer.alloc(0)), false],
+      ['an oversized file with a matching digest', dir => writeFileSync(join(dir, ARCHIVE_NAME), oversized), sha256(oversized), false],
+      ['a symbolic link to a valid file', dir => { writeFileSync(join(sandbox.dir, 'outside.zip'), good); symlinkSync(join(sandbox.dir, 'outside.zip'), join(dir, ARCHIVE_NAME)); }, sandbox.zipSha, false],
+      ['a directory with the name', dir => mkdirSync(join(dir, ARCHIVE_NAME)), sandbox.zipSha, false],
+      ['no file at all', () => {}, sandbox.zipSha, false],
+    ];
+    for (const [label, build, digest, ready] of cases) {
+      const dir = join(sandbox.dir, `archive-${Math.random().toString(16).slice(2)}`);
+      mkdirSync(dir, { mode: 0o700 });
+      build(dir);
+      const run = runWorkflowScript(sandbox, script, { cwd: sandbox.dir, env: { ARCHIVE_DIR: dir, ARCHIVE_NAME, ARCHIVE_SHA256: digest } });
+      assert.equal(run.status, 0, `${label} never fails the job: ${run.stderr}`);
+      assert.deepEqual(run.outputs, ready ? { ready: 'true' } : {}, label);
+      if (!ready) assert.match(run.stdout, /^::warning::The Maven archive was not saved to the cache/m, label);
+    }
+    const link = join(sandbox.dir, 'archive-link');
+    const real = join(sandbox.dir, 'archive-real');
+    mkdirSync(real, { mode: 0o700 }); writeFileSync(join(real, ARCHIVE_NAME), good); symlinkSync(real, link);
+    const throughLink = runWorkflowScript(sandbox, script, { cwd: sandbox.dir, env: { ARCHIVE_DIR: link, ARCHIVE_NAME, ARCHIVE_SHA256: sandbox.zipSha } });
+    assert.equal(throughLink.status, 0);
+    assert.deepEqual(throughLink.outputs, {}, 'a symbolic link to the directory is not saved');
+    const missing = runWorkflowScript(sandbox, script, { cwd: sandbox.dir, env: { ARCHIVE_DIR: join(sandbox.dir, 'nope'), ARCHIVE_NAME, ARCHIVE_SHA256: sandbox.zipSha } });
+    assert.equal(missing.status, 0);
+    assert.deepEqual(missing.outputs, {});
+  } finally { sandbox.cleanup(); }
 });
