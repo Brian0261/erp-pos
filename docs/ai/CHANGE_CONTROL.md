@@ -1,18 +1,15 @@
 # Change Control - InkToy ERP/POS
 
-## SEC-SESSION-2 · 2026-12-14 · candidato local
+## SEC-SESSION-2 · cierre técnico del 2026-12-15
 
-- Base 9806024. B1 retira la purga del artefacto ordinario y añade comprobación, capacidad reservada, V32 y auditoría. B2 añade sesiones propias, perfil fiscal versionado y eliminación excepcional del maestro. B3 actualiza los consumidores, el menú de cuenta y los diálogos accesibles.
-- Ampliación autorizada exclusivamente para D6. La preparación de venta registra las identidades de los productos con la operación en la misma transacción. Se conservan todas las referencias anteriores acreditables. Un histórico incompleto bloquea la eliminación.
-- Compatibilidad y reversión en [runbook](../deployment/SESSION_CUTOVER_RUNBOOK.md). [QA local](../qa/SEC_SESSION_2_QA.md) separada del CI oficial. No se modifican flujos de dinero, proveedores fiscales, Storefront, workflows, CSP, Nginx ni caché Maven.
-
-### Complemento del 2026-12-15
-
-- El inventario del gate Commercial incorpora la revocación real de sesiones, incluida la continuidad de una preparación POS. Utiliza un fixture adicional con política cerrada e independiente.
-- D6 distingue un bloqueo general por histórico incompleto de una dependencia confirmada del producto. La prueba de contención de outbox acredita fallo no aplicado con el escritor todavía activo.
-- La [matriz de QA](../qa/SEC_SESSION_2_QA.md) relaciona el diseño P9 original con la evidencia actual. El veredicto de publicación y los checks oficiales se registran en el respaldo complementario.
+- Estado CLOSED_WITH_ACCEPTED_RESIDUAL para integración y cierre técnico. [PR #102](https://github.com/Brian0261/erp-pos/pull/102), candidato 99e80c86d5a3bdc67335abe7e696cc5be97e2669, squash cff0e44238ce424c9bd97dc446e59ed981ed885f. Árbol c0c6d95d45d528193a1540039ba6d07a62d9d166 conservado.
+- B1–B3 incorporaron D1–D6, sesiones propias, verificación por acción, capacidad reservada y auditoría durable, perfil tributario versionado, V32 y referencias de operaciones. H-01 se retiró del artefacto ordinario y quedó limitado al arnés sintético.
+- [CI premerge](https://github.com/Brian0261/erp-pos/actions/runs/49562599420) y [CI posmerge](https://github.com/Brian0261/erp-pos/actions/runs/49601996116) full en éxito. [Qodana](https://github.com/Brian0261/erp-pos/actions/runs/49562599422) y revisión Codex del candidato satisfactorias. La revisión automática tiene alcance limitado.
+- Riesgos y obligaciones conservados en [ADR-007](../adr/core/CORE-ADR-007-acciones-sensibles.md), [QA](../qa/SEC_SESSION_2_QA.md), [D6](../qa/SEC_SESSION_2_PRODUCTS.md) y [runbook](../deployment/SESSION_CUTOVER_RUNBOOK.md). PREPROD-GATE-1 sigue obligatorio. SEC-MFA-1 permanece sin iniciar.
 
 ## SEC-HEADERS-1 — cierre T4 y regularización documental (2026-12-14)
+
+Registro histórico al cierre de SEC-HEADERS-1. Las fases posteriores se reflejan en el estado vigente.
 
 - Estado: **CLOSED_WITH_ACCEPTED_RESIDUAL**, autorizado expresamente por el usuario. SHA técnico integrado `fef3e7fe8c8f620548298f11583fdc314a5e4a09` (PR #100, base `82ca83f`). Cambio solo documental en esta entrada; sin cambios funcionales. No habilita producción ni declara conformidad ASVS/NIST.
 - Fase completa: CSP y cabeceras de seguridad (PR #97 `fe29719`); regresión determinista H-2 y arnés (PR #98 `7f423c3`); sincronización causal del logout y juicios asíncronos de la ventana (PR #99 `82ca83f`); caché verificada de Maven (PR #100 `fef3e7f`). Las tres CI posmerge de #97–#99 fallaron (Auth en #97 y #98, causa histórica sin atribuir en el primero; bootstrap Maven con HTTP 429 en #99, dos intentos del mismo run) y se conservan; el incidente HTTP 429 (origen no determinado) motivó la reevaluación de la caché diferida en CI-RESILIENCE-2A-OBS-RETIRE.

@@ -2,15 +2,15 @@
 
 ## Estado actual
 
-### SEC-SESSION-2 · candidato local del 2026-12-14
+### SEC-SESSION-2 · CLOSED_WITH_ACCEPTED_RESIDUAL · 2026-12-15
 
-Rama `feat/sec-session-2` sobre `9806024cba00cd4ccf183f73b707de6cc279422c`. Implementación local pendiente de evaluación y publicación autorizada. Cubre sesiones propias, verificación de contraseña por acción, perfil tributario versionado, corrección H-01 y eliminación de un producto elegible con conservación de referencias durables. Ver [ADR-007](../adr/core/CORE-ADR-007-acciones-sensibles.md), [QA](../qa/SEC_SESSION_2_QA.md) y [matriz D6](../qa/SEC_SESSION_2_PRODUCTS.md).
+Integración técnica por [PR #102](https://github.com/Brian0261/erp-pos/pull/102), squash cff0e44238ce424c9bd97dc446e59ed981ed885f. Candidato 99e80c86d5a3bdc67335abe7e696cc5be97e2669, árbol aprobado c0c6d95d45d528193a1540039ba6d07a62d9d166. [CI técnica posmerge](https://github.com/Brian0261/erp-pos/actions/runs/49601996116) PASS con clasificación full. La revisión Codex del candidato terminó sin hallazgos y Qodana premerge pasó. La revisión automática tiene alcance limitado.
 
-La validación complementaria del 2026-12-15 incluye la revocación real en Commercial, con Angular, Chromium, Spring Boot y PostgreSQL efímero. El mismo gate incorpora la prueba al inventario oficial.
+D1–D6 cubren sesiones propias, comprobación contextual de contraseña, cuota y capacidad reservada, auditoría durable, perfil tributario versionado, retirada de H-01 del artefacto ordinario y eliminación individual de productos elegibles con referencias durables V32. Ver [ADR-007](../adr/core/CORE-ADR-007-acciones-sensibles.md), [QA](../qa/SEC_SESSION_2_QA.md) y [matriz D6](../qa/SEC_SESSION_2_PRODUCTS.md).
 
-Se conservan el estado de las fases anteriores, las condiciones de PREPROD-GATE-1 y la brecha de ASVS 7.2.4 pendiente de resolución. Sin aprobación de producción ni inicio de SEC-MFA-1.
+La aceptación residual se limita a integración y cierre técnico. Persisten el posible bloqueo global por históricos incompletos, la medición preproductiva de backfill y outbox, las limitaciones de revocación entre dispositivos y foco CDP, el horizonte de conciliación, XSS activo y ausencia de MFA. La diferencia ASVS 7.2.4 sigue abierta con SEC-MFA-1 y PREPROD-GATE-1. Se preservan las obligaciones de corte V32 y todas las condiciones preproductivas. No hay autorización de producción ni inicio de SEC-MFA-1.
 
-### Estado vigente (2026-12-14) — SHA técnico integrado `fef3e7fe8c8f620548298f11583fdc314a5e4a09` (cierre de SEC-HEADERS-1)
+### [Histórico al cierre de SEC-HEADERS-1] Estado del 2026-12-14 — SHA técnico integrado `fef3e7fe8c8f620548298f11583fdc314a5e4a09` (cierre de SEC-HEADERS-1)
 
 Base verificada en Git (`git cat-file`) y en las ejecuciones de CI de cada push a `master` (consulta de solo lectura, sin reejecuciones). Los registros de fase que siguen se conservan como **históricos o superados**; el estado `CLOSED_WITH_ACCEPTED_RESIDUAL` de las cinco fases fue autorizado expresamente por el usuario (corrección focal precommit de SEC-HEADERS-1), la aceptación residual concedida para integrar no equivale a aceptación para producción y nada de esto habilita producción.
 
@@ -35,7 +35,7 @@ Base verificada en Git (`git cat-file`) y en las ejecuciones de CI de cada push 
 
 **Gate preproductivo (PREPROD-GATE-1), pendiente y obligatorio antes de cualquier uso productivo:** C3-A concluyente (1C); regímenes de rollback B y C tras V31; restablecimiento controlado de contraseñas de más de 72 bytes y evaluación de Argon2id (con SEC-MFA-1); Storefront real y separación de hosts; **TLS, HSTS, redirección HTTP→HTTPS, responsabilidad del perímetro, cabeceras reenviadas confiables y ausencia de cabeceras duplicadas** (CORE-ADR-006 asignó HSTS a SEC-HEADERS-1; su activación efectiva se traslada aquí, sin `includeSubDomains` ni `preload` automáticos); Firefox, Safari e impresoras físicas; humo combinado de navegador con el backend real.
 
-Hoja de ruta congelada: SEC-HEADERS-1 → SEC-SESSION-2 → SEC-MFA-1 → COMM-RECOVERY-2 → FISCAL-RECOVERY-1 → PREPROD-GATE-1 → despliegue y piloto. **SEC-HEADERS-1 está cerrada (`CLOSED_WITH_ACCEPTED_RESIDUAL`); la siguiente fase, SEC-SESSION-2, está pendiente de autorización y no se inició.**
+Hoja de ruta congelada: SEC-HEADERS-1 → SEC-SESSION-2 → SEC-MFA-1 → COMM-RECOVERY-2 → FISCAL-RECOVERY-1 → PREPROD-GATE-1 → despliegue y piloto. **Estado histórico de esa fecha.** SEC-HEADERS-1 cerrada y SEC-SESSION-2 pendiente de autorización en ese momento.
 
 ### SEC-HEADERS-1 — CLOSED_WITH_ACCEPTED_RESIDUAL (2026-12-14)
 
@@ -54,7 +54,7 @@ Hoja de ruta congelada: SEC-HEADERS-1 → SEC-SESSION-2 → SEC-MFA-1 → COMM-R
 - Evidencia real de la caché de Maven (alternativa B, D-026): la entrada se guardó y se reutilizó de verdad en el PR y en `master`; `e2e-auth` y `e2e-commercial` no descargaron la distribución en ninguna de las dos ejecuciones. Tabla por job en [QA de la caché verificada](../qa/SEC_HEADERS_1_T4_MAVEN_CACHE_QA.md). Revisión de Codex completada sobre `c47bdab` sin hallazgos (no es una auditoría de seguridad independiente), Qodana en success, cero conversaciones.
 - Riesgos residuales aceptados **solo para integración y cierre de SEC-HEADERS-1**: causas históricas de los fallos de Auth sin atribuir (runs 49158178557 y 49191277823); sesión nueva que permanece viva hasta caducar tras perder su cookie; dependencia de `request.headerValue` con comportamiento fail-closed; contrato de `finish()` acotado por el timeout de la prueba; deuda de tipado E2E documentada; riesgos de CSP (`'unsafe-inline'` en `style-src`), PDF y compatibilidad; origen exacto del HTTP 429 no determinado; dependencia de Maven Central con caché fría y entre una y tres descargas iniciales satisfactorias sin contar reintentos; posible evicción de la caché; entradas corruptas e inmutables que requieren invalidación autorizada (`v1` → `v2` o eliminación); dependencia del servicio oficial de GitHub Actions Cache; omisión del control de propietario ajeno en runners no root. Son riesgos aceptados, no defectos resueltos.
 - **PREPROD-GATE-1 sigue obligatorio** con todas sus obligaciones (véase el gate preproductivo de arriba): TLS real, HSTS, redirección HTTP→HTTPS, responsabilidad del perímetro, cabeceras reenviadas confiables, ausencia de duplicados, Firefox y Safari, impresoras físicas, humo combinado navegador/Nginx/backend real, C3-A concluyente, regímenes de rollback B y C, separación efectiva de hosts con Storefront y demás requisitos vigentes.
-- Siguiente fase: **SEC-SESSION-2, pendiente de autorización** (no iniciada).
+- **Estado histórico del 2026-12-14.** SEC-SESSION-2 estaba pendiente de autorización.
 
 ### [Histórico, superado] SEC-HEADERS-1 — CSP y cabeceras de seguridad — candidato local corregido (2026-12-13)
 
