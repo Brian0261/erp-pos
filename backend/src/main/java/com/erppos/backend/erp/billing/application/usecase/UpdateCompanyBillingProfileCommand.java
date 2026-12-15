@@ -16,6 +16,7 @@ public record UpdateCompanyBillingProfileCommand(
         String secretProvider,
         Boolean active
 ) {
+    @Override public String toString() { return "UpdateCompanyBillingProfileCommand[redacted]"; }
     public UpdateCompanyBillingProfileCommand(
             String ruc,
             String legalName,

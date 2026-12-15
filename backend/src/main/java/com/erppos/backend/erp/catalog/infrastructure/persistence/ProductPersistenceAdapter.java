@@ -51,7 +51,7 @@ public class ProductPersistenceAdapter implements ProductRepositoryPort {
         if (product.id() == null) {
             entity = ProductMapper.toEntity(product, categoryEntity, unitEntity);
         } else {
-            entity = productJpaRepository.findById(product.id()).orElseGet(ProductEntity::new);
+            entity = productJpaRepository.findById(product.id()).orElseThrow(() -> new com.erppos.backend.erp.catalog.domain.exception.CatalogNotFoundException("Product not found"));
             ProductMapper.merge(entity, product, categoryEntity, unitEntity);
         }
         return ProductMapper.toDomain(productJpaRepository.save(entity));

@@ -2,6 +2,7 @@ import { expect, Page, Route, test } from "@playwright/test";
 import { ME_HEADERS } from "../helpers/session-contract";
 
 test.describe.configure({ mode: "parallel" });
+test.use({ trace: "off", video: "off", screenshot: "off" });
 
 const purchase = "/purchase-orders/71";
 const binary = "/ecommerce-admin/products/online-profiles/primary-images/binary-import";
@@ -327,7 +328,7 @@ for (const outcome of ["success", "error"] as const) {
     const response = paused(path);
     await intercept(page, {
       "/billing/series": [],
-      [path]: (route: Route) => route.request().method() === "GET" ? route.fulfill({ json: null }) : response.intercept(route),
+      [path]: (route: Route) => route.request().method() === "GET" ? route.fulfill({ status: 404, json: { code: "BILLING_PROFILE_NOT_FOUND", absenceRevision: (new URL(route.request().url())).searchParams.get("environment") + "-0" } }) : response.intercept(route),
     }, new URL(baseURL!).origin);
     await page.goto("/facturacion/configuracion");
     const view = page.locator("app-billing-config-page");
@@ -335,10 +336,12 @@ for (const outcome of ["success", "error"] as const) {
     await view.locator('[formcontrolname="legalName"]').fill("Empresa sintetica");
     await view.locator('[formcontrolname="fiscalAddress"]').fill("Ubicacion sintetica");
     await view.getByRole("button", { name: "Crear perfil", exact: true }).click();
+    await page.getByLabel("Contraseña actual").fill(crypto.randomUUID());
+    await page.getByRole("button", { name: "Confirmar guardado" }).click();
     await response.arrived();
     await expect(view.getByRole("button", { name: "Guardando..." })).toBeDisabled();
     response.release(outcome === "success"
-      ? { json: { id: 7, environment: "LOCAL", ruc: "12345678901", legalName: "Empresa sintetica", fiscalAddress: "Ubicacion sintetica", active: true, createdAt: now, updatedAt: now } }
+      ? { headers: { ETag: '"billing-profile-LOCAL-7-v0"' }, json: { id: 7, environment: "LOCAL", ruc: "12345678901", legalName: "Empresa sintetica", fiscalAddress: "Ubicacion sintetica", active: true, createdAt: now, updatedAt: now } }
       : { status: 409, json: { message: "Perfil sintetico rechazado" } });
     if (outcome === "success") {
       await expect(view.getByText("Perfil tributario guardado correctamente.", { exact: true })).toBeVisible();
@@ -352,6 +355,8 @@ for (const outcome of ["success", "error"] as const) {
 
 for (const outcome of ["success", "error"] as const) {
   test(`administración: ${outcome} diferido de purga completamente interceptada`, async ({ page, baseURL }) => {
+    const fixture = process.env["FOCAL_CLEANUP_URL"];
+    if (!fixture || !/^http:\/\/127\.0\.0\.1:[0-9]+$/.test(fixture) || fixture === baseURL) throw Error("QA_FIXTURE_REQUIRED");
     const path = "/admin/test-data-cleanup/products";
     const response = paused(path + "/execute");
     const related = {
@@ -366,8 +371,8 @@ for (const outcome of ["success", "error"] as const) {
         return route.fulfill({ json: { ...related, requestedProductIds: [71], requestedSkus: [], notFoundProductIds: [], notFoundSkus: [], purgeable: true, summary: {} } });
       },
       [path + "/execute"]: response.intercept,
-    }, new URL(baseURL!).origin);
-    await page.goto(path);
+    }, fixture);
+    await page.goto(fixture + path);
     const view = page.locator("app-product-cleanup-preview-page");
     await view.locator('[formcontrolname="productQuery"]').fill("71");
     await view.getByRole("button", { name: "Analizar impacto", exact: true }).click();

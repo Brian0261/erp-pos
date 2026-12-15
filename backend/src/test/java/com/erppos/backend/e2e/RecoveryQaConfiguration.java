@@ -14,15 +14,19 @@ import java.util.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 @TestConfiguration(proxyBeanMethods=false)
+@org.springframework.context.annotation.Import(RecoverySessionQaPolicy.Targets.class)
 public class RecoveryQaConfiguration {
     @Bean E2eQaConfiguration.Identity recoveryIdentity(){return E2eQaConfiguration.Identity.from(System.getenv());}
     @Bean DataSource recoveryDataSource(E2eQaConfiguration.Identity id)throws Exception{
         id.verifyDatabase();var ds=new HikariDataSource();ds.setJdbcUrl(id.jdbcUrl());ds.setUsername(id.dbUser());
         ds.setPassword(id.dbPassword());ds.setMaximumPoolSize(5);ds.setPoolName("recovery-qa-"+id.runId());return ds;
     }
+    @Bean RecoverySessionQaPolicy recoverySessionPolicy(E2eQaConfiguration.Identity id,DataSource ds){
+        return new RecoverySessionQaPolicy(id,ds);
+    }
     @Bean AtomicBoolean recoveryReady(){return new AtomicBoolean(false);}
-    @Bean FilterRegistrationBean<RecoveryQaFilter> recoveryFilter(E2eQaConfiguration.Identity id,DataSource ds,AtomicBoolean ready,ObjectMapper json){
-        var bean=new FilterRegistrationBean<>(new RecoveryQaFilter(id,ds,ready,json));
+    @Bean FilterRegistrationBean<RecoveryQaFilter> recoveryFilter(E2eQaConfiguration.Identity id,DataSource ds,AtomicBoolean ready,ObjectMapper json,RecoverySessionQaPolicy sessions){
+        var bean=new FilterRegistrationBean<>(new RecoveryQaFilter(id,ds,ready,json,sessions));
         bean.setName("mandatory-isolated-recovery-qa");bean.setOrder(Ordered.HIGHEST_PRECEDENCE);bean.addUrlPatterns("/*");return bean;
     }
     @Bean ApplicationRunner recoveryFixtures(E2eQaConfiguration.Identity id,DataSource ds,PasswordEncoder passwords,
@@ -39,8 +43,8 @@ public class RecoveryQaConfiguration {
         long unit=jdbc.queryForObject("insert into units(code,name,quantity_policy) values('RAUNIT','Unidad QA','WHOLE') returning id",Long.class);
         long warehouse=jdbc.queryForObject("insert into warehouses(code,name,type) values(?,?,'STORE') returning id",Long.class,"RA-"+id.runId(),"Almacen recovery QA");
         String encoded=passwords.encode(id.password());
-        // 1..8 belong to commercial journeys; 9..10 belong exclusively to UX journeys.
-        for(int n=1;n<=10;n++){
+        // 1..8 are commercial, 9..10 are UX and 11 is the isolated session journey.
+        for(int n=1;n<=RecoverySessionQaPolicy.FIXTURE;n++){
             String username=id.username()+"_"+n;
             UUID actor=UUID.randomUUID();
             jdbc.update("insert into users(id,username,email,password_hash,active) values(?,?,?,?,true)",actor,username,username+"@qa.invalid",encoded);

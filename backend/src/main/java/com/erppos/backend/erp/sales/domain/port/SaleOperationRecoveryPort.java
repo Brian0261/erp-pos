@@ -14,6 +14,6 @@ public interface SaleOperationRecoveryPort {
     Optional<Operation> findOwned(UUID actorId, UUID operationId);
     List<Operation> listOwned(UUID actorId, String state, boolean attention, int offset, int size);
     long countOwned(UUID actorId, String state, boolean attention);
-    void prepare(Operation operation);
+    void prepare(Operation operation, List<Long> productIds);
     void cancel(UUID actorId, UUID operationId);
 }

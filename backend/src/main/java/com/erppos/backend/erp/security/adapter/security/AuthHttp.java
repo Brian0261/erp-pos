@@ -37,6 +37,12 @@ public final class AuthHttp {
     private AuthHttp() {
     }
 
+    public static boolean sensitive(String path) {
+        return path.startsWith(AUTH_PREFIX + "sessions") || path.startsWith(AUTH_PREFIX + "sensitive-actions/")
+                || path.equals("/api/v1/billing/company-profile") || path.endsWith("/permanent-delete")
+                || path.endsWith("/deletion-eligibility") || path.startsWith("/api/v1/admin/test-data-cleanup/");
+    }
+
     public static String pathOf(HttpServletRequest request) {
         String uri = request.getRequestURI();
         String context = request.getContextPath();

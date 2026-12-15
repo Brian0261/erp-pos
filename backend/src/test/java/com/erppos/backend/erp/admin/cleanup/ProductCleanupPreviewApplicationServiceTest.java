@@ -201,7 +201,7 @@ class ProductCleanupPreviewApplicationServiceTest {
     void shouldExecuteInactiveProductsWithNoReferences() {
         queryPort.products = List.of(new ProductCleanupPreviewQueryPort.ProductRow(16L, "SKU-DEL", null, "Delete", false));
 
-        ProductCleanupExecuteResult result = service.execute(new ProductCleanupExecuteCommand(List.of(16L), List.of(), "ELIMINAR PRUEBAS"));
+        ProductCleanupExecuteResult result = service.execute(new ProductCleanupExecuteCommand(List.of(16L), List.of(), "ELIMINAR PRUEBAS"), () -> {});
 
         assertEquals(List.of(16L), result.deletedProductIds());
         assertEquals(1, result.deletedProducts());
@@ -218,7 +218,7 @@ class ProductCleanupPreviewApplicationServiceTest {
                 6003L, 907L, 906L, 5006L, 23L, BigDecimal.TEN
         ));
 
-        ProductCleanupExecuteResult result = service.execute(new ProductCleanupExecuteCommand(List.of(23L), List.of(), "ELIMINAR PRUEBAS"));
+        ProductCleanupExecuteResult result = service.execute(new ProductCleanupExecuteCommand(List.of(23L), List.of(), "ELIMINAR PRUEBAS"), () -> {});
 
         assertEquals(List.of(906L), result.deletedPurchaseOrderIds());
         assertEquals(List.of(907L), result.deletedPurchaseReceiptIds());
@@ -242,7 +242,7 @@ class ProductCleanupPreviewApplicationServiceTest {
     void shouldRejectExecuteWhenBlocked() {
         queryPort.products = List.of(new ProductCleanupPreviewQueryPort.ProductRow(17L, "SKU-ACT", null, "Active", true));
 
-        assertThrows(CleanupBusinessRuleException.class, () -> service.execute(new ProductCleanupExecuteCommand(List.of(17L), List.of(), "ELIMINAR PRUEBAS")));
+        assertThrows(CleanupBusinessRuleException.class, () -> service.execute(new ProductCleanupExecuteCommand(List.of(17L), List.of(), "ELIMINAR PRUEBAS"), () -> {}));
         assertTrue(executePort.deletedProductIds.isEmpty());
     }
 
@@ -250,7 +250,7 @@ class ProductCleanupPreviewApplicationServiceTest {
     void shouldRejectExecuteWhenConfirmationTextIsInvalid() {
         queryPort.products = List.of(new ProductCleanupPreviewQueryPort.ProductRow(18L, "SKU-CONF", null, "Confirm", false));
 
-        assertThrows(CleanupBusinessRuleException.class, () -> service.execute(new ProductCleanupExecuteCommand(List.of(18L), List.of(), "BORRAR")));
+        assertThrows(CleanupBusinessRuleException.class, () -> service.execute(new ProductCleanupExecuteCommand(List.of(18L), List.of(), "BORRAR"), () -> {}));
         assertTrue(executePort.deletedProductIds.isEmpty());
     }
 

@@ -41,13 +41,27 @@ public class SaleOperationRecoveryAdapter implements SaleOperationRecoveryPort {
         Object[] args = state == null ? new Object[]{actor} : new Object[]{actor, state};
         return jdbc.queryForObject("select count(*) from sale_operations o" + filter(state, attention), Long.class, args);
     }
-    @Override public void prepare(Operation o) {
+    @Override public void prepare(Operation o, List<Long> productIds) {
+        // Same order as checkout: operation, cash, then products. KEY SHARE excludes a
+        // concurrent permanent delete while preserving concurrent non-key adjustments.
+        var named = new org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate(jdbc);
+        if (productIds.isEmpty() || !named.queryForList(
+                "select id from products where id in (:ids) order by id for key share",
+                java.util.Map.of("ids", productIds), Long.class).equals(productIds)) {
+            throw new com.erppos.backend.erp.sales.domain.exception.SaleOperationConflictException(
+                    "OPERATION_PRODUCT_UNAVAILABLE", "Product no longer available");
+        }
         jdbc.update("""
                 insert into sale_operations(actor_user_id,operation_id,request_hash,protocol_version,origin,state,
                     command_snapshot,quote_id,quote_snapshot,receipt_intent,intent_hash,original_cash_session_id)
                 values(?,?,?,1,?,'PREPARED',?::jsonb,?,?::jsonb,?::jsonb,?,?)
                 """, o.actorId(), o.operationId(), o.requestHash(), o.origin(), o.commandSnapshot(), o.quoteId(),
                 o.quoteSnapshot(), o.receiptIntent(), o.intentHash(), o.cashSessionId());
+        int recorded = named.update("""
+                insert into sale_operation_products(actor_user_id,operation_id,product_id)
+                select :actor,:operation,id from products where id in (:ids)
+                """, java.util.Map.of("actor", o.actorId(), "operation", o.operationId(), "ids", productIds));
+        if (recorded != productIds.size()) throw new IllegalStateException("Incomplete durable product references");
     }
     @Override public void cancel(UUID actor, UUID id) {
         jdbc.update("""

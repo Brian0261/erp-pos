@@ -7,6 +7,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { buildFocalEvidence, writeFocalEvidence } from './focal-evidence.mjs';
 import { FOCAL_SPECS, criticalFiles, criticalGrep } from './focal-scenarios.mjs';
 import { QA_NODE_VERSION, parseQaFlags } from './qa-toolchain.mjs';
+import { runSensitiveSessions } from './run-sensitive-sessions.mjs';
 import { startStaticServer } from './static-serve.mjs';
 import { FocalReportError, validateFocalReport } from './verify-playwright-report.mjs';
 
@@ -47,6 +48,7 @@ export async function runFocal(argv) {
   // Overwritten by the catch below on any failure and by the verifier's acceptance on success.
   let verification = { passed: false };
   let server;
+  let cleanupServer;
   let child;
   let interrupted;
   const stop = signal => { interrupted = signal; child?.kill(signal); };
@@ -71,13 +73,25 @@ export async function runFocal(argv) {
     server = await startStaticServer({ root: join(workspace, 'dist', 'browser') });
     log(`build ready in ${Math.round(recorded.buildMs / 1000)}s; serving it on ${server.origin} (loopback, GET/HEAD, no proxy)`);
 
+    const harness = await run({
+      command: [join(FRONTEND, 'node_modules/@angular/cli/bin/ng.js'), 'build', '--configuration=production',
+        '--browser=e2e/qa/cleanup-main.ts', '--ts-config=e2e/qa/tsconfig.cleanup.json', '--output-path', join(workspace, 'harness')],
+      env: { ...process.env, NG_CLI_ANALYTICS: 'false' }, onChild: spawned => { child = spawned; },
+    }, { stdio: ['ignore', 'pipe', 'pipe'] });
+    child = undefined;
+    if (harness.code || interrupted) {
+      console.error(harness.output.slice(-800));
+      throw new Error('QA_CLEANUP_FIXTURE_BUILD_FAILED');
+    }
+    cleanupServer = await startStaticServer({ root: join(workspace,'harness','browser') });
+    await runSensitiveSessions(server.origin);
     const report = join(workspace, 'report.json');
     const files = selection === 'critical' ? criticalFiles() : [...FOCAL_SPECS];
     const command = [join(FRONTEND, 'node_modules/@playwright/test/cli.js'), 'test', '--config=playwright.focal.config.ts',
       ...(selection === 'critical' ? ['--grep', criticalGrep()] : []), ...files.map(file => 'e2e/specs/' + file)];
     const test = await run({
       command,
-      env: { ...process.env, FOCAL_BASE_URL: server.origin, FOCAL_REPORT: report, FOCAL_OUTPUT: join(workspace, 'results') },
+      env: { ...process.env, FOCAL_BASE_URL: server.origin, FOCAL_CLEANUP_URL: cleanupServer.origin, FOCAL_REPORT: report, FOCAL_OUTPUT: join(workspace, 'results') },
       onChild: spawned => { child = spawned; },
     }, { stdio: 'inherit' });
     child = undefined;
@@ -98,6 +112,7 @@ export async function runFocal(argv) {
     process.off('SIGINT', onInt);
     process.off('SIGTERM', onTerm);
     child?.kill('SIGTERM');
+    await cleanupServer?.close();
     await server?.close();
     await rm(workspace, { recursive: true, force: true, maxRetries: 3 });
     if (evidenceDirectory) await recordEvidence(evidenceDirectory, { selection, recorded, verification, totalMs: Date.now() - started });

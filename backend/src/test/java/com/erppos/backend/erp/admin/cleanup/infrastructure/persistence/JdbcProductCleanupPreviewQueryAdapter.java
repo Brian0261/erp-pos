@@ -9,6 +9,7 @@ import org.springframework.stereotype.Component;
 import java.util.List;
 import java.util.Set;
 
+@org.springframework.boot.test.context.TestComponent
 @Component
 public class JdbcProductCleanupPreviewQueryAdapter implements ProductCleanupPreviewQueryPort {
 

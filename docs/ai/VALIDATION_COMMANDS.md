@@ -120,3 +120,9 @@ git diff --stat
 1. Ejecutar `git status`.
 2. Ejecutar `git diff --stat`.
 3. Reportar exactamente que se modifico y que no se modifico.
+
+## SEC-SESSION-2 · validación local aislada
+
+En backend, Java 17 y Docker con Testcontainers de PostgreSQL 16. El comando completo sigue siendo `./mvnw -B clean verify` o `.\mvnw.cmd -B clean verify` en Windows. Para diagnóstico focal usar `./mvnw test "-Dtest=SensitiveActionMigrationIntegrationTest,SensitiveActionAuthorizationIntegrationTest,OwnSessionIntegrationTest,BillingProfileOptimisticConcurrencyIntegrationTest,ProductDeletionIntegrationTest,ProductCleanupPreviewIntegrationTest,PosRecoveryCoordinationIntegrationTest"`. No apuntar a bases externas.
+
+En frontend, además de los comandos anteriores, tanto `pnpm run e2e:focal:critical` como `pnpm run e2e:focal` ejecutan la política de navegador de SEC-SESSION-2 y construyen la entrada aislada de cleanup. Los escenarios nuevos no se cuentan como identidades históricas de Playwright. Comprobar las líneas SENSITIVE_QA, la ausencia de purga en el JAR y el bundle y el inventario por identidad. No activar trazas, vídeo ni capturas de formularios sensibles. Mantener separados los runners Auth y Commercial. [Matriz y restricciones](../qa/SEC_SESSION_2_QA.md).

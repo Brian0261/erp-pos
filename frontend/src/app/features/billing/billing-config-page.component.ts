@@ -13,7 +13,9 @@ import {
   CompanyBillingProfileResponse,
 } from "./data/billing.models";
 import { BillingSeriesService } from "./data/billing-series.service";
-import { CompanyBillingProfileService } from "./data/company-billing-profile.service";
+import { sensitiveAction } from "../../shared/security/sensitive-action";
+import { ConfirmationDialogComponent } from "../../shared/security/confirmation-dialog.component";
+import { ProfileSlot, CompanyBillingProfileService } from "./data/company-billing-profile.service";
 import { toHttpErrorMessage } from "./data/http-error-message";
 
 interface BillingProfileExtras {
@@ -26,7 +28,7 @@ interface BillingProfileExtras {
 
 @Component({
     selector: "app-billing-config-page",
-    imports: [CommonModule, ReactiveFormsModule, RouterLink],
+    imports: [CommonModule, ReactiveFormsModule, RouterLink, ConfirmationDialogComponent],
     template: `
     @if (!initialLoading || showInitialLoader) {
       <section class="ui-card billing-config-page">
@@ -104,6 +106,28 @@ interface BillingProfileExtras {
             </p>
           }
 
+          @if (flow.pending() && !flow.waiting()) {
+            <div role="alert" class="ui-alert ui-alert--error">
+              {{ flow.error() || "Hay un guardado pendiente de verificación." }} Referencia {{ flow.pending()?.id }}
+              <button type="button" class="ui-button ui-button--secondary" (click)="verifySave()">Verificar guardado</button>
+            </div>
+          }
+          @if (!slots[selectedEnvironment] && !loading) {
+            <p class="ui-alert ui-alert--error" role="alert">No se pudo verificar el perfil. Recarga los datos antes de guardar.</p>
+          }
+          @if (review; as r) {
+            <app-sensitive-dialog [title]="r.slot.profile ? 'Actualizar perfil tributario' : 'Crear perfil tributario'"
+              label="Confirmar guardado" [busy]="flow.waiting()" [error]="flow.error()"
+              (verified)="save($event)" (cancelled)="review = null; flow.error.set('')">
+              <p><strong>{{ r.payload.environment }} · {{ r.payload.legalName }}</strong><br>RUC {{ r.payload.ruc }}</p>
+              <p>{{ r.payload.fiscalAddress }}</p>
+              @if (r.slot.profile; as before) {
+                <p>Datos actuales: {{ before.legalName }} · {{ before.ruc }} · {{ before.fiscalAddress }}</p>
+              }
+              <p>El perfil quedará {{ r.payload.active ? "activo" : "inactivo" }}.</p>
+              <p>{{ r.references ? "Se actualizarán las referencias indicadas." : "No se reemplazarán referencias de secretos." }}</p>
+            </app-sensitive-dialog>
+          }
           <form [formGroup]="form" class="form-layout" (ngSubmit)="submit()">
             <section class="form-section">
               <header class="section-head">
@@ -325,7 +349,7 @@ interface BillingProfileExtras {
               <button
                 type="submit"
                 class="ui-button ui-button--primary"
-                [disabled]="loading || !canEdit"
+                [disabled]="loading || !canEdit || !slots[selectedEnvironment] || !!flow.pending()"
               >
                 {{ loading ? "Guardando..." : saveButtonLabel }}
               </button>
@@ -541,6 +565,9 @@ export class BillingConfigPageComponent implements OnInit, OnDestroy {
   initialLoadError = "";
   showInitialLoader = false;
 
+  readonly flow = sensitiveAction("profile");
+  readonly slots: Partial<Record<BillingEnvironment, ProfileSlot | null>> = {};
+  review: { payload: CompanyBillingProfileRequest; slot: ProfileSlot; extras: BillingProfileExtras; references: boolean } | null = null;
   private currentProfile: CompanyBillingProfileResponse | null = null;
   private readonly profilesByEnvironment: Record<
     BillingEnvironment,
@@ -571,6 +598,7 @@ export class BillingConfigPageComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.review = null;
     if (this.initialLoaderTimer) {
       window.clearTimeout(this.initialLoaderTimer);
       this.initialLoaderTimer = null;
@@ -596,8 +624,9 @@ export class BillingConfigPageComponent implements OnInit, OnDestroy {
       }
     }, 280);
 
-    this.authService.me().subscribe({
+    this.authService.me(this.flow.context()).subscribe({
       next: (user) => {
+        if (!this.flow.current()) return;
         this.canEdit = user.roles.includes("ADMIN");
 
         if (!this.canEdit) {
@@ -629,6 +658,7 @@ export class BillingConfigPageComponent implements OnInit, OnDestroy {
   }
 
   get saveButtonLabel(): string {
+    if (!this.slots[this.selectedEnvironment]) return "Guardar perfil";
     return this.currentProfile ? "Actualizar perfil" : "Crear perfil";
   }
 
@@ -664,6 +694,7 @@ export class BillingConfigPageComponent implements OnInit, OnDestroy {
 
   profileStatusLabel(environmentValue: BillingEnvironment): string {
     const profile = this.profilesByEnvironment[environmentValue];
+    if (!this.slots[environmentValue]) return "Sin verificar";
     if (!profile) {
       return "Faltante";
     }
@@ -743,22 +774,20 @@ export class BillingConfigPageComponent implements OnInit, OnDestroy {
     }
 
     forkJoin({
-      localProfile: this.profileService
-        .get("LOCAL")
-        .pipe(catchError(() => of(null))),
-      betaProfile: this.profileService
-        .get("BETA")
-        .pipe(catchError(() => of(null))),
-      prodProfile: this.profileService
-        .get("PROD")
-        .pipe(catchError(() => of(null))),
+      localProfile: this.profileService.get("LOCAL", this.flow.context()),
+      betaProfile: this.profileService.get("BETA", this.flow.context()),
+      prodProfile: this.profileService.get("PROD", this.flow.context()),
       seriesRows: this.billingSeriesService.list().pipe(catchError(() => of([]))),
     }).subscribe({
       next: ({ localProfile, betaProfile, prodProfile, seriesRows }) => {
         this.loading = false;
-        this.profilesByEnvironment.LOCAL = localProfile;
-        this.profilesByEnvironment.BETA = betaProfile;
-        this.profilesByEnvironment.PROD = prodProfile;
+        if (!this.flow.current()) return;
+        this.slots.LOCAL = localProfile;
+        this.slots.BETA = betaProfile;
+        this.slots.PROD = prodProfile;
+        this.profilesByEnvironment.LOCAL = localProfile?.profile ?? null;
+        this.profilesByEnvironment.BETA = betaProfile?.profile ?? null;
+        this.profilesByEnvironment.PROD = prodProfile?.profile ?? null;
         this.seriesRows = seriesRows;
         this.syncCurrentEnvironmentProfile();
         if (isInitial) {
@@ -830,8 +859,7 @@ export class BillingConfigPageComponent implements OnInit, OnDestroy {
     }
 
     this.currentProfile = null;
-    this.successMessage =
-      "No existe perfil para este ambiente. Completa el formulario para crearlo.";
+    this.successMessage = this.slots[environmentValue] ? "No existe perfil para este ambiente. Completa el formulario para crearlo." : "";
     this.form.patchValue({
       ruc: "",
       legalName: "",
@@ -847,7 +875,8 @@ export class BillingConfigPageComponent implements OnInit, OnDestroy {
   }
 
   submit(): void {
-    if (!this.canEdit) {
+    const slot = this.slots[this.selectedEnvironment];
+    if (!slot || this.loading || this.review || this.flow.pending() || !this.flow.current() || !this.canEdit) {
       return;
     }
 
@@ -873,43 +902,66 @@ export class BillingConfigPageComponent implements OnInit, OnDestroy {
       active: !!raw.active,
     };
 
-    this.persistExtras(payload.environment, {
+    const extras = {
       tradeName: this.normalizeOptional(raw.tradeName) || "",
       ubigeo: this.normalizeOptional(raw.ubigeo) || "",
       department: this.normalizeOptional(raw.department) || "",
       province: this.normalizeOptional(raw.province) || "",
       district: this.normalizeOptional(raw.district) || "",
-    });
+    };
 
+    this.flow.error.set("");
+    if (!slot.profile && !payload.active) {
+      this.errorMessage = "Un perfil nuevo debe crearse activo.";
+      return;
+    }
+    this.review = { payload: Object.freeze(payload), extras, slot, references: !!(payload.certificateSecretRef ||
+      payload.certificatePasswordSecretRef || payload.providerSecretRef || payload.certificateAlias || payload.secretProvider) };
+  }
+
+  async verifySave() {
+    if (await this.flow.verify() && this.flow.current()) {
+      this.successMessage = "Guardado confirmado. Se actualizarán los datos del servidor.";
+      this.loadProfile();
+    }
+  }
+
+  save(currentPassword: string): void {
+    if (!this.review || !this.flow.current() || !this.canEdit || this.loading) return;
+    const { payload, slot, extras } = this.review;
+    if (this.slots[payload.environment] !== slot || this.selectedEnvironment !== payload.environment) return;
+    const actionId = slot.profile
+      ? this.flow.begin("BILLING_PROFILE_UPDATED", payload.environment + ":" + slot.profile.id)
+      : this.flow.begin("BILLING_PROFILE_CREATED", payload.environment);
+    if (!actionId) return;
     this.loading = true;
-
-    const request$ = this.currentProfile
-      ? this.profileService.update(payload)
-      : this.profileService.create(payload);
-
-    request$.subscribe({
-      next: (profile) => {
+    this.profileService.save(payload,slot,{actionId,currentPassword},this.flow.context()).subscribe({
+      next: saved => {
+        if (!this.flow.current() || !saved.profile) return;
+        this.flow.finish();
+        this.review = null;
         this.loading = false;
-        this.currentProfile = profile;
-        this.profilesByEnvironment[payload.environment] = profile;
-        this.successMessage = this.currentProfile
-          ? "Perfil tributario guardado correctamente."
-          : "Perfil tributario creado correctamente.";
-        this.form.patchValue({
-          certificateSecretRef: "",
-          certificatePasswordSecretRef: "",
-          providerSecretRef: "",
-          certificateAlias: profile.certificateAlias || "",
-          secretProvider: profile.secretProvider || "",
-        });
+        this.slots[payload.environment] = saved;
+        this.currentProfile = saved.profile;
+        this.profilesByEnvironment[payload.environment] = saved.profile;
+        this.successMessage = "Perfil tributario guardado correctamente.";
+        try { this.persistExtras(payload.environment,extras); }
+        catch { this.errorMessage = "El perfil se guardó. No se pudieron conservar los datos locales."; }
+        this.form.patchValue({ certificateSecretRef: "", certificatePasswordSecretRef: "", providerSecretRef: "",
+          certificateAlias: saved.profile.certificateAlias || "", secretProvider: saved.profile.secretProvider || "" });
+        if (!saved.profile.active) this.loadProfile();
         this.changeDetector.markForCheck();
       },
-      error: (error: unknown) => {
+      error: error => {
+        if (!this.flow.current()) return;
         this.loading = false;
-        this.errorMessage = toHttpErrorMessage(
-          error,
-          "No se pudo guardar el perfil tributario.",
-        );
+        this.flow.failed(error);
+        if (error.status !== 429 && error.error?.code !== "SENSITIVE_VERIFICATION_FAILED") {
+          this.review = null;
+          if (error.status === 412) this.slots[payload.environment] = null;
+          this.errorMessage = error.status === 412 ? "El perfil cambió. Recarga y revisa los datos antes de continuar."
+            : error.status === 409 || error.status === 422 ? toHttpErrorMessage(error,this.flow.error()) : this.flow.error();
+        }
         this.changeDetector.markForCheck();
       },
     });

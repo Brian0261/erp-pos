@@ -27,6 +27,24 @@ public class AuthSecurityProperties {
 
     private final ClientAddress clientAddress = new ClientAddress();
     private final Throttle throttle = new Throttle();
+    private final SensitiveThrottle sensitive = new SensitiveThrottle();
+    public SensitiveThrottle getSensitive() { return sensitive; }
+
+    public static class SensitiveThrottle {
+        private Duration window = Duration.ofMinutes(15);
+        private int accountSourceLimit = 5;
+        private int accountLimit = 10;
+        private int sourceLimit = 50;
+
+        public Duration getWindow() { return window; }
+        public void setWindow(Duration value) { window = value; }
+        public int getAccountSourceLimit() { return accountSourceLimit; }
+        public void setAccountSourceLimit(int value) { accountSourceLimit = value; }
+        public int getAccountLimit() { return accountLimit; }
+        public void setAccountLimit(int value) { accountLimit = value; }
+        public int getSourceLimit() { return sourceLimit; }
+        public void setSourceLimit(int value) { sourceLimit = value; }
+    }
 
     public String getDeploymentProfile() { return deploymentProfile; }
     public void setDeploymentProfile(String deploymentProfile) { this.deploymentProfile = deploymentProfile; }

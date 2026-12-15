@@ -10,7 +10,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class RecoveryQaFilterTest {
     @Test void exactTodayGetReachesApplicationWithoutDenial() throws Exception {
         var id=new E2eQaConfiguration.Identity("synthetic","","","","","","","","");
-        var filter=new RecoveryQaFilter(id,null,new AtomicBoolean(true),new ObjectMapper());
+        var filter=new RecoveryQaFilter(id,null,new AtomicBoolean(true),new ObjectMapper(), null);
         var reached=new AtomicBoolean();var response=new MockHttpServletResponse();
         filter.doFilterInternal(new MockHttpServletRequest("GET","/api/v1/sales/today"),response,(a,b)->reached.set(true));
         assertTrue(reached.get());assertEquals(200,response.getStatus());assertTrue(filter.denialRecords().isEmpty());
@@ -18,7 +18,7 @@ class RecoveryQaFilterTest {
     }
     @Test void todayWritesAndNonexactRoutesRemainDenied() throws Exception {
         var id=new E2eQaConfiguration.Identity("synthetic","","","","","","","","");
-        var filter=new RecoveryQaFilter(id,null,new AtomicBoolean(true),new ObjectMapper());
+        var filter=new RecoveryQaFilter(id,null,new AtomicBoolean(true),new ObjectMapper(), null);
         String[][] requests={{"POST","/api/v1/sales/today"},{"PUT","/api/v1/sales/today"},
                 {"PATCH","/api/v1/sales/today"},{"DELETE","/api/v1/sales/today"},
                 {"HEAD","/api/v1/sales/today"},{"OPTIONS","/api/v1/sales/today"},
@@ -33,7 +33,7 @@ class RecoveryQaFilterTest {
     }
     @Test void exactStockGetReachesTheApplicationWithoutRecordingADenial() throws Exception {
         var id = new E2eQaConfiguration.Identity("synthetic", "", "", "", "", "", "", "", "");
-        var filter = new RecoveryQaFilter(id, null, new AtomicBoolean(true), new ObjectMapper());
+        var filter = new RecoveryQaFilter(id, null, new AtomicBoolean(true), new ObjectMapper(), null);
         var reached = new AtomicBoolean();
         var request = new MockHttpServletRequest("GET", "/api/v1/inventory/stocks");
         var response = new MockHttpServletResponse();
@@ -46,7 +46,7 @@ class RecoveryQaFilterTest {
     }
     @Test void stockWritesSubroutesUnknownRoutesAndFiscalSendRemainDenied() throws Exception {
         var id = new E2eQaConfiguration.Identity("synthetic", "", "", "", "", "", "", "", "");
-        var filter = new RecoveryQaFilter(id, null, new AtomicBoolean(true), new ObjectMapper());
+        var filter = new RecoveryQaFilter(id, null, new AtomicBoolean(true), new ObjectMapper(), null);
         String[][] requests = {
                 {"POST", "/api/v1/inventory/stocks"}, {"PUT", "/api/v1/inventory/stocks"},
                 {"PATCH", "/api/v1/inventory/stocks"}, {"DELETE", "/api/v1/inventory/stocks"},
@@ -75,7 +75,7 @@ class RecoveryQaFilterTest {
     }
     @Test void diagnosticsAreBoundedAndDoNotPermitAnyRejectedRequest() throws Exception {
         var id = new E2eQaConfiguration.Identity("synthetic", "", "", "", "", "", "", "", "");
-        var filter = new RecoveryQaFilter(id, null, new AtomicBoolean(true), new ObjectMapper());
+        var filter = new RecoveryQaFilter(id, null, new AtomicBoolean(true), new ObjectMapper(), null);
         for (int n=0;n<40;n++) {
             var request = new MockHttpServletRequest("POST", "/api/v1/billing/documents/"+n+"/send");
             var response = new MockHttpServletResponse();
@@ -91,7 +91,7 @@ class RecoveryQaFilterTest {
     /** SEC-SESSION-1C: the commercial gate accepts the exact logout (to prove real revocation) and nothing near it. */
     @Test void exactLogoutIsAllowedWithoutAQueryAndEveryVariantRemainsDenied() throws Exception {
         var id = new E2eQaConfiguration.Identity("synthetic", "", "", "", "", "", "", "", "");
-        var filter = new RecoveryQaFilter(id, null, new AtomicBoolean(true), new ObjectMapper());
+        var filter = new RecoveryQaFilter(id, null, new AtomicBoolean(true), new ObjectMapper(), null);
         var reached = new AtomicBoolean(); var response = new MockHttpServletResponse();
         filter.doFilterInternal(new MockHttpServletRequest("POST", "/api/v1/auth/logout"), response, (a, b) -> reached.set(true));
         assertTrue(reached.get()); assertEquals(200, response.getStatus()); assertTrue(filter.denialRecords().isEmpty());

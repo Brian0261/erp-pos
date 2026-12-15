@@ -24,7 +24,7 @@ public final class CompanyBillingProfileMapper {
                 entity.getCreatedAt(),
                 entity.getUpdatedAt(),
                 entity.getCreatedBy(),
-                entity.getUpdatedBy()
+                entity.getUpdatedBy(), entity.getVersion()
         );
     }
 

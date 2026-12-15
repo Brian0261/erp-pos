@@ -411,7 +411,10 @@ test('P1 inverse order: a lost document response handled before the note read le
 
 test('P1 document read 5xx leaves the confirmed sale unverified without fiscal acceptance or repeated checkout',async({page})=>{
   const s=await setup(page);s.state.allowCheckout=true;s.state.electronic=true;s.state.creationLost=true;await page.goto('/pos');await purchaseB(page);await completeCheckout(page,true);
-  const delivery=page.getByRole('dialog',{name:'Venta #81 · Registrada',exact:true});await expect(delivery).toBeVisible();const writes=[...s.writes],before=await draft(page);
+  const delivery=page.getByRole('dialog',{name:'Venta #81 · Registrada',exact:true});await expect(delivery).toBeVisible();
+  // The dialog may render before the intercepted document request. Take the baseline after all three original writes.
+  await expect.poll(()=>[...s.writes]).toEqual(['POST /api/v1/sales/operations','POST /api/v1/sales','POST /api/v1/billing/documents/from-sale/81']);
+  const writes=[...s.writes],before=await draft(page);
   s.state.document='error';await delivery.getByRole('button',{name:'Actualizar estado documental',exact:true}).click();
   await expectUnverified(page,before);await expect(page.locator('body')).not.toContainText('SUNAT');await expect(page.locator('body')).not.toContainText('CDR');await expect(page.locator('body')).not.toContainText('Aceptado');
   expect(s.writes).toEqual(writes);expect(writes).toEqual(['POST /api/v1/sales/operations','POST /api/v1/sales','POST /api/v1/billing/documents/from-sale/81']);
@@ -502,6 +505,8 @@ for(const size of [{width:1440,height:900,theme:'light'},{width:768,height:1024,
     await page.goto('/pos');await purchaseB(page);const before=await draft(page);await page.locator('.pos-utility-header').scrollIntoViewIfNeeded();
     await expect(page.locator('body')).toHaveAttribute('data-theme',size.theme);await headerShot(page,'header-'+size.width+'-'+size.theme);
     const panel=await openPending(page);await panel.getByRole('button',{name:'Actualizar',exact:true}).click();
+    // Wait for the requested PREPARED row. Its action changes the last control in the dialog's tab order.
+    await expect(panel.getByText('Aún no se ha confirmado la venta',{exact:true})).toBeVisible();
     const drawer=panel.locator('.operations-drawer');const bounds=await drawer.evaluate(el=>{const r=el.getBoundingClientRect();return {left:r.left,right:r.right,width:r.width,scroll:el.scrollWidth,client:el.clientWidth,viewport:innerWidth};});
     expect(bounds.left).toBeGreaterThanOrEqual(0);expect(bounds.right).toBeLessThanOrEqual(size.width);expect(bounds.scroll).toBeLessThanOrEqual(bounds.client);expect(bounds.width).toBeLessThanOrEqual(520);
     const close=panel.getByRole('button',{name:'Cerrar operaciones',exact:true});await close.focus();await page.keyboard.press('Tab');await page.keyboard.press('Shift+Tab');await expect(close).toBeFocused();

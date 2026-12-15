@@ -1,5 +1,14 @@
 # Regression Checklist
 
+## SEC-SESSION-2
+
+- [ ] Confirmar ausencia de rutas y clases de purga en el artefacto ordinario y denegación fuera del arnés.
+- [ ] Validar V31→V32, rollback, reserva de login, contraseña, actor y permiso final, auditoría atómica y conciliación.
+- [ ] Verificar cierres con 0, 1, 100 y 101 objetivos, alta concurrente, exclusión de la actual y sesiones ajenas.
+- [ ] Verificar ETag, ausencia tipada, alta seguida de desactivación, revisión obsoleta y ausencia de reintentos.
+- [ ] Comparar integridad comercial, preparación durable en ambos órdenes, saldo cero e históricos desconocidos según [D6](SEC_SESSION_2_PRODUCTS.md).
+- [ ] Ejecutar la [matriz específica](SEC_SESSION_2_QA.md) y los gates anteriores sin ampliar la política Auth.
+
 ## SEC-CASH-AUTHZ-1
 
 - [ ] Verificar con sesión opaca y PostgreSQL sintético los permisos por actor, los dos estados de caja, el 404 indistinguible y la denegación del cierre delegado.

@@ -1,6 +1,5 @@
 package com.erppos.backend.erp.shared.adapter.rest;
 
-import com.erppos.backend.erp.admin.cleanup.domain.exception.CleanupBusinessRuleException;
 import com.erppos.backend.erp.catalog.domain.exception.CatalogBusinessRuleException;
 import com.erppos.backend.erp.catalog.domain.exception.CatalogConflictException;
 import com.erppos.backend.erp.catalog.domain.exception.CatalogNotFoundException;
@@ -211,7 +210,7 @@ public class GlobalExceptionHandler {
                 .body(errorResponseFactory.build(request, HttpStatus.CONFLICT, message));
     }
 
-    @ExceptionHandler({CleanupBusinessRuleException.class, CatalogBusinessRuleException.class, InventoryBusinessRuleException.class, PurchaseBusinessRuleException.class, SalesBusinessRuleException.class, QuoteBusinessRuleException.class, BillingBusinessRuleException.class, ReportBusinessRuleException.class, IntegrationBusinessRuleException.class, EcommerceBusinessRuleException.class})
+    @ExceptionHandler({CatalogBusinessRuleException.class, InventoryBusinessRuleException.class, PurchaseBusinessRuleException.class, SalesBusinessRuleException.class, QuoteBusinessRuleException.class, BillingBusinessRuleException.class, ReportBusinessRuleException.class, IntegrationBusinessRuleException.class, EcommerceBusinessRuleException.class})
     public ResponseEntity<ApiError> handleBusinessRule(RuntimeException ex, HttpServletRequest request) {
         return ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY)
                 .body(errorResponseFactory.build(request, HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage()));
@@ -259,6 +258,14 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler(Exception.class)
     public ResponseEntity<?> handleGeneric(Exception ex, HttpServletRequest request) {
+        if (com.erppos.backend.erp.security.adapter.security.AuthHttp.sensitive(request.getRequestURI())) {
+            boolean malformed = ex instanceof org.springframework.http.converter.HttpMessageNotReadableException
+                    || ex instanceof org.springframework.web.bind.MissingServletRequestParameterException
+                    || ex instanceof MethodArgumentTypeMismatchException;
+            HttpStatus status = malformed ? HttpStatus.BAD_REQUEST : HttpStatus.INTERNAL_SERVER_ERROR;
+            LOGGER.warn("Sensitive request failed: {}", ex.getClass().getSimpleName());
+            return ResponseEntity.status(status).body(errorResponseFactory.build(request, status, "Sensitive request failed"));
+        }
         LOGGER.error("Unhandled exception while processing {} {}", request.getMethod(), request.getRequestURI(), ex);
         if (isStorefrontRequest(request)) {
             if (isStorefrontInvalidRequestException(ex)) {

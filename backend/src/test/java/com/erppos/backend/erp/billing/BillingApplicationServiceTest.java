@@ -3142,6 +3142,9 @@ class BillingApplicationServiceTest {
     }
 
     static class InMemoryCompanyProfileRepository implements CompanyBillingProfileRepositoryPort {
+        @Override public void lockEnvironment(BillingEnvironment env) { throw new UnsupportedOperationException(); }
+        @Override public long generation(BillingEnvironment env) { throw new UnsupportedOperationException(); }
+        @Override public Optional<CompanyBillingProfile> lockActive(BillingEnvironment env) { throw new UnsupportedOperationException(); }
         private final AtomicLong seq = new AtomicLong(1);
         private final Map<Long, CompanyBillingProfile> storage = new HashMap<>();
 
@@ -3164,7 +3167,7 @@ class BillingApplicationServiceTest {
                     profile.createdAt() == null ? Instant.now() : profile.createdAt(),
                     Instant.now(),
                     profile.createdBy(),
-                    profile.updatedBy()
+                    profile.updatedBy(), profile.version()
             );
             storage.put(id, stored);
             return stored;

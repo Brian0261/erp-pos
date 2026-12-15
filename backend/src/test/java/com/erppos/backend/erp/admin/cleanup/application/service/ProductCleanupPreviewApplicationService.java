@@ -9,8 +9,6 @@ import com.erppos.backend.erp.admin.cleanup.application.usecase.ProductCleanupPr
 import com.erppos.backend.erp.admin.cleanup.domain.exception.CleanupBusinessRuleException;
 import com.erppos.backend.erp.admin.cleanup.domain.port.ProductCleanupExecutePort;
 import com.erppos.backend.erp.admin.cleanup.domain.port.ProductCleanupPreviewQueryPort;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -23,8 +21,8 @@ import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
-@Service
-public class ProductCleanupPreviewApplicationService implements ProductCleanupPreviewUseCase, ProductCleanupExecuteUseCase {
+/** Test-only rule engine. JDBC execution requires the guarded harness. */
+public class ProductCleanupPreviewApplicationService {
 
     private static final String REQUIRED_CONFIRMATION_TEXT = "ELIMINAR PRUEBAS";
 
@@ -36,7 +34,6 @@ public class ProductCleanupPreviewApplicationService implements ProductCleanupPr
         this.executePort = executePort;
     }
 
-    @Override
     public ProductCleanupPreviewResult preview(ProductCleanupPreviewCommand command) {
         LinkedHashSet<Long> requestedProductIds = normalizeProductIds(command.productIds());
         LinkedHashSet<String> requestedSkus = normalizeSkus(command.skus());
@@ -366,9 +363,7 @@ public class ProductCleanupPreviewApplicationService implements ProductCleanupPr
         );
     }
 
-    @Override
-    @Transactional
-    public ProductCleanupExecuteResult execute(ProductCleanupExecuteCommand command) {
+    public ProductCleanupExecuteResult execute(ProductCleanupExecuteCommand command, Runnable beforeDelete) {
         validateConfirmationText(command.confirmationText());
 
         ProductCleanupPreviewResult preview = preview(new ProductCleanupPreviewCommand(
@@ -412,6 +407,7 @@ public class ProductCleanupPreviewApplicationService implements ProductCleanupPr
             throw new CleanupBusinessRuleException("Cleanup candidates changed concurrently; preview again before deleting.");
         }
 
+        beforeDelete.run();
         int deletedSaleItems = executePort.deleteSaleItemsBySaleIds(pureSaleIds);
         int deletedSalePayments = executePort.deleteSalePaymentsBySaleIds(pureSaleIds);
         int deletedQuoteItems = executePort.deleteQuoteItemsByProductIds(productIds);

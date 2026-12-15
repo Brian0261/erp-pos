@@ -1,6 +1,6 @@
 import { CommonModule } from "@angular/common";
 import { HttpContext, HttpErrorResponse } from "@angular/common/http";
-import { ChangeDetectorRef, inject, Component, DoCheck, ElementRef, HostListener, OnDestroy, OnInit, ViewChild } from "@angular/core";
+import { afterNextRender, Injector, ChangeDetectorRef, inject, Component, DoCheck, ElementRef, HostListener, OnDestroy, OnInit, ViewChild } from "@angular/core";
 import { FormBuilder, ReactiveFormsModule } from "@angular/forms";
 import { Router, RouterLink } from "@angular/router";
 import { catchError, forkJoin, map, Observable, of, Subscription, take, throwError, timeout } from "rxjs";
@@ -17,7 +17,9 @@ import { Category, Product, Unit } from "./data/catalog.models";
 import { CategoryService } from "./data/category.service";
 import { CatalogActionReviewService } from "./data/catalog-action-review.service";
 import { CatalogReadOwner } from "./data/catalog-read-owner";
-import { ProductListFilters, ProductService } from "./data/product.service";
+import { sensitiveAction } from "../../shared/security/sensitive-action";
+import { ConfirmationDialogComponent } from "../../shared/security/confirmation-dialog.component";
+import { DeletionReview, ProductListFilters, ProductService } from "./data/product.service";
 import { toHttpErrorMessage } from "./data/http-error-message";
 import { UnitService } from "./data/unit.service";
 
@@ -42,7 +44,7 @@ const UNCERTAIN_ACTION = "No se pudo confirmar el resultado. Verifica el estado 
 
 @Component({
     selector: "app-products-page",
-    imports: [CommonModule, ReactiveFormsModule, RouterLink],
+    imports: [CommonModule, ReactiveFormsModule, RouterLink, ConfirmationDialogComponent],
     template: `
     <section class="ui-card catalog-page">
       <header class="ui-page-head">
@@ -66,6 +68,34 @@ const UNCERTAIN_ACTION = "No se pudo confirmar el resultado. Verifica el estado 
           }
         </div>
       </header>
+      @if (isAdmin && removal.pending() && !removal.waiting()) {
+        <div role="alert" class="ui-alert ui-alert--error">
+          No pudimos confirmar la eliminación. Verifica el resultado antes de intentarlo nuevamente.
+          Referencia {{ removal.pending()?.id }}
+          <button type="button" class="ui-button ui-button--secondary" (click)="verifyRemoval()">Verificar eliminación</button>
+        </div>
+      }
+      @if (deletion; as d) {
+        <app-sensitive-dialog [title]="d.info.eligible ? 'Eliminar producto definitivamente' : 'No se puede eliminar este producto'"
+          [label]="d.info.eligible ? 'Eliminar definitivamente' : d.info.active ? 'Desactivar producto' : ''"
+          [busy]="removal.waiting()" [error]="removal.error()" [danger]="d.info.eligible"
+          [requiresPassword]="d.info.eligible" (cancelled)="dismissDeletion()" (verified)="confirmDeletion($event)">
+          <p><strong>{{ d.info.name }}</strong><br>SKU {{ d.info.sku }} · {{ d.info.active ? "Activo" : "Inactivo" }}</p>
+          @if (d.info.eligible) {
+            <p>Este producto se eliminará del catálogo de forma permanente. Solo se pueden eliminar productos sin historial comercial ni dependencias.</p>
+            <strong>Esta acción no se puede deshacer.</strong>
+          } @else {
+            @if (d.info.reasons.includes("INCOMPLETE_HISTORY")) {
+              <p>La eliminación definitiva está bloqueada en el catálogo porque hay operaciones históricas cuyos productos no se pueden verificar.</p>
+            }
+            @if (blockReason(d.info.reasons); as reason) {
+              <p>{{ reason }}</p>
+            }
+            <p>{{ d.info.active ? "Puedes desactivarlo para evitar nuevos usos y conservar su historial." :
+              "El producto ya está inactivo. Debe conservarse su historial." }}</p>
+          }
+        </app-sensitive-dialog>
+      }
 
       @if (canView) {
         <form [formGroup]="searchForm" (ngSubmit)="onSearch()" class="search-panel">
@@ -262,6 +292,18 @@ const UNCERTAIN_ACTION = "No se pudo confirmar el resultado. Verifica el estado 
                      >
                       Desactivar
                     </button>
+                    @if (isAdmin) {
+                      <button type="button" class="ui-button ui-button--secondary delete-product"
+                        [disabled]="loading || ordinaryActionPending || !!removal.pending() || removal.waiting()"
+                        [attr.aria-disabled]="actionPending || !!removal.pending() || removal.waiting()"
+                        [attr.aria-label]="'Eliminar definitivamente ' + product.name"
+                        title="Eliminar definitivamente" (click)="reviewDeletion(product)">
+                        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none"
+                             stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                          <path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7" />
+                        </svg>
+                      </button>
+                    }
                   </td>
                 </tr>
               }
@@ -495,6 +537,12 @@ const UNCERTAIN_ACTION = "No se pudo confirmar el resultado. Verifica el estado 
         white-space: nowrap;
       }
 
+      .actions .delete-product {
+        margin-inline-start: .35rem;
+        color: var(--color-danger-text,#b42318);
+        min-width: 2rem;
+        justify-content: center;
+      }
       .action-deactivate {
         opacity: 0.88;
       }
@@ -741,7 +789,110 @@ export class ProductsPageComponent implements OnInit, DoCheck, OnDestroy {
   actionNotice = "";
   actionError = "";
 
-  get actionPending(): boolean { return this.action !== null; }
+  readonly removal = sensitiveAction("product");
+  deletion: { row: Product; info: DeletionReview } | null = null;
+  private reviewing: Product | null = null;
+  get ordinaryActionPending(): boolean { return this.action !== null; }
+  get actionPending(): boolean { return this.ordinaryActionPending || !!this.reviewing || !!this.deletion; }
+
+  reviewDeletion(row: Product): void {
+    if (!this.isAdmin || this.actionPending || this.loading || !this.owner.current() || this.removal.pending()
+        || this.removal.waiting() || !this.products.includes(row)) return;
+    this.reviewing = row;
+    this.removal.error.set("");
+    this.actionError = "";
+    this.actionNotice = "Comprobando si el producto puede eliminarse…";
+    this.owner.read(context => this.productService.deletionEligibility(row.id, context), info => {
+      if (this.reviewing !== row) return;
+      this.reviewing = null;
+      this.actionNotice = "";
+      if (!this.products.includes(row) || info.id !== row.id || info.name !== row.name || info.sku !== row.sku
+          || info.active !== row.active || !Array.isArray(info.reasons) || info.eligible !== !info.reasons.length
+          || !/^[0-9a-f]{64}$/.test(info.revision)) {
+        this.actionError = "El producto cambió. Actualiza su información antes de continuar.";
+      } else this.deletion = { row, info };
+      this.changeDetector.markForCheck();
+    }, () => {
+      if (this.reviewing !== row) return;
+      this.reviewing = null;
+      this.actionNotice = "";
+      this.actionError = "No pudimos comprobar si el producto puede eliminarse. Inténtalo más tarde.";
+      this.changeDetector.markForCheck();
+    }, this.listRead);
+  }
+
+  blockReason(reasons: string[]): string {
+    const labels: Record<string, string> = {
+      SALES: "ventas", PURCHASES: "compras", RECEIPTS: "recepciones", QUOTES: "cotizaciones",
+      MOVEMENTS: "movimientos de inventario", TRANSFERS: "transferencias", DOCUMENTS: "comprobantes",
+      STOCK: "registros de existencias", ONLINE_PROFILE: "perfil en línea", DURABLE_OPERATION: "operaciones registradas",
+      INTEGRATION: "integraciones sin verificar",
+    };
+    const productReasons = reasons.filter(reason => reason !== "INCOMPLETE_HISTORY");
+    return productReasons.length
+      ? "Se debe conservar el producto por " + productReasons.map(key => labels[key] ?? "dependencias sin verificar").join(", ") + "."
+      : "";
+  }
+
+  dismissDeletion() { this.deletion = null; this.removal.error.set(""); }
+
+  confirmDeletion(password: string) {
+    const d = this.deletion;
+    if (!d || !this.owner.current() || !this.isAdmin || !this.products.includes(d.row) || this.loading) return;
+    if (!d.info.eligible) {
+      this.dismissDeletion();
+      if (d.info.active) void this.deactivate(d.row);
+      return;
+    }
+    const id = this.removal.begin("PRODUCT_DELETED", String(d.info.id));
+    if (!id) return;
+    this.productService.permanentDelete(d.info.id,d.info.revision,id,password,this.removal.context())
+      .pipe(timeout(ACTION_TIMEOUT_MS), take(1)).subscribe({
+        next: result => {
+          if (!this.removal.current()) return;
+          if (result?.actionId !== id || result.productId !== d.info.id) {
+            this.removal.failed(null);
+            this.deletion = null;
+          } else {
+            this.removal.finish();
+            this.removed();
+          }
+          this.changeDetector.markForCheck();
+        },
+        error: error => {
+          if (!this.removal.current()) return;
+          this.removal.failed(error);
+          if (error.status !== 422 && error.status !== 429) {
+            this.deletion = null;
+            this.actionError = error.status === 412 ? "El producto cambió. Actualiza su información antes de continuar."
+              : error.error?.code === "PRODUCT_HAS_DEPENDENCIES" ? "El producto tiene dependencias que deben conservarse."
+              : this.removal.error();
+          }
+          this.changeDetector.markForCheck();
+        },
+      });
+  }
+
+  async verifyRemoval() {
+    const receipt = await this.removal.verify();
+    if (!this.removal.current()) return;
+    if (receipt) this.removed();
+    else this.actionError = this.removal.error();
+    this.changeDetector.markForCheck();
+  }
+
+  private readonly injector = inject(Injector);
+
+  private removed() {
+    this.deletion = null;
+    this.actionError = "";
+    this.actionNotice = "Producto eliminado correctamente.";
+    if (this.products.length === 1 && this.page > 0) this.page--;
+    this.loadProducts();
+    afterNextRender(() => {
+      if (this.removal.current()) this.viewHeading?.nativeElement.focus();
+    }, { injector: this.injector });
+  }
   get actionUncertain(): boolean { return this.action?.phase === "uncertain" || this.action?.phase === "conflict"; }
   get checkingOutcome(): boolean { return this.action?.check !== undefined; }
 
@@ -800,6 +951,8 @@ export class ProductsPageComponent implements OnInit, DoCheck, OnDestroy {
   }
 
   private invalidateList(): void {
+    this.reviewing = null;
+    this.deletion = null;
     this.listRead.unsubscribe();
     const action = this.action;
     if (action?.phase === "sent") {
@@ -990,7 +1143,7 @@ export class ProductsPageComponent implements OnInit, DoCheck, OnDestroy {
   }
 
   private prepareAction(kind: CatalogActionKind, row: Product): CatalogAction | null {
-    if (!this.owner.current() || !this.isAdmin || !this.canView || this.action || this.loading || this.listRead.closed
+    if (!this.owner.current() || !this.isAdmin || !this.canView || this.actionPending || this.loading || this.listRead.closed
         || !this.products.includes(row)) return null;
     const onlineStatus = this.onlineProfileStatusesByProductId.get(row.id);
     if (kind === "deactivate" ? !row.active : !onlineStatus || onlineStatus.hasOnlineProfile) return null;

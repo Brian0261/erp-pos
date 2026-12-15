@@ -20,6 +20,22 @@ import com.erppos.backend.erp.security.infrastructure.config.AuthSecuritySetting
 /** R-2: capacidad acotada de logins; la cola tambien esta acotada (un timeout por si solo no limita la cola). */
 class LoginPermitGateTest {
 
+    @Test
+    void sensitiveWorkCannotMonopolizeLogin() {
+        var gate = gate(4, 0, Duration.ZERO);
+        try (var sensitive = gate.acquireSensitive()) {
+            assertThatThrownBy(gate::acquireSensitive).isInstanceOf(LoginBusyException.class);
+            try (var a = gate.acquire(); var b = gate.acquire(); var c = gate.acquire()) {
+                assertThat(gate.availablePermits()).isZero();
+                assertThatThrownBy(gate::acquire).isInstanceOf(LoginBusyException.class);
+            }
+        }
+        assertThat(gate.availablePermits()).isEqualTo(4);
+        var single = gate(1, 0, Duration.ZERO);
+        assertThatThrownBy(single::acquireSensitive).isInstanceOf(LoginBusyException.class);
+        try (var login = single.acquire()) { assertThat(single.availablePermits()).isZero(); }
+    }
+
     private static LoginPermitGate gate(int permits, int maxWaiting, Duration wait) {
         AuthSecurityProperties p = TestAuthSettings.properties();
         p.getThrottle().setPermits(permits);

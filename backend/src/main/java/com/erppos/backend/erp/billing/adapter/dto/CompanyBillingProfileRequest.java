@@ -19,7 +19,12 @@ public record CompanyBillingProfileRequest(
         String providerSecretRef,
         String certificateAlias,
         String secretProvider,
-        Boolean active
+        Boolean active,
+        java.util.UUID actionId,
+        String absenceRevision,
+        @com.fasterxml.jackson.annotation.JsonProperty(access=com.fasterxml.jackson.annotation.JsonProperty.Access.WRITE_ONLY)
+        String currentPassword
 ) {
+    @Override public String toString() { return "CompanyBillingProfileRequest[redacted]"; }
 }
 

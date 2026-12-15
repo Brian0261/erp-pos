@@ -11,6 +11,16 @@ import {
   ProductUpdateRequest,
 } from "./catalog.models";
 
+export interface DeletionReview {
+  id: number;
+  name: string;
+  sku: string;
+  active: boolean;
+  eligible: boolean;
+  reasons: string[];
+  revision: string;
+}
+
 export interface ProductListFilters {
   q?: string;
   categoryId?: number;
@@ -23,6 +33,15 @@ export class ProductService {
   private readonly endpoint = `${environment.apiUrl}/products`;
 
   constructor(private readonly http: HttpClient) {}
+
+  deletionEligibility(id: number, context: HttpContext) {
+    return this.http.get<DeletionReview>(this.endpoint + "/" + id + "/deletion-eligibility", { context });
+  }
+
+  permanentDelete(id: number, expectedRevision: string, actionId: string, currentPassword: string, context: HttpContext) {
+    return this.http.post<{ productId: number; actionId: string }>(this.endpoint + "/" + id + "/permanent-delete",
+      { expectedRevision, actionId, currentPassword }, { context });
+  }
 
   list(
     page: number,
