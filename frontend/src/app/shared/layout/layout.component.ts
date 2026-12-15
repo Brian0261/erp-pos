@@ -495,6 +495,10 @@ const ROLES_ECOMMERCE_ADMIN: AppRole[] = ["ADMIN", "SUPERVISOR"];
                     <span>{{ isDarkTheme ? "Cambiar a modo claro" : "Cambiar a modo oscuro" }}</span>
                   </button>
 
+                  <a class="topbar-user-panel__action" routerLink="/cuenta/sesiones" role="menuitem" (click)="closeUserMenu()">
+                    <span class="topbar-user-panel__action-icon" aria-hidden="true">◎</span>
+                    <span>Mis sesiones</span>
+                  </a>
                   <button
                     type="button"
                     class="topbar-user-panel__action topbar-user-panel__action--danger"
@@ -1743,24 +1747,6 @@ export class LayoutComponent implements OnInit, OnDestroy, DoCheck {
           label: "Eventos de integración",
           route: "/integraciones/eventos",
           icon: "EI",
-          allowedRoles: ROLES_ADMIN,
-        },
-      ],
-    },
-    {
-      kind: "group",
-      id: "administracion",
-      label: "Administración",
-      icon: "admin",
-      allowedRoles: ROLES_ADMIN,
-      collapsible: true,
-      items: [
-        {
-          kind: "link",
-          id: "limpieza-pruebas",
-          label: "Limpieza de pruebas",
-          route: "/admin/test-data-cleanup/products",
-          icon: "LP",
           allowedRoles: ROLES_ADMIN,
         },
       ],

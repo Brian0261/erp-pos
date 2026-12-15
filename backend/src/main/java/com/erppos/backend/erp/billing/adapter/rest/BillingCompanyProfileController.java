@@ -19,6 +19,9 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.net.URI;
+import org.springframework.http.HttpHeaders;
+import org.springframework.web.bind.annotation.RequestHeader;
+import static com.erppos.backend.erp.security.application.sensitive.SensitiveFailure.reject;
 
 @RestController
 @RequestMapping("/api/v1/billing/company-profile")
@@ -32,7 +35,12 @@ public class BillingCompanyProfileController {
 
     @PostMapping
     @PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<CompanyBillingProfileResponse> create(@Valid @RequestBody CompanyBillingProfileRequest request) {
+    public ResponseEntity<CompanyBillingProfileResponse> create(
+            @RequestParam BillingEnvironment environment, @RequestHeader HttpHeaders headers,
+            @Valid @RequestBody CompanyBillingProfileRequest request) {
+        if (request.environment()!=environment || Boolean.FALSE.equals(request.active())) throw reject(400,"INVALID_PROFILE");
+        if (!"*".equals(BillingProfileEtag.single(headers.get("If-None-Match"))))
+            throw reject(400,"INVALID_PROFILE_PRECONDITION");
         CompanyBillingProfile created = profileUseCase.create(new CreateCompanyBillingProfileCommand(
                 request.ruc(),
                 request.legalName(),
@@ -45,19 +53,25 @@ public class BillingCompanyProfileController {
                 request.providerSecretRef(),
                 request.certificateAlias(),
                 request.secretProvider()
-        ));
-        return ResponseEntity.created(URI.create("/api/v1/billing/company-profile")).body(toResponse(created));
+        ),request.actionId(),request.absenceRevision(),request.currentPassword());
+        return ResponseEntity.created(URI.create("/api/v1/billing/company-profile?environment=" + environment)).eTag(BillingProfileEtag.from(created)).body(toResponse(created));
     }
 
     @GetMapping
     @PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<CompanyBillingProfileResponse> get(@RequestParam(defaultValue = "LOCAL") BillingEnvironment environment) {
-        return ResponseEntity.ok(toResponse(profileUseCase.get(environment)));
+    public ResponseEntity<?> get(@RequestParam(defaultValue = "LOCAL") BillingEnvironment environment) {
+        var slot = profileUseCase.get(environment);
+        if (slot.profile() == null) return ResponseEntity.status(404).body(java.util.Map.of(
+                "code","BILLING_PROFILE_NOT_FOUND","absenceRevision",slot.absenceRevision()));
+        return ResponseEntity.ok().eTag(BillingProfileEtag.from(slot.profile())).body(toResponse(slot.profile()));
     }
 
     @PutMapping
     @PreAuthorize("hasRole('ADMIN')")
-    public ResponseEntity<CompanyBillingProfileResponse> update(@Valid @RequestBody CompanyBillingProfileRequest request) {
+    public ResponseEntity<CompanyBillingProfileResponse> update(
+            @RequestParam BillingEnvironment environment, @RequestHeader HttpHeaders headers,
+            @Valid @RequestBody CompanyBillingProfileRequest request) {
+        if (request.environment()!=environment) throw reject(400,"INVALID_PROFILE");
         CompanyBillingProfile updated = profileUseCase.update(new UpdateCompanyBillingProfileCommand(
                 request.ruc(),
                 request.legalName(),
@@ -71,8 +85,8 @@ public class BillingCompanyProfileController {
                 request.certificateAlias(),
                 request.secretProvider(),
                 request.active()
-        ));
-        return ResponseEntity.ok(toResponse(updated));
+        ),request.actionId(),BillingProfileEtag.parse(headers.get("If-Match"),environment),request.currentPassword());
+        return ResponseEntity.ok().eTag(BillingProfileEtag.from(updated)).body(toResponse(updated));
     }
 
     private CompanyBillingProfileResponse toResponse(CompanyBillingProfile profile) {

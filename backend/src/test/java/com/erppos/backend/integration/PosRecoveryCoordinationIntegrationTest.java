@@ -43,7 +43,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 @AutoConfigureMockMvc(print = MockMvcPrint.NONE)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @Timeout(40)
-class PosRecoveryCoordinationIntegrationTest extends AbstractHttpIntegrationTest {
+class PosRecoveryCoordinationIntegrationTest extends CleanupHarness {
     @Autowired JdbcTemplate jdbc;
     @MockitoSpyBean CheckoutReadPort checkout;
     @MockitoSpyBean CashRegisterRepositoryPort cash;
@@ -226,6 +226,8 @@ class PosRecoveryCoordinationIntegrationTest extends AbstractHttpIntegrationTest
             assertNull(jdbc.queryForObject("select sale_id from sale_operations where operation_id=?", Long.class, operationId(f)));
             assertEquals("COMPLETED", jdbc.queryForObject("select state from sale_operations where operation_id=?", String.class, operationId(f)));
             assertEquals(409, checkout(f).getResponse().getStatus());
+            assertEquals(1,jdbc.queryForObject("select count(*) from sale_operation_products where operation_id=? and product_id=?",
+                    Integer.class,operationId(f),f.product()));
         } finally { stop(gate, executor); }
     }
 
@@ -278,7 +280,7 @@ class PosRecoveryCoordinationIntegrationTest extends AbstractHttpIntegrationTest
     private MvcResult close(Fixture f) throws Exception { return request(f.token(), "/api/v1/cash-registers/" + f.cash() + "/close", objectMapper.createObjectNode().put("countedAmount", 10)); }
     private MvcResult purge(Fixture f) throws Exception {
         ObjectNode body = objectMapper.createObjectNode().put("confirmationText", "ELIMINAR PRUEBAS"); body.putArray("productIds").add(f.product());
-        return request(f.token(), "/api/v1/admin/test-data-cleanup/products/execute", body);
+        return request(f.token(), "/api/v1/admin/test-data-cleanup/products/execute", confirmedCleanup(f.token(),body));
     }
     private MvcResult document(Fixture f, long sale, String type, long series) throws Exception {
         ObjectNode body = objectMapper.createObjectNode().put("documentType", type).put("billingSeriesId", series);

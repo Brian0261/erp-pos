@@ -89,7 +89,7 @@ public class SaleOperationApplicationService implements SaleOperationUseCase {
             throw conflict("OPERATION_CASH_UNAVAILABLE","Original cash register is not open");
         recovery.prepare(new SaleOperationRecoveryPort.Operation(owner,input.operationId(),1,input.origin(),"PREPARED",hash,
                 intentHash,original.id(),null,input.quoteId(),encode(command),encode(input.quoteCommand()),intent==null?null:intentJson,
-                null,null,null,null));
+                null,null,null,null), command.items().stream().map(item -> item.productId()).sorted().toList());
         audit(input.operationId(),"PREPARED");
         return new SaleOperationPreparationResult.Durable(get(input.operationId()));
     }

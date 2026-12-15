@@ -14,6 +14,8 @@ public interface LoginThrottleStore {
      */
     Decision attempt(int accountBucket, int accountSourceBucket, int sourceBucket);
 
+    Decision attemptSensitive(int accountBucket, int accountSourceBucket, int sourceBucket);
+
     int deleteStale(java.time.Instant cutoff, int batchSize);
 
     enum Scope { ACCOUNT, ACCOUNT_SOURCE, SOURCE }

@@ -2,6 +2,14 @@
 
 ## Estado actual
 
+### SEC-SESSION-2 · candidato local del 2026-12-14
+
+Rama `feat/sec-session-2` sobre `9806024cba00cd4ccf183f73b707de6cc279422c`. Implementación local pendiente de evaluación y publicación autorizada. Cubre sesiones propias, verificación de contraseña por acción, perfil tributario versionado, corrección H-01 y eliminación de un producto elegible con conservación de referencias durables. Ver [ADR-007](../adr/core/CORE-ADR-007-acciones-sensibles.md), [QA](../qa/SEC_SESSION_2_QA.md) y [matriz D6](../qa/SEC_SESSION_2_PRODUCTS.md).
+
+La validación complementaria del 2026-12-15 incluye la revocación real en Commercial, con Angular, Chromium, Spring Boot y PostgreSQL efímero. El mismo gate incorpora la prueba al inventario oficial.
+
+Se conservan el estado de las fases anteriores, las condiciones de PREPROD-GATE-1 y la brecha de ASVS 7.2.4 pendiente de resolución. Sin aprobación de producción ni inicio de SEC-MFA-1.
+
 ### Estado vigente (2026-12-14) — SHA técnico integrado `fef3e7fe8c8f620548298f11583fdc314a5e4a09` (cierre de SEC-HEADERS-1)
 
 Base verificada en Git (`git cat-file`) y en las ejecuciones de CI de cada push a `master` (consulta de solo lectura, sin reejecuciones). Los registros de fase que siguen se conservan como **históricos o superados**; el estado `CLOSED_WITH_ACCEPTED_RESIDUAL` de las cinco fases fue autorizado expresamente por el usuario (corrección focal precommit de SEC-HEADERS-1), la aceptación residual concedida para integrar no equivale a aceptación para producción y nada de esto habilita producción.

@@ -5,18 +5,25 @@ import com.erppos.backend.erp.admin.cleanup.domain.exception.CleanupBusinessRule
 import com.erppos.backend.erp.sales.domain.port.CommercialOperationCoordinationPort;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
-import org.springframework.stereotype.Component;
+import java.util.function.BooleanSupplier;
 
 import java.util.Set;
 
-@Component
 public class JdbcProductCleanupExecuteAdapter implements ProductCleanupExecutePort {
 
     private final NamedParameterJdbcTemplate jdbcTemplate;
     private final CommercialOperationCoordinationPort operationCoordinationPort;
 
+    private final BooleanSupplier authorized;
+
+    private void requireGrant() {
+        if (!authorized.getAsBoolean()) throw new CleanupBusinessRuleException("Cleanup execution denied");
+    }
+
     public JdbcProductCleanupExecuteAdapter(NamedParameterJdbcTemplate jdbcTemplate,
-                                           CommercialOperationCoordinationPort operationCoordinationPort) {
+                                           CommercialOperationCoordinationPort operationCoordinationPort,
+                                           BooleanSupplier authorized) {
+        this.authorized = authorized;
         this.jdbcTemplate = jdbcTemplate;
         this.operationCoordinationPort = operationCoordinationPort;
     }
@@ -33,6 +40,7 @@ public class JdbcProductCleanupExecuteAdapter implements ProductCleanupExecutePo
                 order by q.id for update
                 """, products);
         operationCoordinationPort.lockForSales(saleIds.stream().sorted().toList());
+        jdbcTemplate.getJdbcTemplate().execute("set local lock_timeout = '3s'");
         if (!saleIds.isEmpty()) {
             var sales = new MapSqlParameterSource("ids", saleIds);
             jdbcTemplate.queryForList("""
@@ -103,14 +111,20 @@ public class JdbcProductCleanupExecuteAdapter implements ProductCleanupExecutePo
 
     @Override
     public int deleteSalesByIds(Set<Long> saleIds) {
+        requireGrant();
         if (!saleIds.isEmpty()) {
             // A purged result can no longer create its pending document. Keep only identity/fingerprints.
-            jdbcTemplate.update("""
+            var bySale = new MapSqlParameterSource("ids",saleIds);
+            var identities = jdbcTemplate.queryForList(
+                    "select actor_user_id,operation_id from sale_operations where sale_id in (:ids)",bySale);
+            var modified = jdbcTemplate.queryForList("""
                     update sale_operations set command_snapshot=null,quote_snapshot=null,
                         receipt_intent=case when receipt_intent is null then null else
                             jsonb_build_object('receiptType',receipt_intent->>'receiptType','payload',null) end,
-                        updated_at=current_timestamp where sale_id in (:ids)
-                    """,new MapSqlParameterSource("ids",saleIds));
+                        updated_at=current_timestamp where sale_id in (:ids) returning actor_user_id,operation_id
+                    """,bySale);
+            if (identities.size()!=modified.size() || !Set.copyOf(identities).equals(Set.copyOf(modified)))
+                throw new CleanupBusinessRuleException("Unexpected recovery impact");
         }
         return deleteByIds("delete from sales where id in (:ids)", saleIds);
     }
@@ -124,13 +138,27 @@ public class JdbcProductCleanupExecuteAdapter implements ProductCleanupExecutePo
         if (productIds.isEmpty()) {
             return 0;
         }
-        return jdbcTemplate.update(sql, new MapSqlParameterSource("productIds", productIds));
+        return exactDelete(sql, new MapSqlParameterSource("productIds", productIds));
     }
 
     private int deleteByIds(String sql, Set<Long> ids) {
         if (ids.isEmpty()) {
             return 0;
         }
-        return jdbcTemplate.update(sql, new MapSqlParameterSource("ids", ids));
+        return exactDelete(sql, new MapSqlParameterSource("ids", ids));
+    }
+
+    // Only the closed SQL constants above supply table names and selection predicates.
+    private int exactDelete(String sql, MapSqlParameterSource parameters) {
+        requireGrant();
+        String table = sql.split(" ")[2];
+        var expected = jdbcTemplate.queryForList(sql.replaceFirst("delete from", "select id from")
+                + " order by id for update", parameters, Long.class);
+        if (expected.isEmpty()) return 0;
+        var actual = jdbcTemplate.queryForList("delete from " + table + " where id in (:keys) returning id",
+                new MapSqlParameterSource("keys",expected),Long.class);
+        if (actual.size()!=expected.size() || !Set.copyOf(actual).equals(Set.copyOf(expected)))
+            throw new CleanupBusinessRuleException("Unexpected cleanup result");
+        return actual.size();
     }
 }

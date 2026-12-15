@@ -25,13 +25,32 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+abstract class AbstractHttpIntegrationTest extends HttpFixtureSupport {
+    private static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine");
+
+    static {
+        POSTGRES.start();
+    }
+
+    @DynamicPropertySource
+    static void configureDatasource(DynamicPropertyRegistry registry) {
+        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
+        registry.add("spring.datasource.username", POSTGRES::getUsername);
+        registry.add("spring.datasource.password", POSTGRES::getPassword);
+        registry.add("spring.flyway.url", POSTGRES::getJdbcUrl);
+        registry.add("spring.flyway.user", POSTGRES::getUsername);
+        registry.add("spring.flyway.password", POSTGRES::getPassword);
+    }
+
+}
+
 @SpringBootTest
 @AutoConfigureMockMvc
 @TestPropertySource(properties = {
         "spring.flyway.placeholders.harden_default_seed_users=false",
         "spring.flyway.placeholders.harden_default_seed_users_include_admin=false"
 })
-abstract class AbstractHttpIntegrationTest {
+abstract class HttpFixtureSupport {
 
     protected static final String ADMIN_EMAIL = "admin@erp.local";
     protected static final String ADMIN_PASSWORD = "Admin123!";
@@ -41,12 +60,6 @@ abstract class AbstractHttpIntegrationTest {
     protected static final String ALMACENERO_PASSWORD = "Admin123*";
     protected static final String SUPERVISOR_EMAIL = "supervisor@erp.local";
     protected static final String SUPERVISOR_PASSWORD = "Admin123*";
-
-    private static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine");
-
-    static {
-        POSTGRES.start();
-    }
 
     @Autowired
     protected MockMvc mockMvc;
@@ -122,16 +135,6 @@ abstract class AbstractHttpIntegrationTest {
         if (!command.path("items").isArray() || command.path("items").isEmpty()) return false;
         for (JsonNode item : command.path("items")) if (!item.hasNonNull("confirmedUnitPrice") || !item.hasNonNull(quote ? "quoteItemId" : "productId")) return false;
         return true;
-    }
-
-    @DynamicPropertySource
-    static void configureDatasource(DynamicPropertyRegistry registry) {
-        registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
-        registry.add("spring.datasource.username", POSTGRES::getUsername);
-        registry.add("spring.datasource.password", POSTGRES::getPassword);
-        registry.add("spring.flyway.url", POSTGRES::getJdbcUrl);
-        registry.add("spring.flyway.user", POSTGRES::getUsername);
-        registry.add("spring.flyway.password", POSTGRES::getPassword);
     }
 
     @BeforeEach

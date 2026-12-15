@@ -210,7 +210,17 @@ export class AuthService {
         this.reconcile(true);
       }
     };
-    const focus = () => this.reconcile();
+    let away = document.visibilityState === 'hidden';
+    const blur = () => { away = true; };
+    const focus = () => {
+      this.reconcile();
+      if (!away || document.visibilityState === 'hidden') return;
+      away = false;
+      if (this.state().phase !== 'active') return;
+      const owner = this.getSessionId();
+      if (owner) this.checkPermissions(owner);
+    };
+    const visible = () => { if (document.visibilityState === 'visible') focus(); else blur(); };
     const resume = () => {
       this.disconnect = false;
       this.reconcile();
@@ -222,13 +232,17 @@ export class AuthService {
       if (this.record) this.retire('reconnecting', 'changed', this.record);
     };
     window.addEventListener('storage', storage);
+    window.addEventListener('blur', blur);
     window.addEventListener('focus', focus);
+    document.addEventListener('visibilitychange', visible);
     window.addEventListener('pageshow', restored);
     window.addEventListener('online', resume);
     window.addEventListener('offline', offline);
     inject(DestroyRef).onDestroy(() => {
       window.removeEventListener('storage', storage);
+      window.removeEventListener('blur', blur);
       window.removeEventListener('focus', focus);
+      document.removeEventListener('visibilitychange', visible);
       window.removeEventListener('pageshow', restored);
       window.removeEventListener('online', resume);
       window.removeEventListener('offline', offline);

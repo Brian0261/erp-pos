@@ -1,6 +1,5 @@
 package com.erppos.backend.erp.billing.application.service;
 
-import com.erppos.backend.erp.billing.application.usecase.CompanyBillingProfileUseCase;
 import com.erppos.backend.erp.billing.application.usecase.CreateCompanyBillingProfileCommand;
 import com.erppos.backend.erp.billing.application.usecase.UpdateCompanyBillingProfileCommand;
 import com.erppos.backend.erp.billing.domain.exception.BillingBusinessRuleException;
@@ -9,13 +8,11 @@ import com.erppos.backend.erp.billing.domain.exception.BillingNotFoundException;
 import com.erppos.backend.erp.billing.domain.model.BillingEnvironment;
 import com.erppos.backend.erp.billing.domain.model.CompanyBillingProfile;
 import com.erppos.backend.erp.billing.domain.port.CompanyBillingProfileRepositoryPort;
-import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Locale;
 
-@Service
-public class CompanyBillingProfileApplicationService implements CompanyBillingProfileUseCase {
+/** Existing profile rules, deliberately not a bean. Only the verified use case is registered. */
+public final class CompanyBillingProfileApplicationService {
 
     private final CompanyBillingProfileRepositoryPort profileRepositoryPort;
     private final AuditUserProvider auditUserProvider;
@@ -28,8 +25,6 @@ public class CompanyBillingProfileApplicationService implements CompanyBillingPr
         this.auditUserProvider = auditUserProvider;
     }
 
-    @Override
-    @Transactional
     public CompanyBillingProfile create(CreateCompanyBillingProfileCommand command) {
         validate(command.ruc(), command.legalName(), command.fiscalAddress(), command.environment());
         FiscalSecretConfig fiscalSecretConfig = validateFiscalSecretConfig(
@@ -64,18 +59,15 @@ public class CompanyBillingProfileApplicationService implements CompanyBillingPr
                 null,
                 null,
                 actor,
-                actor
+                actor, 0L
         ));
     }
 
-    @Override
     public CompanyBillingProfile get(BillingEnvironment environment) {
         return profileRepositoryPort.findActiveByEnvironment(environment)
                 .orElseThrow(() -> new BillingNotFoundException("Billing profile not found for environment " + environment));
     }
 
-    @Override
-    @Transactional
     public CompanyBillingProfile update(UpdateCompanyBillingProfileCommand command) {
         validate(command.ruc(), command.legalName(), command.fiscalAddress(), command.environment());
 
@@ -111,7 +103,7 @@ public class CompanyBillingProfileApplicationService implements CompanyBillingPr
                 current.createdAt(),
                 current.updatedAt(),
                 current.createdBy(),
-                auditUserProvider.currentUsername()
+                auditUserProvider.currentUsername(), current.version()
         ));
     }
 

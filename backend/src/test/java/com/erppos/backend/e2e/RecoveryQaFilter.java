@@ -16,6 +16,8 @@ public final class RecoveryQaFilter extends OncePerRequestFilter {
     public static final String DIAG="/api/v1/health/recovery-e2e";
     private final E2eQaConfiguration.Identity id;private final DataSource ds;private final AtomicBoolean ready;
     private final ObjectMapper json;private final AtomicInteger denied=new AtomicInteger();
+    private final RecoverySessionQaPolicy sessions;
+    private final AtomicInteger sessionPolicyDenials = new AtomicInteger();
     private static final int MAX_DENIAL_RECORDS=32;
     private static final Set<String> ROUTE_LITERALS=Set.of("api","v1","auth","login","logout","me","warehouses",
             "billing","series","documents","from-sale","send","sign","generate-xml","sales","operations","cancel",
@@ -28,7 +30,10 @@ public final class RecoveryQaFilter extends OncePerRequestFilter {
             "publication-validation","publish","purchase-orders","purchases","receive","retry","seo","sitemap","status","stocks",
             "storefront","suppliers","template","test-data-cleanup","top-products","transfers","unpublish","upload","v2","void","xml");
     private final List<Map<String,Object>> denialRecords=new ArrayList<>();
-    public RecoveryQaFilter(E2eQaConfiguration.Identity id,DataSource ds,AtomicBoolean ready,ObjectMapper json){this.id=id;this.ds=ds;this.ready=ready;this.json=json;}
+    public RecoveryQaFilter(E2eQaConfiguration.Identity id,DataSource ds,AtomicBoolean ready,ObjectMapper json,
+                            RecoverySessionQaPolicy sessions) {
+        this.id=id;this.ds=ds;this.ready=ready;this.json=json;this.sessions=sessions;
+    }
     @Override protected void doFilterInternal(HttpServletRequest request,HttpServletResponse response,FilterChain chain)throws IOException,ServletException{
         response.setHeader("X-QA-Run-Id",id.runId());response.setHeader("X-QA-Recovery","enforced");response.setHeader("Cache-Control","no-store");
         String path=request.getRequestURI();
@@ -43,17 +48,21 @@ public final class RecoveryQaFilter extends OncePerRequestFilter {
                     data.put("systemId",id.systemId());data.put("markerMatched",true);data.put("ready",true);data.put("filter","recovery-enforced");
                     data.put("pid",ProcessHandle.current().pid());data.put("proxyRunId",Objects.toString(request.getHeader("X-QA-Proxy-Run"),""));data.put("denied",denied.get());
                     data.put("denialRecords",denialRecords());data.put("denialRecordsTruncated",denied.get()>MAX_DENIAL_RECORDS);
-                    data.put("cases",jdbc.queryForList("""
+                    var cases=jdbc.queryForList("""
                         select u.username,u.id as actor_id,c.id as cash_id,p.id as product_id,p.name as product_name,sb.warehouse_id,
                         (select id from quotes where created_by=u.username limit 1) as quote_id
                         from users u join cash_register_sessions c on c.opened_by_user_id=u.id
                         join products p on p.sku='RA-'||?||'-'||substring(u.username from '[0-9]+$')
                         join stock_balances sb on sb.product_id=p.id where u.active order by u.username
-                        """,id.runId()));
+                        """,id.runId());
+                    String username=id.username()+"_"+RecoverySessionQaPolicy.FIXTURE;
+                    data.put("sessionCase",cases.stream().filter(c -> username.equals(c.get("username"))).findFirst().orElseThrow());
+                    data.put("sessionPolicyDenials",sessionPolicyDenials.get());
+                    data.put("cases",cases.stream().filter(c -> !username.equals(c.get("username"))).toList());
                     data.put("series",jdbc.queryForList("select id,document_type,series,current_number from billing_series where active and environment='LOCAL' order by id"));
                     json.writeValue(response.getOutputStream(),data);
                 }else{
-                    int fixture=Integer.parseInt(request.getParameter("case"));if(fixture<1||fixture>10)throw new IllegalArgumentException();
+                    int fixture=Integer.parseInt(request.getParameter("case"));if(fixture<1||fixture>RecoverySessionQaPolicy.FIXTURE)throw new IllegalArgumentException();
                     String user=id.username()+"_"+fixture;
                     var data=new LinkedHashMap<String,Object>(jdbc.queryForMap("""
                         select c.id as cash_id,c.status as cash_status,c.expected_cash_amount,
@@ -87,6 +96,17 @@ public final class RecoveryQaFilter extends OncePerRequestFilter {
             }catch(Exception ex){response.setStatus(503);}return;
         }
         if(!ready.get()){response.setStatus(503);return;}
+        if(RecoverySessionQaPolicy.reserved(path)){
+            if(sessions==null || !sessions.allows(request)){
+                sessionPolicyDenials.incrementAndGet();
+                response.setStatus(405);
+                response.setContentType("application/json");
+                response.getWriter().write("{\"code\":\"QA_SESSION_ROUTE_DENIED\"}");
+                return;
+            }
+            chain.doFilter(request,response);
+            return;
+        }
         if(!allowed(request.getMethod(),path,request.getQueryString())){int sequence=denied.incrementAndGet();recordDenial(sequence,request.getMethod(),path);response.setStatus(405);response.setContentType("application/json");response.getWriter().write("{\"code\":\"QA_RECOVERY_DENIED\"}");return;}
         chain.doFilter(request,response);
     }

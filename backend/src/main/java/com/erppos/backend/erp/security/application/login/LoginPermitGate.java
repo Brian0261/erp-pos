@@ -18,18 +18,20 @@ import com.erppos.backend.erp.security.infrastructure.config.AuthSecuritySetting
 public class LoginPermitGate {
 
     private final Semaphore permits;
+    private final Semaphore sensitive;
     private final AtomicInteger waiting = new AtomicInteger();
     private final int maxWaiting;
     private final long waitNanos;
 
     public LoginPermitGate(AuthSecuritySettings settings) {
         this.permits = new Semaphore(settings.permits(), true);
+        sensitive = new Semaphore(settings.permits() > 1 ? 1 : 0);
         this.maxWaiting = settings.maxWaiting();
         this.waitNanos = settings.permitWait().toNanos();
     }
 
     public Permit acquire() {
-        if (permits.tryAcquire()) {
+        if (tryFair()) {
             return new Permit(permits);
         }
         if (waiting.incrementAndGet() > maxWaiting) {
@@ -49,6 +51,28 @@ public class LoginPermitGate {
         }
     }
 
+    // Timed acquisition with zero wait respects queued logins, unlike naked tryAcquire().
+    private boolean tryFair() {
+        try {
+            return permits.tryAcquire(0, TimeUnit.NANOSECONDS);
+        } catch (InterruptedException ex) {
+            Thread.currentThread().interrupt();
+            throw new LoginBusyException();
+        }
+    }
+
+    public Permit acquireSensitive() {
+        if (!sensitive.tryAcquire()) throw new LoginBusyException();
+        boolean acquired = false;
+        try {
+            if (waiting.get() != 0 || !tryFair()) throw new LoginBusyException();
+            acquired = true;
+            return new Permit(permits, sensitive);
+        } finally {
+            if (!acquired) sensitive.release();
+        }
+    }
+
     /** Permisos libres ahora mismo (observabilidad y pruebas). */
     public int availablePermits() {
         return permits.availablePermits();
@@ -59,18 +83,18 @@ public class LoginPermitGate {
     }
 
     public static final class Permit implements AutoCloseable {
-        private final Semaphore semaphore;
+        private final Semaphore[] semaphores;
         private boolean released;
 
-        private Permit(Semaphore semaphore) {
-            this.semaphore = semaphore;
+        private Permit(Semaphore... semaphores) {
+            this.semaphores = semaphores;
         }
 
         @Override
         public void close() {
             if (!released) {
                 released = true;
-                semaphore.release();
+                for (Semaphore semaphore : semaphores) semaphore.release();
             }
         }
     }

@@ -69,6 +69,16 @@ public class LoginThrottleService {
         return new Ticket(account);
     }
 
+    public Decision admitSensitive(UUID userId, String source) {
+        String account = "u:" + userId;
+        Decision decision = store.attemptSensitive(
+                bucket("reauth/v1/acct", account, ACCOUNT_BITS),
+                bucket("reauth/v1/acct-src", account + '\u0000' + source, ACCOUNT_SOURCE_BITS),
+                bucket("reauth/v1/src", source, SOURCE_BITS));
+        if (!decision.allowed()) audit.throttled("sensitive-" + decision.blockedScope().name());
+        return decision;
+    }
+
     String accountMaterial(String identifier) {
         List<UUID> ids;
         try {

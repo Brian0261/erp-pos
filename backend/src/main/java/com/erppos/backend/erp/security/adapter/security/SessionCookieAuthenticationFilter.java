@@ -187,6 +187,7 @@ public class SessionCookieAuthenticationFilter extends OncePerRequestFilter {
     /** Verificacion automatica, bootstrap y cierre de sesion no cuentan como actividad. */
     private static boolean countsAsActivity(HttpServletRequest request) {
         String path = AuthHttp.pathOf(request);
+        if (AuthHttp.sensitive(path)) return false;
         return !AuthHttp.ME_PATH.equals(path) && !AuthHttp.SESSION_PATH.equals(path) && !AuthHttp.LOGOUT_PATH.equals(path);
     }
 

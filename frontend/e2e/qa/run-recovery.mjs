@@ -27,6 +27,7 @@ export const REQUIRED_SCENARIOS=Object.freeze([
   ['pos-recovery-commercial.spec.ts','E2E 6 quote consumer: real UI prepares then converts through original route once'],
   ['pos-recovery-ux.spec.ts','UX 01 modal stacking, ticket controls and focus at four viewport/sidebar configurations'],
   ['pos-recovery-ux.spec.ts','UX 01 uncertain preparation notice stays perceptible in the modal and closing preserves its identity'],
+  ['session-revocation.spec.ts','SEC-SESSION-2 real remote revocation, receipt and durable POS continuity'],
 ].map(row=>Object.freeze(row)));
 const scenarioKey=(file,title)=>file.replaceAll('\\','/').split('/').at(-1)+'::'+title;
 const APPROVED_PNGS=new Set([
@@ -353,17 +354,20 @@ async function main(){
     assert(proxied.cases.length===10&&Array.from({length:10},(_,i)=>`${generated.E2E_QA_USER}_${i+1}`).every(u=>proxied.cases.some(c=>c.username===u)),
       'QA_FIXTURE_CASES_MISSING');
     for(const key of ['username','actor_id','cash_id','product_id'])assert(new Set(proxied.cases.map(c=>c[key])).size===10,'QA_FIXTURE_RESOURCE_REUSED');
-    for(const n of [9,10]){const state=JSON.parse((await http(browser,`http://127.0.0.1:4201${DIAG}/snapshot?case=${n}`)).body);
+    const fixture=proxied.sessionCase;
+    assert(fixture?.username===generated.E2E_QA_USER+'_11'&&proxied.sessionPolicyDenials===0
+      &&['username','actor_id','cash_id','product_id'].every(key=>!proxied.cases.some(c=>c[key]===fixture[key])), 'QA_SESSION_FIXTURE_NOT_ISOLATED');
+    for(const n of [9,10,11]){const state=JSON.parse((await http(browser,`http://127.0.0.1:4201${DIAG}/snapshot?case=${n}`)).body);
       assert(state.runId===runId&&state.cash_status==='OPEN'&&Number(state.sales)===0&&Number(state.payments)===0
         &&Number(state.movements)===0&&Number(state.stock)===100,'QA_UX_FIXTURE_NOT_FRESH');}
-    summary.fixtureIsolation={commercial:[1,2,3,4,5,6,7,8],ux:[9,10],uniqueResources:true};
+    summary.fixtureIsolation={commercial:[1,2,3,4,5,6,7,8],ux:[9,10],sessions:[11],uniqueResources:true};
     const forbidden=await http(browser,'http://127.0.0.1:4201/api/v1/billing/documents/1/send',{method:'POST'});
     assert(forbidden.status===405&&forbidden.headers['x-qa-recovery']==='enforced','QA_FISCAL_SEND_NOT_BLOCKED');
     summary.isolation='PASS';
     summary.versions.playwright=await docker(['exec',browser,'node','node_modules/@playwright/test/cli.js','--version']);
     assert(summary.versions.playwright==='Version 1.61.1','QA_PLAYWRIGHT_VERSION_REQUIRED');
     await phase('commercial-tests');
-    log('RUNTIME PASS: effective backend/proxy identity verified, 10 independent synthetic cashier fixtures; fiscal send denied');
+    log('RUNTIME PASS: effective backend/proxy identity verified, 10 historical cashier fixtures and 1 dedicated session fixture; fiscal send denied');
     const result=await command('docker',['exec',browser,'node','node_modules/@playwright/test/cli.js','test','--config=playwright.recovery.config.ts','--reporter=json,./e2e/qa/recovery-reporter.ts',
       ...(pendingUx?['--grep','(E2E 6 |UX 01 )']:modalUx?['--grep','UX 01 modal stacking']:[])],{timeout:600000});
     let report;try{report=JSON.parse(result.stdout);}catch{throw Error('QA_INVALID_PLAYWRIGHT_REPORT');}
@@ -378,6 +382,7 @@ async function main(){
     for(const row of summary.denialDiagnostics.records)log(`DENIAL ${row.context}: ${row.method} ${row.route}`);
     validateRecoveryReport(report,result.code,selection);
     assert(final.denied===1,'QA_UNEXPECTED_DENIED_REQUEST');
+    assert(final.sessionPolicyDenials===(selection==='full'?2:0),'QA_SESSION_POLICY_CONTROL_MISSING');
     log(`${tests.length}/${tests.length} tests PASS; final gate still requires evidence and cleanup`);
   }catch(ex){error=ex;
     summary.errors.push(timedOut?'QA_LAUNCHER_TIMEOUT':sanitize(/^(QA_|UNSAFE_)/.test(ex.message)?ex.message:'QA_FAILED_SANITIZED'));

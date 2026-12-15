@@ -1,5 +1,17 @@
 # Change Control - InkToy ERP/POS
 
+## SEC-SESSION-2 · 2026-12-14 · candidato local
+
+- Base 9806024. B1 retira la purga del artefacto ordinario y añade comprobación, capacidad reservada, V32 y auditoría. B2 añade sesiones propias, perfil fiscal versionado y eliminación excepcional del maestro. B3 actualiza los consumidores, el menú de cuenta y los diálogos accesibles.
+- Ampliación autorizada exclusivamente para D6. La preparación de venta registra las identidades de los productos con la operación en la misma transacción. Se conservan todas las referencias anteriores acreditables. Un histórico incompleto bloquea la eliminación.
+- Compatibilidad y reversión en [runbook](../deployment/SESSION_CUTOVER_RUNBOOK.md). [QA local](../qa/SEC_SESSION_2_QA.md) separada del CI oficial. No se modifican flujos de dinero, proveedores fiscales, Storefront, workflows, CSP, Nginx ni caché Maven.
+
+### Complemento del 2026-12-15
+
+- El inventario del gate Commercial incorpora la revocación real de sesiones, incluida la continuidad de una preparación POS. Utiliza un fixture adicional con política cerrada e independiente.
+- D6 distingue un bloqueo general por histórico incompleto de una dependencia confirmada del producto. La prueba de contención de outbox acredita fallo no aplicado con el escritor todavía activo.
+- La [matriz de QA](../qa/SEC_SESSION_2_QA.md) relaciona el diseño P9 original con la evidencia actual. El veredicto de publicación y los checks oficiales se registran en el respaldo complementario.
+
 ## SEC-HEADERS-1 — cierre T4 y regularización documental (2026-12-14)
 
 - Estado: **CLOSED_WITH_ACCEPTED_RESIDUAL**, autorizado expresamente por el usuario. SHA técnico integrado `fef3e7fe8c8f620548298f11583fdc314a5e4a09` (PR #100, base `82ca83f`). Cambio solo documental en esta entrada; sin cambios funcionales. No habilita producción ni declara conformidad ASVS/NIST.

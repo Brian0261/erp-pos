@@ -22,6 +22,11 @@ public class CompanyBillingProfileEntity {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    @jakarta.persistence.Version
+    private long version;
+
+    public long getVersion() { return version; }
+
     @Column(name = "ruc", nullable = false, length = 11)
     private String ruc;
 

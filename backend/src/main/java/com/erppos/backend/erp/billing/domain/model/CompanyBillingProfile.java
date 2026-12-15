@@ -18,7 +18,9 @@ public record CompanyBillingProfile(
         Instant createdAt,
         Instant updatedAt,
         String createdBy,
-        String updatedBy
+        String updatedBy,
+        long version
 ) {
+    @Override public String toString() { return "CompanyBillingProfile[redacted]"; }
 }
 

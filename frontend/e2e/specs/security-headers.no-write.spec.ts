@@ -368,7 +368,7 @@ const ROUTES = [
   "/facturacion", "/facturacion/configuracion", "/facturacion/series", "/facturacion/comprobantes", "/facturacion/comprobantes/1", "/facturacion/emitir/81",
   "/reportes", "/reportes/ventas", "/reportes/caja", "/reportes/stock-bajo", "/reportes/movimientos-inventario", "/reportes/compras",
   "/reportes/productos-mas-vendidos", "/reportes/cotizaciones", "/reportes/comprobantes",
-  "/integraciones/eventos", "/integraciones/eventos/1", "/admin/test-data-cleanup/products",
+  "/integraciones/eventos", "/integraciones/eventos/1", "/cuenta/sesiones", "/admin/test-data-cleanup/products",
 ];
 
 /** Module index routes that redirect to their default child. Every other route must stay where it was requested. */
@@ -384,7 +384,10 @@ test("SEC-HEADERS-1 every application route renders without CSP violations", asy
   await seedSession(context);
   const writes = await mockTransport(context);
   for (const route of ROUTES) {
-    await page.goto(route);
+    const cleanup = route === "/admin/test-data-cleanup/products";
+    const fixture = process.env["FOCAL_CLEANUP_URL"];
+    if (cleanup && (!fixture || !/^http:\/\/127\.0\.0\.1:[0-9]+$/.test(fixture))) throw Error("QA_FIXTURE_REQUIRED");
+    await page.goto(cleanup ? fixture + route : route);
     await expect(page.locator("app-layout"), route).toBeVisible();
     await expect(page, route).toHaveURL(new RegExp("^[^?#]*" + (DEFAULT_CHILD[route] ?? route).replace(/\//g, "\\/") + "$"));
     await flush(page);

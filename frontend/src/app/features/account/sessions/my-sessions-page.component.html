@@ -1,0 +1,70 @@
+<section class="ui-card sessions" aria-labelledby="sessions-title">
+  <header>
+    <h1 class="ui-page-title" id="sessions-title" tabindex="-1">Mis sesiones</h1>
+    <button class="ui-button ui-button--secondary" [disabled]="loading() || flow.waiting()" (click)="reload()">Actualizar</button>
+  </header>
+  <div role="status">{{ loading() ? "Consultando sesiones…" : notice() }}</div>
+  @if (!dialog() && flow.error()) { <p class="ui-alert ui-alert--error" role="alert">{{ flow.error() }}</p> }
+  @if (flow.pending() && !dialog()) {
+    <div class="actions">
+      <span>Resultado pendiente · {{ flow.pending()?.id }}</span>
+      <button class="ui-button ui-button--secondary" [disabled]="flow.waiting()" (click)="verify()">Verificar resultado</button>
+    </div>
+  }
+  @if (data(); as page) {
+    <article class="current">
+      <div><h2>Sesión actual</h2>
+        <p>Iniciada el {{ page.currentSession.createdAt | date:"dd/MM/yyyy, HH:mm" }}</p>
+        <p>Última actividad registrada · {{ page.currentSession.lastSeenAt | date:"dd/MM/yyyy, HH:mm" }}</p>
+        <p>Caduca el {{ page.currentSession.expiresAt | date:"dd/MM/yyyy, HH:mm" }}</p>
+      </div>
+      <button class="ui-button ui-button--secondary" (click)="logout()">Cerrar sesión actual</button>
+    </article>
+    <header>
+      <h2>Otras sesiones activas</h2>
+      @if (page.complete && rows().length) {
+        <button class="ui-button ui-button--secondary" [disabled]="!!flow.pending()" (click)="confirm(true)">Cerrar las demás sesiones</button>
+      }
+    </header>
+    @if (!page.complete) {
+      <p>La lista está dividida en páginas. Puedes cerrar hasta 100 sesiones seleccionadas por operación.</p>
+    }
+    @if (rows().length > 1 || !page.complete) {
+      <button class="ui-button ui-button--primary" (click)="confirm(false)" [disabled]="!selected.size || !!flow.pending()">
+        Cerrar seleccionadas ({{ selected.size }})
+      </button>
+    }
+    @for (row of rows(); track row.sessionRef) {
+      <article>
+        <div>
+          <strong>
+            @if (rows().length > 1 || !page.complete) {
+              <input type="checkbox" [checked]="selected.has(row.sessionRef)" (change)="choose(row.sessionRef)"
+                [attr.aria-label]="'Seleccionar ' + row.label">
+            }
+            {{ row.label }}
+          </strong>
+          <p>Iniciada el {{ row.createdAt | date:"dd/MM/yyyy, HH:mm" }}</p>
+          <p>Última actividad registrada · {{ row.lastSeenAt | date:"dd/MM/yyyy, HH:mm" }}</p>
+          <p>Caduca el {{ row.expiresAt | date:"dd/MM/yyyy, HH:mm" }}</p>
+        </div>
+        <button class="ui-button ui-button--secondary" [attr.aria-label]="'Cerrar ' + row.label"
+          [disabled]="!!flow.pending()" (click)="confirm(false,row)">Cerrar sesión</button>
+      </article>
+    } @empty { <p>{{ page.complete ? "Solo tienes abierta esta sesión." : "No hay más sesiones en esta página." }}</p> }
+    @if (!page.complete) {
+      <footer>
+        <button class="ui-button ui-button--secondary" [disabled]="!index()" (click)="load(index()-1)">Anterior</button>
+        <span>Página {{ index()+1 }}</span>
+        <button class="ui-button ui-button--secondary" [disabled]="!page.hasMore" (click)="next()">Siguiente</button>
+      </footer>
+    }
+  }
+  @if (dialog(); as d) {
+    <app-sensitive-dialog [title]="d.label" [label]="d.label" [danger]="true" [busy]="flow.waiting()"
+      [error]="flow.error()" (cancelled)="dialog.set(null); flow.error.set('')" (verified)="revoke($event)">
+      <p>{{ d.rows.length === 1 ? 'Se cerrará una sesión.' : 'Se cerrarán ' + d.rows.length + ' sesiones.' }} Esta sesión permanecerá abierta.</p>
+      <ul>@for (r of d.rows; track r.sessionRef) { <li>{{ r.label }} · {{ r.createdAt | date:"dd/MM/yyyy, HH:mm" }}</li> }</ul>
+    </app-sensitive-dialog>
+  }
+</section>

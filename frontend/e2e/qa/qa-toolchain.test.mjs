@@ -180,7 +180,11 @@ test('the commercial Playwright gate rejects flakes, skips and nonzero exit', ()
     suites: [{specs: REQUIRED_SCENARIOS.map(([file,title]) => ({file,title,tests:[{ status:'expected', expectedStatus:'passed', results:[{status:'passed', retry:0}] }]}))}],
     errors: [], stats: {expected: REQUIRED_SCENARIOS.length, unexpected: 0, flaky: 0, skipped: 0},
   };
-  assert.equal(validateRecoveryReport(report).length, 10);
+  assert.equal(validateRecoveryReport(report).length, 11);
+  const withoutSessions = structuredClone(report);
+  withoutSessions.suites[0].specs = withoutSessions.suites[0].specs.filter(spec => spec.file !== "session-revocation.spec.ts");
+  withoutSessions.stats.expected = 10;
+  assert.throws(() => validateRecoveryReport(withoutSessions), /QA_REQUIRED_SCENARIOS_MISSING_OR_SUBSTITUTED/);
   assert.throws(() => validateRecoveryReport(report, 1), /QA_RECOVERY_E2E_NOT_PASSED/);
   assert.throws(() => validateRecoveryReport({...report, stats:{...report.stats, flaky:1}}), /QA_INCONSISTENT_REPORT_STATS/);
   report.suites[0].specs[0].tests[0].status = 'skipped';

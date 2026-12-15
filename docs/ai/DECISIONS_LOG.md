@@ -10,6 +10,15 @@ Cada decision debe incluir:
 - Estado
 - Fuente
 
+## 2026-12-14 · SEC-SESSION-2 · D1–D6
+
+- Decisión. [CORE-ADR-007](../adr/core/CORE-ADR-007-acciones-sensibles.md) documenta sesiones propias, contraseña por operación, V32 focal, purga exclusiva de pruebas, perfil tributario versionado y eliminación excepcional.
+- Motivo. Evitar permisos reutilizables, credenciales persistidas, pérdida de cambios y eliminación de evidencia comercial. Las operaciones canceladas podían perder el snapshot necesario para acreditar uso.
+- Impacto. Cambio coordinado de clientes y servidor. D6 requiere relación durable mínima y bloqueo conservador de históricos inciertos. La desactivación continúa disponible.
+- Estado. Candidato local. Sin aceptación preproductiva de la ausencia de rotación contextual.
+- Fuente. Autorización de Build y ampliación focal D6. [Dependencias y política](../qa/SEC_SESSION_2_PRODUCTS.md).
+
+
 ## Decisiones vigentes
 
 ### SEC-HEADERS-1 T4 — caché verificada de Maven (2026-12-14) — D-026

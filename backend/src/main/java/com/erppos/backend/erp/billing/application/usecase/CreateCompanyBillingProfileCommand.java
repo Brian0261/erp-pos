@@ -15,6 +15,7 @@ public record CreateCompanyBillingProfileCommand(
         String certificateAlias,
         String secretProvider
 ) {
+    @Override public String toString() { return "CreateCompanyBillingProfileCommand[redacted]"; }
     public CreateCompanyBillingProfileCommand(
             String ruc,
             String legalName,

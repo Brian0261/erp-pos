@@ -95,7 +95,10 @@ for(const v of [{width:1440,height:900},{width:1024,height:768},{width:768,heigh
 test("owner operations panel, completed history remains separate from the next cart",async({page})=>{
  const s=await setup(page);await page.goto('/pos');const search=page.getByLabel('Buscar producto por nombre, SKU o código',{exact:true});
  await search.fill('SYN-001');await page.getByRole('button',{name:'Agregar por código',exact:true}).click();
+ // The code lookup is asynchronous. Only a populated draft proves that the owner's cart survives navigation.
+ await expect(page.locator('app-pos-cart-panel app-pos-cart-item')).toHaveCount(1);
  const before=await page.evaluate(()=>{const d=JSON.parse(sessionStorage.getItem('erp_pos_sales_draft_v1')!);return {cart:d.cart.map((line:any)=>[line.productId,line.quantity,line.discountAmount]),payments:d.payments.map((p:any)=>[p.paymentMethod,p.amount,p.reference]),last:d.lastSaleId};});
+ expect(before.cart).toEqual([[1,'1','0']]);
  const operations=page.locator('app-sale-operation-recovery > button');await operations.click();const panel=page.getByRole('dialog',{name:'Operaciones',exact:true});await panel.getByRole('button',{name:'Actualizar',exact:true}).click();
  await expect(panel).toContainText('No se encontraron operaciones por atender');await panel.getByLabel('Filtrar operaciones',{exact:true}).selectOption('COMPLETED');
  await expect(panel.getByRole('button',{name:'Continuar documento',exact:true})).toHaveCount(0);
@@ -167,7 +170,11 @@ for(const viewport of [{width:1440,height:900,theme:'light'},{width:390,height:8
   expect(await checkout.evaluate((el,point)=>{const target=document.elementFromPoint(point.x,point.y);return !!target&&el.contains(target);},headerPoint)).toBe(true);
   await page.screenshot({path:path.join(directory,'checkout-above-header-'+viewport.width+'.png')});
   await page.keyboard.press('Escape');await expect(checkout).toHaveCount(0);await expect(page.locator('.topbar')).toHaveJSProperty('inert',false);expect(await page.evaluate(()=>sessionStorage.getItem('erp_pos_sales_draft_v1'))).toBe(before);
-  await menu.click();await logout.click();await expect(page).toHaveURL(/\/login$/);expect(await page.evaluate(()=>localStorage.getItem("erp_pos_session:"+location.hostname))).toBeNull();
+  await menu.click();await logout.click();await expect(page).toHaveURL(/\/login$/);
+  // AuthService queues marker removal before navigation. As in H-2, wait for the same FIFO lock
+  // before checking the committed state. The barrier does not change the marker or initiate logout.
+  await page.evaluate(()=>navigator.locks.request("erp_pos_session:"+location.hostname,()=>true));
+  expect(await page.evaluate(()=>localStorage.getItem("erp_pos_session:"+location.hostname))).toBeNull();
   await expect.poll(()=>s.logouts.length).toBe(1);expect(s.logouts).toEqual([{binding:'synthetic-ux-pos',csrf:SYNTHETIC_CSRF,body:null}]);
   await expect(page.getByText('Sesión cerrada.',{exact:true})).toBeVisible();clean(s);
   await writeFile(path.join(directory,'menu-'+viewport.width+'.json'),JSON.stringify({viewport,hit,writes:s.writes,unexpected:s.unexpected,errors:s.errors,logoutRoute:page.url(),logouts:s.logouts},null,2));

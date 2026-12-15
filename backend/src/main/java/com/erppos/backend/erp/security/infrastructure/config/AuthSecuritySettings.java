@@ -37,6 +37,9 @@ public class AuthSecuritySettings {
     private final SecretKey throttleKey;
     private final AddressMode addressMode;
     private final List<String> trustedProxies;
+    public record SensitiveLimits(Duration window, int account, int accountSource, int source) {}
+    private final SensitiveLimits sensitive;
+    public SensitiveLimits sensitive() { return sensitive; }
     private final Duration window;
     private final int accountSourceLimit;
     private final int accountLimit;
@@ -64,6 +67,13 @@ public class AuthSecuritySettings {
         require(between(t.getPermits(), 1, 64) && between(t.getMaxWaiting(), 0, 256), "login permit capacity out of range");
         require(t.getPermitWait() != null && !t.getPermitWait().isNegative()
                 && t.getPermitWait().compareTo(Duration.ofSeconds(5)) <= 0, "login permit wait must be between 0 and 5 seconds");
+        var s = p.getSensitive();
+        require(s.getWindow() != null && s.getWindow().compareTo(Duration.ofMinutes(1)) >= 0
+                && s.getWindow().compareTo(Duration.ofHours(24)) <= 0
+                && between(s.getAccountLimit(), 1, 10_000)
+                && between(s.getAccountSourceLimit(), 1, s.getAccountLimit())
+                && between(s.getSourceLimit(), 1, 100_000), "invalid sensitive throttle limits");
+        sensitive = new SensitiveLimits(s.getWindow(), s.getAccountLimit(), s.getAccountSourceLimit(), s.getSourceLimit());
         this.window = t.getWindow();
         this.accountSourceLimit = t.getAccountSourceLimit();
         this.accountLimit = t.getAccountLimit();

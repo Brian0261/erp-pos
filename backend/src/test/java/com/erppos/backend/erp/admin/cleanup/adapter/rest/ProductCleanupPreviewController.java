@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
+@org.springframework.boot.test.context.TestComponent
 @RestController
 @RequestMapping("/api/v1/admin/test-data-cleanup/products")
 public class ProductCleanupPreviewController {
@@ -29,11 +30,11 @@ public class ProductCleanupPreviewController {
     @PostMapping("/preview")
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<ProductCleanupPreviewResponse> preview(@Valid @RequestBody ProductCleanupPreviewRequest request) {
-        ProductCleanupPreviewResult result = previewUseCase.preview(new ProductCleanupPreviewCommand(
+        var review = previewUseCase.preview(new ProductCleanupPreviewCommand(
                 request.productIds(),
                 request.skus()
         ));
-        return ResponseEntity.ok(toResponse(result));
+        return ResponseEntity.ok().header("X-Cleanup-Revision",review.revision()).body(toResponse(review.result()));
     }
 
     @PostMapping("/execute")
@@ -43,7 +44,7 @@ public class ProductCleanupPreviewController {
                 request.productIds(),
                 request.skus(),
                 request.confirmationText()
-        ));
+        ), request.actionId(), request.revision(), request.currentPassword());
         return ResponseEntity.ok(new ProductCleanupExecuteResponse(
                 result.deletedProductIds(),
                 result.deletedSaleIds(),

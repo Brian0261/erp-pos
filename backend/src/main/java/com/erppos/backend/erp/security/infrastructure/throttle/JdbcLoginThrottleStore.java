@@ -29,21 +29,21 @@ import com.erppos.backend.erp.security.infrastructure.session.SessionSecurityPro
  * exito; un rechazo no incrementa nada. Filas siempre bloqueadas en orden (ambito, cubeta) en UNA transaccion corta con
  * lock_timeout; el instante se captura despues de los locks (las filas nuevas nacen con ventana vencida para no
  * reutilizar un instante anterior a la espera). No mantiene conexion durante BCrypt: esta transaccion termina antes.
- * El espacio de cubetas es cerrado (maximo de filas: 65 536 + 262 144 + 65 536).
+ * El espacio de cubetas es cerrado (maximo por proposito: 65 536 + 262 144 + 65 536).
  */
 @Component
 public class JdbcLoginThrottleStore implements LoginThrottleStore {
 
     private static final String ENSURE_ROWS_SQL = """
             INSERT INTO auth_login_throttle (scope, bucket, window_start, attempts)
-            VALUES (1, :a, to_timestamp(0), 0), (2, :as, to_timestamp(0), 0), (3, :s, to_timestamp(0), 0)
+            VALUES (:one, :a, to_timestamp(0), 0), (:two, :as, to_timestamp(0), 0), (:three, :s, to_timestamp(0), 0)
             ON CONFLICT (scope, bucket) DO NOTHING
             """;
 
     private static final String LOCK_ROWS_SQL = """
             SELECT scope, window_start, attempts
               FROM auth_login_throttle
-             WHERE (scope = 1 AND bucket = :a) OR (scope = 2 AND bucket = :as) OR (scope = 3 AND bucket = :s)
+             WHERE (scope = :one AND bucket = :a) OR (scope = :two AND bucket = :as) OR (scope = :three AND bucket = :s)
              ORDER BY scope, bucket
                FOR UPDATE
             """;
@@ -54,7 +54,7 @@ public class JdbcLoginThrottleStore implements LoginThrottleStore {
     private static final String DELETE_STALE_SQL = """
             DELETE FROM auth_login_throttle
              WHERE (scope, bucket) IN (SELECT scope, bucket FROM auth_login_throttle
-                                        WHERE window_start < :cutoff
+                                        WHERE (scope <= 3 AND window_start < :cutoff) OR (scope >= 4 AND window_start < :sensitiveCutoff)
                                         ORDER BY window_start
                                         LIMIT :batch
                                           FOR UPDATE SKIP LOCKED)
@@ -67,6 +67,8 @@ public class JdbcLoginThrottleStore implements LoginThrottleStore {
     private final TransactionTemplate tx;
     private final Clock clock;
     private final Duration window;
+    private final Duration sensitiveWindow;
+    private final int[] sensitiveLimits;
     private final int[] limits;
     private final long lockTimeoutMillis;
 
@@ -78,21 +80,35 @@ public class JdbcLoginThrottleStore implements LoginThrottleStore {
         this.tx = new TransactionTemplate(transactionManager);
         this.clock = clock;
         this.window = settings.window();
+        var sensitive = settings.sensitive();
+        this.sensitiveWindow = sensitive.window();
+        this.sensitiveLimits = new int[] { sensitive.account(), sensitive.accountSource(), sensitive.source() };
         this.limits = new int[] {settings.accountLimit(), settings.accountSourceLimit(), settings.sourceLimit()};
         this.lockTimeoutMillis = Math.max(100, sessionProperties.getLockTimeout().toMillis());
     }
 
     @Override
     public Decision attempt(int accountBucket, int accountSourceBucket, int sourceBucket) {
+        return attempt(accountBucket, accountSourceBucket, sourceBucket, 0, limits, window);
+    }
+
+    @Override
+    public Decision attemptSensitive(int accountBucket, int accountSourceBucket, int sourceBucket) {
+        return attempt(accountBucket, accountSourceBucket, sourceBucket, 3, sensitiveLimits, sensitiveWindow);
+    }
+
+    private Decision attempt(int accountBucket, int accountSourceBucket, int sourceBucket,
+            int offset, int[] limits, Duration window) {
         try {
             return tx.execute(status -> {
                 jdbc.getJdbcOperations().execute("SET LOCAL lock_timeout = " + lockTimeoutMillis);
                 MapSqlParameterSource keys = new MapSqlParameterSource("a", accountBucket)
-                        .addValue("as", accountSourceBucket).addValue("s", sourceBucket);
+                        .addValue("one", (short)(offset + 1)).addValue("two", (short)(offset + 2))
+                        .addValue("three", (short)(offset + 3)).addValue("as", accountSourceBucket).addValue("s", sourceBucket);
                 jdbc.update(ENSURE_ROWS_SQL, keys);
                 List<Row> rows = jdbc.query(LOCK_ROWS_SQL, keys, (rs, i) -> new Row(rs.getInt("scope"),
                         rs.getObject("window_start", OffsetDateTime.class).toInstant(), rs.getInt("attempts")));
-                requireExactlyTheThreeScopes(rows);
+                requireExactlyTheThreeScopes(rows, offset);
                 // Instante DESPUES de adquirir los locks (nunca antes de la espera por ellos).
                 Instant now = clock.instant().truncatedTo(ChronoUnit.MICROS);
                 Duration retryAfter = null;
@@ -100,11 +116,11 @@ public class JdbcLoginThrottleStore implements LoginThrottleStore {
                 for (Row row : rows) {
                     boolean expired = !row.windowStart().plus(window).isAfter(now);
                     int effective = expired ? 0 : row.attempts();
-                    if (effective >= limits[row.scope() - 1]) {
+                    if (effective >= limits[row.scope() - offset - 1]) {
                         Duration remaining = Duration.between(now, row.windowStart().plus(window));
                         if (retryAfter == null || remaining.compareTo(retryAfter) > 0) {
                             retryAfter = remaining;
-                            blocked = Scope.values()[row.scope() - 1];
+                            blocked = Scope.values()[row.scope() - offset - 1];
                         }
                     }
                 }
@@ -116,7 +132,7 @@ public class JdbcLoginThrottleStore implements LoginThrottleStore {
                 for (Row row : rows) {
                     boolean expired = !row.windowStart().plus(window).isAfter(now);
                     int updated = jdbc.update(UPDATE_SQL, new MapSqlParameterSource("scope", row.scope())
-                            .addValue("bucket", buckets[row.scope() - 1])
+                            .addValue("bucket", buckets[row.scope() - offset - 1])
                             .addValue("ws", OffsetDateTime.ofInstant(expired ? now : row.windowStart(), ZoneOffset.UTC))
                             .addValue("attempts", expired ? 1 : row.attempts() + 1));
                     if (updated != 1) {
@@ -139,8 +155,8 @@ public class JdbcLoginThrottleStore implements LoginThrottleStore {
      * autoriza si tiene bloqueadas y contabilizara exactamente las tres filas (cuenta, cuenta+origen, origen); si falta una
      * falla cerrado (503, sin BCrypt ni sesion) y la transaccion se revierte entera. No hay reintento: el cliente reintenta.
      */
-    private static void requireExactlyTheThreeScopes(List<Row> rows) {
-        if (rows.size() != 3 || rows.get(0).scope() != 1 || rows.get(1).scope() != 2 || rows.get(2).scope() != 3) {
+    private static void requireExactlyTheThreeScopes(List<Row> rows, int offset) {
+        if (rows.size() != 3 || rows.get(0).scope() != offset + 1 || rows.get(1).scope() != offset + 2 || rows.get(2).scope() != offset + 3) {
             throw incompleteAccounting("a bucket row disappeared before it was locked");
         }
     }
@@ -154,7 +170,10 @@ public class JdbcLoginThrottleStore implements LoginThrottleStore {
         Integer deleted = tx.execute(status -> {
             jdbc.getJdbcOperations().execute("SET LOCAL lock_timeout = " + lockTimeoutMillis);
             return jdbc.update(DELETE_STALE_SQL, new MapSqlParameterSource("cutoff",
-                    OffsetDateTime.ofInstant(cutoff, ZoneOffset.UTC)).addValue("batch", batchSize));
+                    OffsetDateTime.ofInstant(cutoff, ZoneOffset.UTC))
+                    .addValue("sensitiveCutoff", OffsetDateTime.ofInstant(
+                            clock.instant().minus(sensitiveWindow.multipliedBy(2)), ZoneOffset.UTC))
+                    .addValue("batch", batchSize));
         });
         return deleted == null ? 0 : deleted;
     }

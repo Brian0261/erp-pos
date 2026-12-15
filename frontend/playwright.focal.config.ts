@@ -26,7 +26,7 @@ export default defineConfig({
     baseURL,
     // No service worker may answer in place of the intercepted transport.
     serviceWorkers: "block",
-    trace: "retain-on-failure",
+    trace: "off",
     screenshot: "off",
     video: "off",
   },

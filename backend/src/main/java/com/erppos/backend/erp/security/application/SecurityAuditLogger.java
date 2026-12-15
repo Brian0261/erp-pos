@@ -78,7 +78,7 @@ public class SecurityAuditLogger {
     /** Login rechazado por limite (ambito sin identificadores ni direcciones). */
     public void throttled(String scope) {
         throttled.computeIfAbsent(scope, k -> new AtomicLong()).incrementAndGet();
-        LOGGER.info("event=login outcome=throttled scope={}", scope);
+        LOGGER.info("event={} outcome=throttled scope={}", scope.startsWith("sensitive-") ? "sensitive" : "login", scope);
     }
 
     public void credentialDiscarded(boolean cleared) {
