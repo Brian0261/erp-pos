@@ -1,6 +1,6 @@
 # Eliminación de un producto sin historial
 
-Decisión D6 para SEC-SESSION-2. Inspección sobre 9806024c. Las rutas Java parten de `backend/src/main/java/com/erppos/backend/erp`. Las migraciones están en `backend/src/main/resources/db/migration`.
+Decisión D6 de SEC-SESSION-2, integrada por PR #102 (cff0e44238ce424c9bd97dc446e59ed981ed885f). Inspección inicial sobre 9806024c. Las rutas Java parten de `backend/src/main/java/com/erppos/backend/erp`. Las migraciones están en `backend/src/main/resources/db/migration`.
 
 ## Dependencias examinadas
 
@@ -47,3 +47,8 @@ Tras un borrado válido las restricciones de unicidad permiten reutilizar el SKU
 ## Controles de QA
 
 En PostgreSQL sintético se comparan huellas de todas las filas de ventas, líneas, pagos, compras y recepciones, cotizaciones, existencias y movimientos, transferencias, documentos, operaciones y relaciones durables y todos los productos distintos del objetivo. El caso positivo comprueba además identidad de la nueva alta y comprobante tras pérdida de respuesta. Las carreras esperan bloqueos observables en PostgreSQL mediante conexiones independientes. Ver [matriz QA](SEC_SESSION_2_QA.md).
+
+
+## Evidencia de integración
+
+La [CI posmerge](https://github.com/Brian0261/erp-pos/actions/runs/49601996116) ejecutó las 27 pruebas de eliminación con éxito. La política conservadora ante históricos irreconstruibles y la estabilización de outbox siguen vigentes. Antes del despliegue se requiere diagnóstico de solo lectura autorizado y medición preproductiva de backfill y contención.

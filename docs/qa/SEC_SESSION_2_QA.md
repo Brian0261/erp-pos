@@ -1,6 +1,6 @@
 # SEC-SESSION-2 · validación local y trazabilidad
 
-Candidato local de 2026-12-14. Base 9806024. Las filas describen controles y sus fuentes de evidencia. El informe externo identifica los resultados de la ejecución, las incidencias y los blobs correspondientes. La integración requiere autorización y CI oficial.
+La matriz conserva la validación local del candidato sobre 9806024 y su trazabilidad histórica. El PR #102 integró el candidato 99e80c86d5a3bdc67335abe7e696cc5be97e2669 como cff0e44238ce424c9bd97dc446e59ed981ed885f. El árbol integrado coincide con el candidato. La evidencia oficial posmerge se registra a continuación.
 
 ## Entornos y ejecución
 
@@ -57,7 +57,7 @@ En UM-01, alcanzar /login puede preceder la retirada del marcador registrada por
 
 En la prueba de conservación del carrito del propietario se comprueba que ya existe la línea exacta antes de comparar el borrador anterior y posterior a la navegación. P1 exige las tres solicitudes simuladas originales antes de tomar la referencia del 5xx. En H-04 se espera la línea PREPARED tras actualizar el panel antes de verificar el recorrido de teclado, porque el resultado añade un control al final del diálogo. Las comprobaciones posteriores de igualdad, ausencia de reenvío y estado comercial permanecen intactas. No se introducen esperas fijas ni cambios de checkout.
 
-El informe distingue pruebas nuevas, históricas reejecutadas, limitaciones locales y CI pendiente. No se archivan formularios, datos de autenticación, volcados de tráfico, contraseñas ni trazas de ejecución crudas.
+El informe distingue pruebas nuevas, históricas reejecutadas, limitaciones locales y resultados oficiales. No se archivan formularios, datos de autenticación, volcados de tráfico, contraseñas ni trazas de ejecución crudas.
 
 ## Gate complementario de integración real
 
@@ -101,3 +101,11 @@ La primera columna reproduce los identificadores del diseño P9 previo a Build. 
 | Q26. ABA, pestañas, cambio y pérdida | Q21, Q24, Q26–Q27 | Auth H-1/H-2, pruebas deliberadas de propietario, foco real de admisión backend, pérdida de respuesta y conservación de POS en Commercial. |
 | Q27. Privacidad ante fallo sintético | Q20, Q27–Q28 | Canario de navegador, DTO write-only con representación redactada, test con credenciales de fixture y sin capturas de la nueva prueba. Evidencia de inventario y estados sanitizada. |
 | Q28. Accesibilidad e incertidumbre | Q19–Q25 | Diálogo modal, navegación por teclado, foco, error y conciliación. El bloqueo global de D6 menciona el catálogo y preserva la opción de desactivar cuando corresponde. |
+
+
+## Integración oficial · 2026-12-15
+
+- [CI premerge](https://github.com/Brian0261/erp-pos/actions/runs/49562599420) y [Qodana](https://github.com/Brian0261/erp-pos/actions/runs/49562599422) PASS en el candidato. Revisión Codex completada sobre el head sin hallazgos ni conversaciones pendientes. La revisión automática tiene alcance limitado.
+- [CI posmerge](https://github.com/Brian0261/erp-pos/actions/runs/49601996116) sobre cff0e44238ce424c9bd97dc446e59ed981ed885f, intento 1, full. Backend 1281/1281 sin omisiones, D6 27/27, frontend 1310/1310, Nginx real 38/38. Focal crítico 52/52 por identidad, 14 escenarios sensibles, sin reintentos. Billing series e internal note 6/6 cada uno.
+- Auth 5/5 y setup 1/1, Safety 36/36, hipótesis H-1/H-2 19/19. Commercial 11/11, incluida revocación real con continuidad POS y recibo. Cleanup PASS en ambos entornos. Inventarios históricos preservados. qa:selftest 263 pruebas, 262 aprobadas, 0 fallos y una omisión histórica de propietario Maven que requiere root, acreditada localmente en Linux.
+- La prueba de foco usa Chromium/CDP y eventos de ciclo de vida controlados. No acredita foco del gestor de ventanas. La QA local y las mutaciones pertenecen al candidato y se conservan en el respaldo previo. La aceptación residual se limita al cierre técnico.

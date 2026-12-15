@@ -15,7 +15,7 @@ Cada decision debe incluir:
 - Decisión. [CORE-ADR-007](../adr/core/CORE-ADR-007-acciones-sensibles.md) documenta sesiones propias, contraseña por operación, V32 focal, purga exclusiva de pruebas, perfil tributario versionado y eliminación excepcional.
 - Motivo. Evitar permisos reutilizables, credenciales persistidas, pérdida de cambios y eliminación de evidencia comercial. Las operaciones canceladas podían perder el snapshot necesario para acreditar uso.
 - Impacto. Cambio coordinado de clientes y servidor. D6 requiere relación durable mínima y bloqueo conservador de históricos inciertos. La desactivación continúa disponible.
-- Estado. Candidato local. Sin aceptación preproductiva de la ausencia de rotación contextual.
+- Estado. Integrado en PR #102, squash cff0e44238ce424c9bd97dc446e59ed981ed885f. CI técnica posmerge full PASS. CLOSED_WITH_ACCEPTED_RESIDUAL para integración y cierre técnico. La ausencia de rotación contextual sigue pendiente de resolución preproductiva con SEC-MFA-1 y PREPROD-GATE-1.
 - Fuente. Autorización de Build y ampliación focal D6. [Dependencias y política](../qa/SEC_SESSION_2_PRODUCTS.md).
 
 

@@ -1,6 +1,6 @@
 # CORE-ADR-007 · Sesiones propias, comprobación contextual y conservación de productos
 
-Fecha 2026-12-14. Candidato local SEC-SESSION-2 sobre 9806024. Complementa CORE-ADR-005 y CORE-ADR-006. No habilita despliegue.
+Fecha 2026-12-14. Integrado el 2026-12-15 mediante PR #102, squash cff0e44238ce424c9bd97dc446e59ed981ed885f. Complementa CORE-ADR-005 y CORE-ADR-006. CLOSED_WITH_ACCEPTED_RESIDUAL para integración y cierre técnico. No habilita despliegue.
 
 ## Decisiones
 
@@ -22,3 +22,10 @@ El evento contiene actor, actionId, operación, instante de servidor, resultado,
 La recepción de un comprobante exige actor y permiso vigentes, operación y SHA-256 del objetivo canónico coincidentes. Su ausencia, la pérdida de red o un 5xx sin rechazo explícito dejan la operación sin confirmar. El navegador conserva solo el contexto de consulta por binding en sessionStorage y nunca repite el comando automáticamente. Un 401 actual retira la sesión, un 403 exige comprobar permisos y un 422 de contraseña permanece en el diálogo. Las respuestas antiguas se descartan por instancia. La comprobación al volver a la ventana usa la lectura deduplicada existente sin actualizar actividad. No cancela retroactivamente una operación ya autorizada.
 
 La unicidad de actionId dura mientras se conserva la evidencia. No se garantiza borrado físico inmediato de memoria del navegador o la JVM. La diferencia con ASVS 7.2.4 por ausencia de rotación en esta comprobación contextual queda abierta, sin aceptación para producción. SEC-MFA-1 y PREPROD-GATE-1 deberán resolverla junto con las medidas previas de seguridad, TLS, protección de secretos y recuperación. No se modifica el alcance de las fases cerradas.
+
+
+## Riesgos aceptados para integración
+
+La aceptación excluye producción. Un histórico irreconstruible puede bloquear la eliminación de todo el catálogo. El diagnóstico de destino será de solo lectura y requerirá autorización específica. El coste del backfill y la contención de outbox requieren medición preproductiva. Si no se estabilizan las dependencias, la eliminación falla de forma conservadora. No se eliminan históricos para desbloquear productos.
+
+La conciliación y la idempotencia dependen de la retención de auditoría. La revocación entre dispositivos carece de garantía de notificación instantánea. La prueba de foco usa Chromium/CDP con eventos controlados. Persisten el riesgo de XSS activo y la ausencia de MFA. V32 exige excluir escritores antiguos y recuperar hacia adelante. Se mantienen las obligaciones y la estrategia del [runbook](../../deployment/SESSION_CUTOVER_RUNBOOK.md) y de PREPROD-GATE-1.

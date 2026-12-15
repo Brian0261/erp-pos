@@ -145,7 +145,7 @@ Tras restaurar una copia anterior **siempre** aplicar la revocación global (§5
 
 Una sola instancia por régimen; sin tráfico concurrente durante el corte (la concurrencia de sesiones está cubierta por las pruebas de integración con PostgreSQL); el marcador de P7 es sintético y no ejerce las tablas comerciales reales, la restauración cronometrada ni los efectos fiscales externos; no se probó en producción ni con datos reales. El corte a 1D es **irreversible por código** (la vuelta atrás es restauración de copia + clave nueva + revocación global, solo en los regímenes A y B); su aceptación vale solo para integración y se revalida en el gate preproductivo.
 
-## Ampliación SEC-SESSION-2 · V32 · candidato local
+## Ampliación SEC-SESSION-2 · V32 · integración técnica
 
 Este procedimiento documenta una futura intervención autorizada. La validación actual se limita a PostgreSQL 16 efímero con fixtures sintéticos. Mantener todas las barreras del corte V31.
 
@@ -158,3 +158,8 @@ Este procedimiento documenta una futura intervención autorizada. La validación
 La pérdida de respuesta obliga a consultar el recibo con la cuenta autorizada y a contrastar el recurso. No reenviar. En el arnés sintético se pone la base en cuarentena ante commit incierto, se contrasta la evidencia por ejecución y actionId y se desecha la instancia sin reusar datos. Las comprobaciones de contraseña por acción no sustituyen el trabajo de SEC-MFA-1 ni resuelven la diferencia con ASVS 7.2.4. Se mantienen PREPROD-GATE-1 y todas sus condiciones pendientes.
 
 Antes del despliegue, ejecutar bajo autorización específica un diagnóstico de solo lectura sobre la instalación de destino para identificar operaciones sin un conjunto verificable de productos. Presentar el volumen y su efecto en la disponibilidad de D6. Ensayar también el coste del backfill y la contención de outbox con un volumen representativo. Un bloqueo de la tabla de outbox causa fallo seguro y rollback sin reintentos automáticos de eliminación. Estas mediciones pertenecen al gate preproductivo.
+
+
+### Estado de corte SEC-SESSION-2
+
+PR #102 integrado en cff0e44238ce424c9bd97dc446e59ed981ed885f. La [CI técnica](https://github.com/Brian0261/erp-pos/actions/runs/49601996116) aprobó el árbol integrado con PostgreSQL efímero. No se ejecutó este procedimiento en una instalación real. Antes de cualquier despliegue se requieren autorización específica para diagnóstico de solo lectura, medición de backfill y contención, exclusión de escritores antiguos y recuperación hacia adelante. Se conservan todas las obligaciones anteriores de PREPROD-GATE-1 y la brecha ASVS 7.2.4 para SEC-MFA-1 y PREPROD-GATE-1.
