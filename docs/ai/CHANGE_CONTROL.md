@@ -1,9 +1,9 @@
 # Change Control - InkToy ERP/POS
 
-## SEC-CREDENTIAL-1 · Build local autorizado el 2026-12-15
+## SEC-CREDENTIAL-1 · Build local autorizado el 2026-12-15 · cierre técnico el 2026-12-16
 
 - B1 añade V33 y el ejecutor de mantenimiento separado. B2 incorpora reservas acotadas y racha durable compartida con los desafíos de contraseña de cuentas activas. B3 aplica la alternativa A para F2, con sucesora única en las rotaciones formales y conciliación del cierre remoto por el mismo UUID verificado.
-- Base `9595cefdad97fcc72bdb423c43adab81c2ac17ef`. La rama local `feat/sec-credential-1` contiene el candidato en el árbol de trabajo. El historial integrado se conserva.
+- Base `9595cefdad97fcc72bdb423c43adab81c2ac17ef`. Integrado en `master` mediante PR #104 (squash `d98b4204742f07a02ca75699940f6b31691aaac3`, desde el commit técnico `703e8bb8580bca4c0bd50a44726625e302bd9b9d`). La rama `feat/sec-credential-1` se conserva sin eliminar.
 - La política, los permisos, el corte V33 y la recuperación se detallan en el [runbook](../deployment/SESSION_CUTOVER_RUNBOOK.md). Los umbrales de C3-B y comandos se registran en [Validación](VALIDATION_COMMANDS.md). La decisión y el roadmap están en [Decisiones](DECISIONS_LOG.md).
 - Resultado al 2026-12-16. Backend 1.299 pruebas, Vitest 1.313, focal crítico 52, focal completo 262, autopruebas Linux 263, Nginx 38 y tres mutaciones nuevas detectadas. D6 acreditó sus 27 pruebas. Se comprobó H-01 en su suite PostgreSQL y en el JAR ordinario. C3-B del candidato retenido quedó fuera del presupuesto absoluto. Auth y el escenario dedicado de Commercial siguen pendientes. El respaldo externo `SEC-CREDENTIAL-1-BUILD-9595cef` conserva el inventario y las evidencias.
 - Continuidad del 2026-12-16. Solo cambiaron las especificaciones `session-h2.no-write.spec.ts` y `session-h2-logout.no-write.spec.ts`, que son arnés y no comportamiento. Auth y Commercial pasan. C3-B sigue sin cumplirse y no se tocó código de producción ni criterio. El respaldo independiente `SEC-CREDENTIAL-1-UNBLOCK-9595cef` conserva diagnóstico, mediciones y parche, y el respaldo `SEC-CREDENTIAL-1-BUILD-9595cef` permanece intacto.
