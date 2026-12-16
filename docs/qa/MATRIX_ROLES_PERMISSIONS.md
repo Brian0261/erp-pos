@@ -1,18 +1,19 @@
 # Matrix Roles & Permissions - Backend MVP
 
 Fecha de auditoria: 2026-04-28
-Convencion: SI = permitido, NO = denegado (403), AUTH = requiere token (sin token 401)
+Convención de acceso. SI permite, NO deniega (403) y AUTH exige sesión opaca admitida.
 
 | Modulo    | Accion                                                  | ADMIN | CAJERO | ALMACENERO | SUPERVISOR   | Resultado esperado                                      |
 | --------- | ------------------------------------------------------- | ----- | ------ | ---------- | ------------ | ------------------------------------------------------- |
 | auth | Mis sesiones y revocación remota propia | SI | SI | SI | SI | Solo sesiones de la cuenta vigente. La actual usa logout. |
+| auth | Cambiar contraseña propia | SI | SI | SI | SI | La contraseña actual y CSRF son obligatorios. Rota la sesión actual y termina las demás. |
 | auth | Administrar sesiones ajenas | NO | NO | NO | NO | No exponer identidades ni permitir operaciones administrativas. |
 | auth | Consultar recibo propio | SI | SI | SI | SI | Requiere además permiso vigente del recurso. Purga excluida. |
 | catalog | Elegibilidad y eliminación definitiva | SI | NO | NO | NO | ADMIN vigente, revisión, contraseña y ausencia comprobada de dependencias. |
 | billing | Alta y cambio de perfil tributario | SI | NO | NO | NO | Contraseña, ambiente y precondición obligatorios. |
 | admin | Purga en aplicación ordinaria | NO | NO | NO | NO | Sin endpoint ni componente empaquetado. |
 | auth      | Login `/auth/login`                                     | SI    | SI     | SI         | SI           | Publico, credenciales validas.                          |
-| auth      | Perfil `/auth/me`                                       | SI    | SI     | SI         | SI           | AUTH, sin token 401.                                    |
+| auth      | Perfil `/auth/me`                                       | SI    | SI     | SI         | SI           | AUTH, cookie opaca y binding. |
 | catalog   | Crear/editar/desactivar categorias/unidades/productos   | SI    | NO     | NO         | NO           | Solo ADMIN.                                             |
 | catalog   | Consultar categorias/unidades/productos                 | SI    | SI     | SI         | SI           | Lectura operativa general.                              |
 | inventory | Crear/desactivar almacenes                              | SI    | NO     | SI         | NO           | ADMIN/ALMACENERO.                                       |

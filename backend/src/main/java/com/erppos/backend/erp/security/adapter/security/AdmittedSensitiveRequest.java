@@ -2,6 +2,7 @@ package com.erppos.backend.erp.security.adapter.security;
 
 import com.erppos.backend.erp.security.application.login.ClientAddressResolver;
 import com.erppos.backend.erp.security.application.port.SensitiveRequest;
+import com.erppos.backend.erp.security.application.port.AuthSessionStore.PresentedCredential;
 import com.erppos.backend.erp.security.application.sensitive.SensitiveAction.Actor;
 import com.erppos.backend.erp.security.domain.RoleName;
 import com.erppos.backend.erp.shared.adapter.rest.ErrorResponseFactory;
@@ -33,4 +34,10 @@ public class AdmittedSensitiveRequest implements SensitiveRequest {
 
     @Override public String source() { return addresses.resolve(http); }
     @Override public UUID traceId() { return UUID.fromString((String) http.getAttribute(ErrorResponseFactory.TRACE_ID_ATTRIBUTE)); }
+    @Override public PresentedCredential presentedCredential() {
+        if (http.getAttribute(SessionCookieAuthenticationFilter.REAUTH_CREDENTIAL) instanceof PresentedCredential credential) {
+            return credential;
+        }
+        throw reject(401, "SESSION_INVALID");
+    }
 }

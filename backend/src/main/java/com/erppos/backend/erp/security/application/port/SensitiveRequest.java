@@ -7,4 +7,5 @@ public interface SensitiveRequest {
     Actor actor();
     String source();
     UUID traceId();
+    AuthSessionStore.PresentedCredential presentedCredential();
 }

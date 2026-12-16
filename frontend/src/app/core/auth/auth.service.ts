@@ -1,14 +1,14 @@
 import { HttpClient, HttpContext, HttpErrorResponse } from '@angular/common/http';
 import { DestroyRef, Injectable, computed, inject, signal } from '@angular/core';
 import {
-  EMPTY, Observable, Subject, TimeoutError, catchError, defaultIfEmpty, defer, filter, finalize, firstValueFrom, from, map,
-  of, shareReplay, switchMap, takeUntil, tap, throwError, timeout,
+  EMPTY, Observable, Subject, Subscription, TimeoutError, catchError, defaultIfEmpty, defer, filter, finalize, map,
+  of, share, shareReplay, switchMap, takeUntil, tap, throwError, timeout,
 } from 'rxjs';
 
 import { environment } from '../../../environments/environment';
 import { LoginRequest, LoginResponse, SessionState, UserProfile } from './auth.models';
-import { BoundAuthSessionError, createBoundAuthContext, createProbeContext, createRevocationContext } from './bound-auth-context';
-import { LEGACY_TOKEN_KEY, LOGOUT_PENDING_KEY, SESSION_MARKER_KEY } from './session-marker';
+import { BoundAuthSessionError, FORMAL_AUTH_MUTATION, createBoundAuthContext, createProbeContext, createRevocationContext } from './bound-auth-context';
+import { LEGACY_TOKEN_KEY, LOGOUT_PENDING_KEY, ROTATION_UNCERTAIN_KEY, SESSION_MARKER_KEY } from './session-marker';
 
 /**
  * `confirming`: el servidor tiene una sesion en este navegador que ninguna accion explicita de esta pestana adopto.
@@ -42,7 +42,7 @@ interface StoredSession {
 export interface IdentityCandidate {
   readonly binding: string;
   readonly user: UserProfile;
-  readonly origin: 'cold-start' | 'changed' | 'conflict' | 'uncertain-login' | 'pending-logout';
+  readonly origin: 'cold-start' | 'changed' | 'conflict' | 'uncertain-login' | 'uncertain-rotation' | 'pending-logout';
 }
 
 /** El resultado de un login no se pudo conocer (respuesta perdida, plazo vencido o intermediario) y no hay sesion que adoptar. */
@@ -87,16 +87,13 @@ export type SignOutResult = 'closed' | 'superseded';
 /** What the server answered to a revocation: 204 `confirmed`, 401 `rejected` (already inadmissible), anything else `unconfirmed`. */
 type RevocationResult = Exclude<LogoutOutcome, 'pending'>;
 
-type CommitOutcome =
-  | { readonly kind: 'lost' }
-  | { readonly kind: 'installed'; readonly state: SessionSnapshot };
-
 /** The server may take this long to confirm a revocation before the outcome is reported as unconfirmed. */
 const LOGOUT_TIMEOUT_MS = 10_000;
 /** Plazos de cliente (D23): login 20 s, lectura de identidad 10 s. Vencerlos deja el resultado como INCIERTO, nunca como rechazo. */
 const LOGIN_TIMEOUT_MS = 20_000;
 const PROBE_TIMEOUT_MS = 10_000;
 const OUTCOME_HEADER = 'X-Inktoy-Auth-Outcome';
+const ROTATION_UNCERTAIN_NOTICE = 'No pudimos confirmar el cambio. Inicia sesión para verificar el resultado antes de continuar.';
 const AUTH_CODE_HEADER = 'X-Inktoy-Auth-Code';
 const BINDING_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/;
 
@@ -207,7 +204,7 @@ export class AuthService {
     const storage = (event: StorageEvent) => {
       if (event.key === null || event.key === this.tokenStorageKey || event.key === LOGOUT_PENDING_KEY) {
         // Events are invalidation hints. Their payload may describe an already retired session.
-        this.reconcile(true);
+        this.reconcile(event.key !== LOGOUT_PENDING_KEY);
       }
     };
     let away = document.visibilityState === 'hidden';
@@ -276,13 +273,14 @@ export class AuthService {
       // sesion conocida se declara null y el servidor rechaza si hubiera una vigente en la cookie.
       let expectedBinding: string | null = null;
       try { expectedBinding = this.parseRecord(raw)?.binding ?? null; } catch { /* marcador ilegible: login sin sesion declarada */ }
-      expectedBinding ??= (this.switching() ? this.candidate()?.binding : null) ?? this.pending()?.bindingId ?? null;
-      return this.http.post<LoginResponse>(`${environment.apiUrl}/auth/login`, { ...payload, expectedBinding }).pipe(
-        timeout(LOGIN_TIMEOUT_MS),
-        switchMap(response => from(this.commitLogin(attempt, response)).pipe(
-          filter(instance => instance !== null && this.activeLogin === attempt && this.getSessionId() === instance),
-          map(() => response),
-        )),
+      return this.coordinateCookies(() => {
+        if (!this.ownsLogin(attempt)) return EMPTY;
+        const binding = expectedBinding ?? (this.switching() ? this.candidate()?.binding : null) ?? this.pending()?.bindingId ?? null;
+        return this.http.post<LoginResponse>(`${environment.apiUrl}/auth/login`, { ...payload, expectedBinding: binding }).pipe(
+          timeout(LOGIN_TIMEOUT_MS),
+          filter(response => this.publishLogin(attempt, response) !== null),
+        );
+      }).pipe(
         catchError(error => {
           if (this.activeLogin !== attempt) return EMPTY;
           // Solo `not-applied` acredita que el servidor no hizo commit. Cualquier otra perdida (red, plazo, 5xx sin la cabecera,
@@ -298,6 +296,113 @@ export class AuthService {
         }),
       );
     });
+  }
+
+  /** The lock covers request dispatch and marker publication. Its callback must never request it again. */
+  private coordinateCookies<T>(work: () => Observable<T>): Observable<T> {
+    return new Observable<T>(observer => {
+      if (!navigator.locks) {
+        observer.error(new BoundAuthSessionError());
+        return;
+      }
+      let inFlight: Subscription | undefined;
+      let release = () => {};
+      void navigator.locks.request(this.tokenStorageKey, () => new Promise<void>(done => {
+        if (observer.closed) { done(); return; }
+        release = done;
+        inFlight = defer(work).subscribe({
+          next: value => observer.next(value),
+          error: error => { done(); observer.error(error); },
+          complete: () => { done(); observer.complete(); },
+        });
+      })).catch(error => observer.error(error));
+      return () => {
+        inFlight?.unsubscribe();
+        release();
+      };
+    });
+  }
+
+  rotateForAction<T>(dispatch: (context: HttpContext) => Observable<T>,
+                     successor: (response: T) => SessionState | null): Observable<T> {
+    return defer(() => {
+      const owner = this.getSessionId();
+      const actor = this.getVerifiedActorId();
+      const binding = this.record?.binding;
+      const raw = this.raw;
+      const owns = () => {
+        try {
+          return !!owner && !!actor && this.getSessionId() === owner
+            && this.profile()?.id === actor && localStorage.getItem(this.tokenStorageKey) === raw;
+        } catch {
+          this.blockStorage();
+          return false;
+        }
+      };
+      if (!owner || !actor || !binding) return throwError(() => new BoundAuthSessionError());
+      return this.coordinateCookies(() => {
+        if (!owns()) return throwError(() => new BoundAuthSessionError());
+        const context = createBoundAuthContext(owner).set(FORMAL_AUTH_MUTATION, true);
+        return dispatch(context).pipe(
+          timeout(LOGIN_TIMEOUT_MS),
+          defaultIfEmpty(null),
+          switchMap(response => {
+            if (!owns()) return EMPTY;
+            if (response === null) return throwError(() => new LoginUncertainError(false));
+            const expected = successor(response);
+            if (expected === null) return of(response);
+            if (!this.validSessionState(expected) || !this.validProfile(expected.user)
+                || expected.user.id !== actor || expected.bindingId === binding) {
+              return throwError(() => new LoginUncertainError(false));
+            }
+            return this.probe().pipe(map(probe => {
+              if (!owns() || probe.kind !== 'session' || probe.state.user.id !== actor
+                  || probe.state.bindingId !== expected.bindingId || probe.state.csrfToken !== expected.csrfToken) {
+                throw new LoginUncertainError(false);
+              }
+              try {
+                this.publishSession(probe.state, 'active');
+              } catch {
+                throw new LoginUncertainError(false);
+              }
+              this.profile.set(probe.state.user);
+              this.credentialChanged.next();
+              return response;
+            }));
+          }),
+          catchError(error => {
+            if (!owns()) return EMPTY;
+            if (this.loginOutcomeUncertain(error) || error instanceof LoginUncertainError) {
+              return this.recoverUncertainRotation();
+            }
+            if (error instanceof HttpErrorResponse) {
+              this.handleRequestFailure(owner, error.status, false, true, this.authCode(error));
+            }
+            return throwError(() => error);
+          }),
+        );
+      });
+    }).pipe(share({ resetOnRefCountZero: false, resetOnError: false, resetOnComplete: false }));
+  }
+
+  private recoverUncertainRotation(): Observable<never> {
+    try {
+      localStorage.setItem(ROTATION_UNCERTAIN_KEY, '1');
+      localStorage.removeItem(this.tokenStorageKey);
+      this.raw = null;
+    } catch {
+      this.blockStorage();
+      return throwError(() => new LoginUncertainError(false));
+    }
+    this.noticeText.set(ROTATION_UNCERTAIN_NOTICE);
+    this.retire('login-uncertain', undefined, null);
+    const epoch = ++this.probeEpoch;
+    return this.probe().pipe(switchMap(result => {
+      if (epoch !== this.probeEpoch || this.record || this.activeLogin) return EMPTY;
+      this.applyProbe(result, 'uncertain-rotation');
+      this.noticeText.set(ROTATION_UNCERTAIN_NOTICE);
+      return throwError(() => new LoginUncertainError(false));
+    }));
   }
 
   private loginOutcomeUncertain(error: unknown): boolean {
@@ -573,11 +678,14 @@ export class AuthService {
   }
 
   private learnAndRevoke(binding: string): Observable<RevocationResult> {
-    return this.http.get<SessionState>(`${environment.apiUrl}/auth/session`, { context: createRevocationContext(binding, null) }).pipe(
-      timeout(LOGOUT_TIMEOUT_MS),
-      switchMap(state => this.revoke({ binding, csrf: state.csrfToken })),
-      catchError(error => of<RevocationResult>(this.revocationFailure(error))),
-    );
+    return this.coordinateCookies(() => {
+      if (!this.canSendLogout(binding)) return of<RevocationResult>('mismatch');
+      return this.http.get<SessionState>(`${environment.apiUrl}/auth/session`, { context: createRevocationContext(binding, null) }).pipe(
+        timeout(LOGOUT_TIMEOUT_MS),
+        switchMap(state => state.bindingId === binding
+          ? this.sendRevocation({ binding, csrf: state.csrfToken }) : of<RevocationResult>('mismatch')),
+      );
+    }).pipe(catchError(error => of<RevocationResult>(this.revocationFailure(error))));
   }
 
   /**
@@ -586,6 +694,17 @@ export class AuthService {
    * sesion). El interceptor mantiene la respuesta fuera del manejo de fallos de cualquier sesion.
    */
   private revoke(closing: { readonly binding: string; readonly csrf: string }): Observable<RevocationResult> {
+    return this.coordinateCookies(() => this.canSendLogout(closing.binding)
+      ? this.sendRevocation(closing) : of<RevocationResult>('mismatch'))
+      .pipe(catchError(error => of<RevocationResult>(this.revocationFailure(error))));
+  }
+
+  private canSendLogout(binding: string): boolean {
+    const raw = localStorage.getItem(this.tokenStorageKey);
+    return this.pending()?.bindingId === binding && (raw === null || this.parseRecord(raw)?.binding === binding);
+  }
+
+  private sendRevocation(closing: { readonly binding: string; readonly csrf: string }): Observable<RevocationResult> {
     return this.http.post<void>(`${environment.apiUrl}/auth/logout`, null, {
       context: createRevocationContext(closing.binding, closing.csrf),
     }).pipe(
@@ -614,7 +733,7 @@ export class AuthService {
     if (!current || current.bindingId !== closing.bindingId) return;          // ya resuelto por otro camino
     if (outcome === 'unconfirmed') return;                                    // sigue pendiente: solo un reintento explicito
     this.clearPending();
-    if (this.state().phase === 'logout-pending') this.retire('signed-out', undefined, null);
+    if (this.state().phase === 'logout-pending' && !this.activeLogin) this.retire('signed-out', undefined, null);
     if (outcome === 'mismatch') this.resolveIdentity('conflict');
   }
 
@@ -645,9 +764,12 @@ export class AuthService {
         catchError(error => of<'discarded' | 'valid' | 'unconfirmed'>(
           error instanceof HttpErrorResponse && error.status === 409 ? 'valid' : 'unconfirmed')),
       );
-    const coordinated = defer((): Observable<'discarded' | 'valid' | 'unconfirmed'> => navigator.locks
-      ? from(navigator.locks.request(this.tokenStorageKey, () => firstValueFrom(request())) as unknown as Promise<'discarded' | 'valid' | 'unconfirmed'>)
-      : request());
+    const coordinated = defer(() => {
+      const generation = this.state().generation;
+      const raw = localStorage.getItem(this.tokenStorageKey);
+      return this.coordinateCookies(() => this.state().generation === generation
+        && localStorage.getItem(this.tokenStorageKey) === raw ? request() : of('unconfirmed' as const));
+    }).pipe(catchError(() => of('unconfirmed' as const)));
     return coordinated.pipe(tap(outcome => {
       if (outcome === 'discarded') {
         this.issue.set(null);
@@ -673,12 +795,19 @@ export class AuthService {
   }
 
   private applyProbe(result: ProbeResult, origin: IdentityCandidate['origin']): void {
+    try {
+      if (localStorage.getItem(ROTATION_UNCERTAIN_KEY) !== null) origin = 'uncertain-rotation';
+    } catch {
+      this.blockStorage();
+      return;
+    }
     if (result.kind === 'session') {
       this.candidate.set({ binding: result.state.bindingId, user: result.state.user, origin });
       this.switching.set(false);
       this.issue.set(null);
       this.noticeText.set(origin === 'uncertain-login'
-        ? 'Es posible que tu inicio de sesión se haya completado. Confirma la identidad antes de continuar.' : null);
+        ? 'Es posible que tu inicio de sesión se haya completado. Confirma la identidad antes de continuar.'
+        : origin === 'uncertain-rotation' ? ROTATION_UNCERTAIN_NOTICE : null);
       this.retire('confirming', undefined, null);
       return;
     }
@@ -751,7 +880,7 @@ export class AuthService {
     return defer(() => {
       this.reconcile();
       const candidate = this.candidate();
-      if (!candidate || !navigator.locks) return of(null);
+      if (!candidate || candidate.origin === 'uncertain-rotation' || !navigator.locks) return of(null);
       let raw: string | null;
       try {
         raw = localStorage.getItem(this.tokenStorageKey);
@@ -771,7 +900,7 @@ export class AuthService {
             this.applyProbe(result, 'changed');
             return of(null);
           }
-          return from(this.commitLogin(attempt, result.state)).pipe(map(instance => instance ? result.state.user : null));
+          return this.coordinateCookies(() => of(this.publishLogin(attempt, result.state) ? result.state.user : null));
         }),
         takeUntil(attempt.cancelled),
         finalize(() => {
@@ -802,36 +931,33 @@ export class AuthService {
     }
   }
 
-  private async commitLogin(attempt: LoginAttempt, response: LoginResponse): Promise<string | null> {
+  private publishLogin(attempt: LoginAttempt, response: LoginResponse): string | null {
     if (!this.validSessionState(response)) throw new BoundAuthSessionError();
-    let outcome: CommitOutcome;
+    if (!this.ownsLogin(attempt)) return null;
     try {
-      outcome = await navigator.locks.request(this.tokenStorageKey, (): CommitOutcome => {
-        if (!this.ownsLogin(attempt)) return { kind: 'lost' };
-        const record: StoredSession = { version: 2, instanceId: crypto.randomUUID(), binding: response.bindingId };
-        const raw = JSON.stringify(record);
-        localStorage.setItem(this.tokenStorageKey, raw);
-        this.raw = raw;
-        this.storageBlocked = false;
-        // Un cierre pendiente queda resuelto: el login lo sustituyo de forma atomica o el usuario adopto otra identidad.
-        try { localStorage.removeItem(LOGOUT_PENDING_KEY); } catch { /* sin almacenamiento: el marcador caduca con el cierre */ }
-        this.pendingRaw = null;
-        this.pending.set(null);
-        this.install('verifying', undefined, record);
-        this.csrf = response.csrfToken;
-        return { kind: 'installed', state: this.state() };
-      });
+      this.publishSession(response, 'verifying');
     } catch {
       // Nothing was installed.
       this.blockStorage(false);
       throw new BoundAuthSessionError();
     }
-    if (outcome.kind === 'lost') return null;
-    // El servidor sustituyo la sesion anterior de forma atomica en el mismo login (unico ganador): no hay revocacion
-    // posterior que pedir, ni aviso de cierre pendiente.
-    if (this.state() !== outcome.state) return null;
+    const published = this.state();
     this.credentialChanged.next();
-    return this.getSessionId() && this.state().generation === outcome.state.generation ? this.getSessionId() : null;
+    return this.getSessionId() && this.state().generation === published.generation ? this.getSessionId() : null;
+  }
+
+  private publishSession(response: SessionState, phase: 'active' | 'verifying'): void {
+    const record: StoredSession = { version: 2, instanceId: crypto.randomUUID(), binding: response.bindingId };
+    const raw = JSON.stringify(record);
+    localStorage.setItem(this.tokenStorageKey, raw);
+    this.raw = raw;
+    this.storageBlocked = false;
+    try { localStorage.removeItem(LOGOUT_PENDING_KEY); } catch { /* The pending close remains individually bound. */ }
+    try { localStorage.removeItem(ROTATION_UNCERTAIN_KEY); } catch { /* Require explicit login again on the next recovery. */ }
+    this.pendingRaw = null;
+    this.pending.set(null);
+    this.install(phase, undefined, record);
+    this.csrf = response.csrfToken;
   }
 
   private reconcile(external = false): void {
@@ -878,11 +1004,16 @@ export class AuthService {
   }
 
   private clearPending(): void {
+    const previous = this.pendingRaw;
     this.pending.set(null);
     this.pendingPersisted.set(true);
     const remove = () => {
-      try { localStorage.removeItem(LOGOUT_PENDING_KEY); } catch { /* sin almacenamiento */ }
-      this.pendingRaw = null;
+      try {
+        if (localStorage.getItem(LOGOUT_PENDING_KEY) === previous) {
+          localStorage.removeItem(LOGOUT_PENDING_KEY);
+          this.pendingRaw = null;
+        }
+      } catch { /* sin almacenamiento */ }
     };
     if (navigator.locks) void navigator.locks.request(this.tokenStorageKey, remove).catch(remove); else remove();
   }
@@ -907,7 +1038,7 @@ export class AuthService {
     const phase = this.state().phase;
     if (closing && !this.record && phase !== 'logout-pending') {
       this.retire('logout-pending', undefined, null);
-    } else if (!closing && phase === 'logout-pending') {
+    } else if (!closing && phase === 'logout-pending' && !this.activeLogin) {
       this.retire('signed-out', undefined, null);
     }
   }

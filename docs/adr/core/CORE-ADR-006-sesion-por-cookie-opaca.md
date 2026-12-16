@@ -1,5 +1,9 @@
 # CORE-ADR-006: Sesión por cookie opaca, CSRF, sustitución con único ganador y throttle de login (SEC-SESSION-1D)
 
+Actualización de contrato de SEC-CREDENTIAL-1 para el candidato local. I-1 incorpora el cambio propio de contraseña confirmado y el cierre efectivo de otras sesiones propias. Ambos pueden emitir la cookie de una sucesora una vez confirmado el commit. Lecturas, rechazos, no-op y resultado incierto conservan la ausencia de cookie. V33 agrega la racha por cuenta y mantiene los límites existentes por ventana. El navegador coordina el envío y la publicación de cookies con el Web Lock del marcador, exige coincidencia con la cookie efectiva para publicar una sucesora formal y mantiene R-15 para entregas tardías fuera de la coordinación. [Corte y recuperación V33](../../deployment/SESSION_CUTOVER_RUNBOOK.md).
+
+El registro siguiente documenta la decisión original de SEC-SESSION-1D.
+
 - Estado: **IMPLEMENTADA Y VERIFICADA — candidato READY_FOR_COMMIT** (Build y culminación de 2026-12-11; véase «Evidencia»). No es CLOSED (T4 y los gates Git siguen pendientes), no autoriza producción y no declara conformidad ASVS/NIST.
 - Sustituye parcialmente a [CORE-ADR-005](CORE-ADR-005-revocacion-efectiva-de-sesiones.md): se mantiene la revocación efectiva en servidor (`auth_sessions`, admisión por petición, buffer de actividad, `security_version`); se reemplaza el transporte (JWT en `localStorage` → cookie opaca) y la sustitución de credencial (revocación posterior desde el cliente → sustitución atómica con único ganador).
 

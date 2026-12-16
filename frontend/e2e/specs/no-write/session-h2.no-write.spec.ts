@@ -121,6 +121,8 @@ test("@no-write H-2(d) an exclusive lock blocks the other tab until its owner cl
 });
 
 test("@no-write H-2(d) a login still pending in one tab is cancelled when another tab installs its session, and its late answer is never applied", async ({ page, context, barrier }) => {
+  await page.clock.install();
+  const loginsBefore = loginRequests(barrier);               // the barrier ledger belongs to the worker: count only this scenario's logins
   await page.goto("/login");
   const dropped: string[] = [];
   page.on("requestfailed", request => { if (request.url().endsWith(LOGIN)) dropped.push(request.failure()?.errorText ?? "failed"); });
@@ -133,11 +135,16 @@ test("@no-write H-2(d) a login still pending in one tab is cancelled when anothe
   await fillLogin(second, credentials());
   const holdSecond = barrier.arm("POST", LOGIN, "headers");
   await submitLogin(second);
+  await expect.poll(() => second.evaluate(async key => (await navigator.locks.query()).pending?.some(request => request.name === key), LOCK_KEY)).toBe(true);
+  expect(loginRequests(barrier) - loginsBefore, "the second tab waits while the first response is pending").toBe(1);
+  // Advance the first tab's actual request deadline without waiting for wall time.
+  await page.clock.fastForward(20_001);
+  await holdFirst.clientClosed;
   const seenSecond = await holdSecond.arrived;
-  holdSecond.release();                                    // the second tab commits first: its marker is written under the lock
+  holdSecond.release();
   await expect(second).toHaveURL(/\/dashboard$/);
   await expect.poll(() => dropped.length, { message: "the first tab cancelled its pending login" }).toBeGreaterThan(0);
-  await holdFirst.clientClosed;                            // the proxy saw the browser drop the connection: the answer can never be applied
+  // The proxy saw the browser drop the old connection: that answer can never be applied.
   holdFirst.release();
   await page.evaluate(key => navigator.locks.request(key, () => true), LOCK_KEY);   // FIFO: no commit of the first tab is still queued
   const written = JSON.parse((await marker(page)) ?? "null") as { binding?: string } | null;

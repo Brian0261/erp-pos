@@ -24,6 +24,7 @@ final class RecoverySessionQaPolicy {
     static final int FIXTURE = 11;
     private static final String ROOT = "/api/v1/auth/sessions";
     private static final String RECEIPTS = "/api/v1/auth/sensitive-actions/";
+    private static final String PASSWORD_CHANGE = "/api/v1/auth/password/change";
     private static final String BINDING = "X-Inktoy-Session";
     private static final String UUID_PATH = "[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}";
     private final E2eQaConfiguration.Identity identity;
@@ -35,12 +36,14 @@ final class RecoverySessionQaPolicy {
     }
 
     static boolean reserved(String path) {
-        return path.equals(ROOT) || path.startsWith(ROOT + "/") || path.startsWith(RECEIPTS);
+        return path.equals(ROOT) || path.startsWith(ROOT + "/") || path.startsWith(RECEIPTS)
+                || path.equals(PASSWORD_CHANGE);
     }
 
     static boolean routeAllowed(String method, String path, String query) {
         if ("GET".equals(method) && ROOT.equals(path)) return query == null;
-        if ("POST".equals(method) && (path.equals(ROOT + "/revoke") || path.equals(ROOT + "/revoke-others"))) {
+        if ("POST".equals(method) && (path.equals(ROOT + "/revoke") || path.equals(ROOT + "/revoke-others")
+                || path.equals(PASSWORD_CHANGE))) {
             return query == null;
         }
         return "GET".equals(method) && path.matches(RECEIPTS + UUID_PATH)

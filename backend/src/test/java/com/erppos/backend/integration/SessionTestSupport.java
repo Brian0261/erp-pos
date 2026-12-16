@@ -50,14 +50,17 @@ public final class SessionTestSupport {
 
     /** Handle a partir de la respuesta 200 de un login (Set-Cookie + cuerpo). */
     public static String handleOf(MvcResult result) throws Exception {
+        return handleOf(result, JSON.readTree(result.getResponse().getContentAsString()));
+    }
+
+    public static String handleOf(MvcResult result, JsonNode state) {
         String setCookie = result.getResponse().getHeader("Set-Cookie");
         String prefix = COOKIE + "=";
         if (setCookie == null || !setCookie.startsWith(prefix)) {
             throw new AssertionError("login did not set the session cookie");
         }
         String cookie = setCookie.substring(prefix.length(), setCookie.indexOf(';'));
-        JsonNode body = JSON.readTree(result.getResponse().getContentAsString());
-        return new Handle(cookie, body.path("bindingId").asText(), body.path("csrfToken").asText()).value();
+        return new Handle(cookie, state.path("bindingId").asText(), state.path("csrfToken").asText()).value();
     }
 
     /** Peticion tal como la hace el navegador: cookie, vinculacion, CSRF y Origin. */

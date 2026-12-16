@@ -1,3 +1,4 @@
+import { coordinatedRequest } from '../../core/auth/testing/coordinated-request';
 import '../../core/auth/testing/csrf-contract';
 import { BOUND_AUTH_CREDENTIALS } from '../../core/auth/bound-auth-context';
 import { jwtInterceptor } from '../../core/interceptors/jwt.interceptor';
@@ -225,7 +226,9 @@ describe('S2 Reports dashboard ownership in Chromium', () => {
     const initial = auth.getSessionId();
     expect(request.request.headers.get('X-Inktoy-Session')).toBe(owner);
     const committed = firstValueFrom(auth.login({ usernameOrEmail: 'synthetic', password: 'synthetic-only' }));
-    http.expectOne('/api/v1/auth/login').flush({ bindingId: replacement, csrfToken: 'synthetic-csrf-token-0001', expiresAt: '2032-12-31T00:00:00Z', user: profile });
+    (await coordinatedRequest(http, { method: 'POST', url: '/api/v1/auth/login' })).flush({
+      bindingId: replacement, csrfToken: 'synthetic-csrf-token-0001', expiresAt: '2032-12-31T00:00:00Z', user: profile,
+    });
     await committed;
     // SEC-SESSION-1D: the replacement is atomic on the server; the replaced session is never revoked afterwards.
     http.expectNone(r => r.method === 'POST' && r.url.endsWith('/auth/logout'));
@@ -299,12 +302,11 @@ describe('S2 Reports dashboard ownership in Chromium', () => {
     fixture.autoDetectChanges();
     await fixture.whenStable();
     expect(fixture.nativeElement.querySelectorAll('.report-card')).toHaveLength(8);
-    const committed = fixture.ngZone!.run(() => {
-      const login = firstValueFrom(auth.login({ usernameOrEmail: 'synthetic', password: 'synthetic-only' }));
-      http.expectOne('/api/v1/auth/login').flush({ bindingId: replacement, csrfToken: 'synthetic-csrf-token-0001',
-        expiresAt: '2032-12-31T00:00:00Z', user: profile });
-      return login;
-    });
+    const committed = fixture.ngZone!.run(() =>
+      firstValueFrom(auth.login({ usernameOrEmail: 'synthetic', password: 'synthetic-only' })));
+    const login = await coordinatedRequest(http, { method: 'POST', url: '/api/v1/auth/login' });
+    fixture.ngZone!.run(() => login.flush({ bindingId: replacement, csrfToken: 'synthetic-csrf-token-0001',
+      expiresAt: '2032-12-31T00:00:00Z', user: profile }));
     await committed;
     // SEC-SESSION-1D: the replacement is atomic on the server; the replaced session is never revoked afterwards.
     http.expectNone(r => r.method === 'POST' && r.url.endsWith('/auth/logout'));

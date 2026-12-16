@@ -2,19 +2,15 @@ package com.erppos.backend.erp.security.adapter.security;
 
 import java.util.List;
 
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.ApplicationRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpMethod;
-import org.springframework.security.authentication.AuthenticationManager;
-import org.springframework.security.authentication.ProviderManager;
-import org.springframework.security.authentication.dao.DaoAuthenticationProvider;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
-import org.springframework.security.authentication.AccountStatusUserDetailsChecker;
-import org.springframework.security.core.userdetails.UserDetailsService;
-import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
-import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.intercept.AuthorizationFilter;
 import org.springframework.security.web.context.RequestAttributeSecurityContextRepository;
@@ -25,7 +21,9 @@ import org.springframework.web.cors.CorsConfiguration;
 import org.springframework.web.cors.CorsConfigurationSource;
 import org.springframework.web.cors.UrlBasedCorsConfigurationSource;
 
+import com.erppos.backend.erp.security.application.password.PasswordPolicy;
 import com.erppos.backend.erp.security.infrastructure.config.AuthSecuritySettings;
+import com.erppos.backend.erp.security.infrastructure.credential.MixedPasswordEncoder;
 
 import jakarta.servlet.DispatcherType;
 
@@ -61,8 +59,7 @@ public class SecurityConfig {
     }
 
     @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity http, DaoAuthenticationProvider daoAuthenticationProvider)
-            throws Exception {
+    public SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         http
                 .cors(cors -> cors.configurationSource(corsConfigurationSource()))
                 .csrf(csrf -> csrf
@@ -73,7 +70,6 @@ public class SecurityConfig {
                 .securityContext(context -> context.securityContextRepository(new RequestAttributeSecurityContextRepository()))
                 .requestCache(cache -> cache.requestCache(new NullRequestCache()))
                 .logout(logout -> logout.disable())
-                .authenticationProvider(daoAuthenticationProvider)
                 .exceptionHandling(ex -> ex
                         .authenticationEntryPoint(authenticationEntryPoint)
                         .accessDeniedHandler(accessDeniedHandler)
@@ -97,18 +93,6 @@ public class SecurityConfig {
     static RequestMatcher csrfRequired() {
         return request -> !AuthHttp.isSafeMethod(request.getMethod())
                 && request.getAttribute(SessionCookieAuthenticationFilter.CSRF_ATTRIBUTE) != null;
-    }
-
-    @Bean
-    public DaoAuthenticationProvider daoAuthenticationProvider(UserDetailsService userDetailsService, PasswordEncoder passwordEncoder) {
-        DaoAuthenticationProvider provider = new DaoAuthenticationProvider(userDetailsService);
-        provider.setPasswordEncoder(passwordEncoder);
-        // F-1: el estado de la cuenta (inactiva, bloqueada, expirada, credenciales expiradas) se comprueba DESPUES de
-        // verificar la contrasena, de modo que una cuenta desactivada no produce una respuesta distinguible antes
-        // de la autenticacion. Se conservan todos los controles de cuenta de Spring Security.
-        provider.setPreAuthenticationChecks(user -> { });
-        provider.setPostAuthenticationChecks(new AccountStatusUserDetailsChecker());
-        return provider;
     }
 
     /**
@@ -139,12 +123,25 @@ public class SecurityConfig {
     }
 
     @Bean
-    public PasswordEncoder passwordEncoder() {
-        return new BCryptPasswordEncoder();
+    public MixedPasswordEncoder passwordEncoder(@Value("${app.security.auth.argon-login-only:false}") boolean argonOnly) {
+        return new MixedPasswordEncoder(argonOnly || settings.profile().isProductive());
     }
 
     @Bean
-    public AuthenticationManager authenticationManager(DaoAuthenticationProvider daoAuthenticationProvider) {
-        return new ProviderManager(daoAuthenticationProvider);
+    public PasswordPolicy passwordPolicy() {
+        return new PasswordPolicy();
+    }
+
+    @Bean
+    ApplicationRunner checkArgonCutover(MixedPasswordEncoder encoder, JdbcTemplate jdbc) {
+        return args -> {
+            if (encoder.argonLoginOnly()) {
+                jdbc.query("select password_hash from users where active", row -> {
+                    if (!MixedPasswordEncoder.isArgon2id(row.getString(1))) {
+                        throw new IllegalStateException("Active accounts must be reprovisioned before Argon2id-only access");
+                    }
+                });
+            }
+        };
     }
 }

@@ -1,3 +1,4 @@
+import { coordinatedRequest } from '../../core/auth/testing/coordinated-request';
 import '../../core/auth/testing/csrf-contract';
 import { BOUND_AUTH_CREDENTIALS } from '../../core/auth/bound-auth-context';
 import { jwtInterceptor } from '../../core/interceptors/jwt.interceptor';
@@ -292,7 +293,7 @@ describe('S2 Stock bajo ownership in Chromium', () => {
 
   async function replaceCredential(staySameActor = false) {
     const committed = firstValueFrom(auth.login({ usernameOrEmail: 'synthetic', password: 'synthetic-only' }));
-    const request = http.expectOne('/api/v1/auth/login');
+    const request = await coordinatedRequest(http, { method: 'POST', url: '/api/v1/auth/login' });
     request.flush({ bindingId: replacement, csrfToken: 'synthetic-csrf-token-0001',
       expiresAt: '2032-12-31T00:00:00Z', user: { ...profile, username: staySameActor ? profile.username : 'replacement' } });
     await committed;

@@ -1,3 +1,4 @@
+import { coordinatedRequest } from "../../core/auth/testing/coordinated-request";
 import '../../core/auth/testing/csrf-contract';
 import { provideHttpClient, withInterceptors } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
@@ -198,7 +199,7 @@ describe("TransfersPageComponent confirmation ownership", () => {
     const { view } = mount();
     view.submit();
     const signedIn = firstValueFrom(auth.login({ usernameOrEmail: "qa", password: "synthetic-only" }));
-    http.expectOne(r => r.method === "POST" && r.url.endsWith("/auth/login"))
+    (await coordinatedRequest(http, r => r.method === "POST" && r.url.endsWith("/auth/login")))
       .flush({ bindingId: actorB, csrfToken: 'synthetic-csrf-token-0001', user: profile });
     await signedIn;
     // SEC-SESSION-1D: the replacement is atomic on the server; the replaced session is never revoked afterwards.

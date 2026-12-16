@@ -1,3 +1,4 @@
+import { coordinatedRequest } from './testing/coordinated-request';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
@@ -18,7 +19,7 @@ it('publishes both completed logins even when their synthetic credentials are id
   try {
     for (let attempt = 0; attempt < 2; attempt++) {
       const done = firstValueFrom(auth.login({ usernameOrEmail: 'synthetic', password: 'synthetic-only' }));
-      const submitted = http.expectOne({ method: 'POST', url: '/api/v1/auth/login' });
+      const submitted = await coordinatedRequest(http, { method: 'POST', url: '/api/v1/auth/login' });
       submitted.flush({ bindingId: 'synthetic-unchanged-credential', csrfToken: 'synthetic-csrf-token-0001' });
       await done;
       expect(auth.getBinding()).toBe('synthetic-unchanged-credential');
@@ -44,7 +45,7 @@ it('publishes a new verification boundary on a cached-document restore', async (
   const changes = auth.credentialChanges$.subscribe(observed);
   try {
     const done = firstValueFrom(auth.login({ usernameOrEmail: 'synthetic', password: 'synthetic-only' }));
-    http.expectOne({ method: 'POST', url: '/api/v1/auth/login' }).flush({ bindingId: 'synthetic-lifecycle', csrfToken: 'synthetic-csrf-token-0001' });
+    (await coordinatedRequest(http, { method: 'POST', url: '/api/v1/auth/login' })).flush({ bindingId: 'synthetic-lifecycle', csrfToken: 'synthetic-csrf-token-0001' });
     await done;
     observed.mockClear();
     window.dispatchEvent(new PageTransitionEvent('pageshow', { persisted: true }));

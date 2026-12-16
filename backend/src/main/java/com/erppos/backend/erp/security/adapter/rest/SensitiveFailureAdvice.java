@@ -19,6 +19,7 @@ public class SensitiveFailureAdvice {
         String trace = (String) request.getAttribute(ErrorResponseFactory.TRACE_ID_ATTRIBUTE);
         LoggerFactory.getLogger("security.sensitive").info("Sensitive action rejected reason={} trace={}", ex.getMessage(), trace);
         var response = ResponseEntity.status(ex.status()).header(AuthHttp.CODE_HEADER, ex.getMessage())
+                .header(org.springframework.http.HttpHeaders.CACHE_CONTROL, "no-store")
                 .header(AuthHttp.OUTCOME_HEADER, ex.unknown() ? AuthHttp.UNKNOWN : AuthHttp.NOT_APPLIED);
         if (ex.retryAfter() > 0) response.header("Retry-After", Long.toString(ex.retryAfter()));
         return response.body(new Rejection(ex.getMessage(), trace));

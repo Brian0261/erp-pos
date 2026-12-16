@@ -4,7 +4,7 @@ import { EMPTY, catchError, filter, switchMap, throwError } from 'rxjs';
 
 import { environment } from '../../../environments/environment';
 import { AuthService } from '../auth/auth.service';
-import { BOUND_AUTH_CREDENTIALS, BoundAuthSessionError, REVOCATION_CREDENTIAL, SESSION_PROBE, validRevocation } from '../auth/bound-auth-context';
+import { BOUND_AUTH_CREDENTIALS, BoundAuthSessionError, FORMAL_AUTH_MUTATION, REVOCATION_CREDENTIAL, SESSION_PROBE, validRevocation } from '../auth/bound-auth-context';
 
 const BINDING_HEADER = 'X-Inktoy-Session';
 const CSRF_HEADER = 'X-XSRF-TOKEN';
@@ -36,6 +36,11 @@ export const jwtInterceptor: HttpInterceptorFn = (request, next) => {
   const learnPath = withinApi && url.pathname === api.pathname + '/auth/session';
   const plainUrl = !request.url.includes('?') && !request.url.includes('#') && request.params.keys().length === 0
     && url.search === '' && url.hash === '' && url.username === '' && url.password === '';
+  const formal = request.context.get(FORMAL_AUTH_MUTATION);
+  if (formal && (!withinApi || !bound || !!revocation || request.context.get(SESSION_PROBE)
+      || request.method !== 'POST' || !plainUrl
+      || !['/auth/password/change', '/auth/sessions/revoke', '/auth/sessions/revoke-others']
+        .some(path => url.pathname === api.pathname + path))) return reject();
   if (revocation && !validRevocation(revocation)) return reject();
   if (request.context.get(SESSION_PROBE)) {
     // Bootstrap sin sesion conocida: lectura exacta, sin vinculacion ni CSRF, jamas junto a otro contexto de credenciales.
@@ -82,7 +87,7 @@ export const jwtInterceptor: HttpInterceptorFn = (request, next) => {
       filter(current),
       catchError(error => {
         if (!current()) return EMPTY;
-        if (error instanceof HttpErrorResponse) {
+        if (!formal && error instanceof HttpErrorResponse) {
           auth.handleRequestFailure(credential.owner, error.status, verification, mutation, error.headers?.get(AUTH_CODE_HEADER) ?? null);
         }
         return throwError(() => error);

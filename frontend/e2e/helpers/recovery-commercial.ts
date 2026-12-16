@@ -91,8 +91,8 @@ export async function browserApi(page:Page,method:string,path:string,body?:unkno
     return {status:response.status,body:await response.json(),noStore:response.headers.get("cache-control")};
   },{method,path,body});
 }
-export async function login(page:Page,username:string){
-  await page.goto("/login");await page.getByLabel("Usuario o Email").fill(username);await page.getByLabel("Password").fill(process.env.E2E_QA_PASSWORD!);
+export async function login(page:Page,username:string,password=process.env.E2E_QA_PASSWORD!){
+  await page.goto("/login");await page.getByLabel("Usuario o Email").fill(username);await page.getByLabel("Password").fill(password);
   const response=page.waitForResponse(r=>new URL(r.url()).pathname==="/api/v1/auth/login");await page.getByRole("button",{name:"Ingresar",exact:true}).click();
   expect((await response).status()).toBe(200);await expect(page).toHaveURL(/\/dashboard$/);
 }

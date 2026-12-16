@@ -5,6 +5,7 @@ import java.util.Set;
 import org.springframework.util.AntPathMatcher;
 
 import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.http.ResponseCookie;
 
 /** Constantes y utilidades del contrato HTTP de autenticacion (SEC-SESSION-1D). */
 public final class AuthHttp {
@@ -26,6 +27,11 @@ public final class AuthHttp {
     public static final String SESSION_PATH = "/api/v1/auth/session";
     public static final String DISCARD_PATH = "/api/v1/auth/credential/discard";
     public static final String ME_PATH = "/api/v1/auth/me";
+    public static final String PASSWORD_CHANGE_PATH = "/api/v1/auth/password/change";
+
+    public static ResponseCookie sessionCookie(String name, String value) {
+        return ResponseCookie.from(name, value).httpOnly(true).secure(true).sameSite("Strict").path("/").build();
+    }
 
     /** Rutas publicas (sin admision de sesion). El login y el descarte gestionan la cookie por si mismos. */
     public static final String[] PUBLIC_PATHS = {LOGIN_PATH, DISCARD_PATH, "/actuator/health", "/api/v1/health", "/api/v1/health/**"};
@@ -38,9 +44,15 @@ public final class AuthHttp {
     }
 
     public static boolean sensitive(String path) {
-        return path.startsWith(AUTH_PREFIX + "sessions") || path.startsWith(AUTH_PREFIX + "sensitive-actions/")
+        return path.equals(PASSWORD_CHANGE_PATH) || path.startsWith(AUTH_PREFIX + "sessions")
+                || path.startsWith(AUTH_PREFIX + "sensitive-actions/")
                 || path.equals("/api/v1/billing/company-profile") || path.endsWith("/permanent-delete")
                 || path.endsWith("/deletion-eligibility") || path.startsWith("/api/v1/admin/test-data-cleanup/");
+    }
+
+    static boolean formallyReauthenticates(String path) {
+        return path.equals(PASSWORD_CHANGE_PATH) || path.equals(AUTH_PREFIX + "sessions/revoke")
+                || path.equals(AUTH_PREFIX + "sessions/revoke-others");
     }
 
     public static String pathOf(HttpServletRequest request) {

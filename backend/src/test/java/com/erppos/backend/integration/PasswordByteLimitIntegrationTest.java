@@ -20,6 +20,7 @@ import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.test.web.servlet.MvcResult;
 
 import com.erppos.backend.erp.security.adapter.rest.LoginRequest;
@@ -36,6 +37,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 @ExtendWith(OutputCaptureExtension.class)
 class PasswordByteLimitIntegrationTest extends AbstractSessionIntegrationTest {
 
+    private static final BCryptPasswordEncoder LEGACY = new BCryptPasswordEncoder(10);
+
     @Autowired
     private ObjectMapper json;
 
@@ -50,7 +53,7 @@ class PasswordByteLimitIntegrationTest extends AbstractSessionIntegrationTest {
     private UUID userWithPassword(String password) {
         UUID id = UUID.randomUUID();
         jdbc.update("insert into users(id,username,email,password_hash,active) values(?,?,?,?,true)",
-                id, "s1c-" + id, "s1c-" + id + "@synthetic.invalid", encoder.encode(password));
+                id, "s1c-" + id, "s1c-" + id + "@synthetic.invalid", LEGACY.encode(password));
         jdbc.update("insert into user_roles(user_id,role_id) select ?,id from roles where name='CAJERO'", id);
         return id;
     }

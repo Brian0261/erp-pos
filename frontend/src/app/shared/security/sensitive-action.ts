@@ -7,7 +7,7 @@ import { environment } from "../../../environments/environment";
 
 type Operation = "PRODUCT_DELETED" | "BILLING_PROFILE_CREATED" | "BILLING_PROFILE_UPDATED"
   | "SESSION_REVOKED" | "SESSIONS_REVOKED";
-interface Pending { id: string; operation: Operation; target: string; }
+interface Pending { id: string; operation: Operation; target?: string; targetDigest?: string; }
 export interface Proof { actionId: string; currentPassword: string; }
 export interface Receipt { operation: Operation; targetDigest: string; affectedCount: number; productId: number | null; }
 
@@ -16,8 +16,9 @@ export function sensitiveAction(scope: "sessions" | "product" | "profile") {
   const auth = inject(AuthService);
   const http = inject(HttpClient);
   const lifecycle = inject(DestroyRef);
-  const owner = auth.getSessionId();
-  const key = "inktoy.pending." + scope + "." + auth.getBinding();
+  let owner = auth.getSessionId();
+  const actor = auth.getVerifiedActorId();
+  const key = "inktoy.pending." + scope + "." + (scope === "sessions" ? actor : auth.getBinding());
   const current = () => !!owner && !lifecycle.destroyed && auth.getSessionId() === owner;
   const context = () => createBoundAuthContext(owner);
   const waiting = signal(false);
@@ -28,7 +29,10 @@ export function sensitiveAction(scope: "sessions" | "product" | "profile") {
     const stored = sessionStorage.getItem(key);
     if (stored && current()) {
       const p = JSON.parse(stored);
-      if (/^[0-9a-f-]{36}$/.test(p.id) && typeof p.operation === "string" && typeof p.target === "string") pending.set(p);
+      if (/^[0-9a-f-]{36}$/.test(p.id) && (scope === "sessions"
+          ? (p.operation === "SESSION_REVOKED" || p.operation === "SESSIONS_REVOKED")
+            && typeof p.targetDigest === "string" && /^[0-9a-f]{64}$/.test(p.targetDigest)
+          : typeof p.operation === "string" && typeof p.target === "string")) pending.set(p);
     }
   } catch { error.set("No se pudo comprobar si hay una operación pendiente."); }
 
@@ -45,6 +49,30 @@ export function sensitiveAction(scope: "sessions" | "product" | "profile") {
       error.set("No se pudo preparar una referencia para verificar la operación.");
       return null;
     }
+  }
+  async function beginSession(operation: "SESSION_REVOKED" | "SESSIONS_REVOKED", target: string): Promise<string | null> {
+    if (scope !== "sessions" || !current() || pending() || waiting() || !actor) return null;
+    waiting.set(true);
+    error.set("");
+    try {
+      const targetDigest = await digestOf(operation, target);
+      if (!current()) return null;
+      const item = { operation, targetDigest, id: crypto.randomUUID() };
+      sessionStorage.setItem(key, JSON.stringify(item));
+      pending.set(item);
+      return item.id;
+    } catch {
+      if (current()) {
+        waiting.set(false);
+        error.set("No se pudo preparar una referencia para verificar la operación.");
+      }
+      return null;
+    }
+  }
+  function followConfirmedRotation(): boolean {
+    if (scope !== "sessions" || lifecycle.destroyed || !actor || auth.getVerifiedActorId() !== actor) return false;
+    owner = auth.getSessionId();
+    return current();
   }
   function finish() {
     if (!current()) return;
@@ -65,7 +93,9 @@ export function sensitiveAction(scope: "sessions" | "product" | "profile") {
     }
     finish();
     const seconds = Number(httpError?.headers.get("Retry-After"));
-    error.set(status === 422 && httpError?.error?.code === "SENSITIVE_VERIFICATION_FAILED"
+    error.set(httpError?.error?.code === "PASSWORD_FACTOR_SUSPENDED"
+      ? "La contraseña requiere restablecimiento. Contacta al responsable."
+      : status === 422 && httpError?.error?.code === "SENSITIVE_VERIFICATION_FAILED"
       ? "No pudimos verificar tu contraseña. Inténtalo de nuevo."
       : status === 429 ? "Demasiados intentos. " + (seconds > 0 ? "Espera " + seconds + " segundos." : "Inténtalo más tarde.")
       : status === 403 ? "Tu cuenta ya no tiene permiso para esta acción."
@@ -77,9 +107,7 @@ export function sensitiveAction(scope: "sessions" | "product" | "profile") {
     if (!current() || !item || waiting() || !auth.getVerifiedActorId()) return null;
     waiting.set(true);
     try {
-      const bytes = new TextEncoder().encode(item.operation + ":" + item.target);
-      const digest = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)))
-        .map(n => n.toString(16).padStart(2, "0")).join("");
+      const digest = item.targetDigest ?? await digestOf(item.operation, item.target ?? "");
       if (!current()) return null;
       const result = await firstValueFrom(http.get<Receipt>(
         environment.apiUrl + "/auth/sensitive-actions/" + item.id,
@@ -98,5 +126,11 @@ export function sensitiveAction(scope: "sessions" | "product" | "profile") {
       if (current()) waiting.set(false);
     }
   }
-  return { current, context, begin, finish, failed, verify, pending, waiting, error };
+  return { current, context, begin, beginSession, followConfirmedRotation, finish, failed, verify, pending, waiting, error };
+}
+
+async function digestOf(operation: Operation, target: string): Promise<string> {
+  const bytes = new TextEncoder().encode(operation + ":" + target);
+  return Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)))
+    .map(value => value.toString(16).padStart(2, "0")).join("");
 }

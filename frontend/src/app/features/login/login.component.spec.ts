@@ -1,3 +1,4 @@
+import { coordinatedRequest } from '../../core/auth/testing/coordinated-request';
 import '../../core/auth/testing/csrf-contract';
 import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
@@ -91,7 +92,7 @@ describe('LoginComponent session ownership', () => {
   }
 
   function postLogin() {
-    return http.expectOne(r => r.method === 'POST' && r.url.endsWith('/auth/login'));
+    return coordinatedRequest(http, r => r.method === 'POST' && r.url.endsWith('/auth/login'));
   }
 
   async function submit(username?: string) {
@@ -239,7 +240,7 @@ describe('LoginComponent session ownership', () => {
     input.addEventListener('keydown', e => { if (e.key === 'Enter') trusted.push(e.isTrusted); });
     input.focus();
     await userEvent.keyboard('{Enter}');
-    const req = postLogin();
+    const req = await postLogin();
     await harness.fixture.whenStable();
     expect((harness.routeNativeElement!.querySelector('button[type=submit]') as HTMLButtonElement).disabled).toBe(true);
     await userEvent.keyboard('{Enter}');
@@ -250,7 +251,7 @@ describe('LoginComponent session ownership', () => {
 
   // SEC-SESSION-1C: truthful sign-out notice and the login quota message.
   const closingNotice = () => harness.routeNativeElement!.querySelector('[data-session-closing]');
-  const logoutPost = () => http.expectOne(r => r.method === 'POST' && r.url.endsWith('/auth/logout'));
+  const logoutPost = () => coordinatedRequest(http, r => r.method === 'POST' && r.url.endsWith('/auth/logout'));
 
   async function signOutThenOpenLogin() {
     localStorage.setItem(key, keep);
@@ -258,9 +259,9 @@ describe('LoginComponent session ownership', () => {
     const { instanceId, generation } = auth.session();
     auth.signOut({ instanceId, generation });
     // The tab never verified this session, so the CSRF token is learned first with one exact session read.
-    http.expectOne(r => r.method === 'GET' && r.url.endsWith('/auth/session'))
+    (await coordinatedRequest(http, r => r.method === 'GET' && r.url.endsWith('/auth/session')))
       .flush({ bindingId: keep, csrfToken: 'synthetic-csrf-token-0001' });
-    await navigator.locks.request(key, () => {}); // the local closure (marker removal, pending marker) has settled
+    expect(localStorage.getItem(key)).toBeNull(); // The exact CSRF read follows the queued marker removal.
     await loginPage();
     await harness.fixture.whenStable();
   }
@@ -271,7 +272,7 @@ describe('LoginComponent session ownership', () => {
     expect(notice.getAttribute('role')).toBe('status');
     expect(notice.textContent?.trim()).toBe('Cerrando la sesión en el servidor…');
     expect(document.activeElement).toBe(harness.routeNativeElement!.querySelector('input[formcontrolname="usernameOrEmail"]'));
-    logoutPost().flush(null, { status: 204, statusText: 'No Content' });
+    (await logoutPost()).flush(null, { status: 204, statusText: 'No Content' });
     await harness.fixture.whenStable();
     expect(closingNotice()).toBe(notice); // same live region: the update is announced
     expect(notice.textContent?.trim()).toBe('Sesión cerrada.');
@@ -281,16 +282,16 @@ describe('LoginComponent session ownership', () => {
   const UNCONFIRMED = 'No se pudo confirmar el cierre de la sesión en el servidor. La sesión puede seguir vigente hasta que expire y cerrar el navegador no la elimina. Reintenta el cierre o avisa al administrador.';
 
   for (const outcome of [
-    { label: '401', respond: (r: ReturnType<typeof logoutPost>) => r.flush(null, { status: 401, statusText: 'Synthetic' }),
+    { label: '401', respond: (r: Awaited<ReturnType<typeof logoutPost>>) => r.flush(null, { status: 401, statusText: 'Synthetic' }),
       text: 'Sesión cerrada. El servidor ya no aceptaba esta sesión.' },
-    { label: '503', respond: (r: ReturnType<typeof logoutPost>) => r.flush(null, { status: 503, statusText: 'Synthetic' }),
+    { label: '503', respond: (r: Awaited<ReturnType<typeof logoutPost>>) => r.flush(null, { status: 503, statusText: 'Synthetic' }),
       text: UNCONFIRMED },
-    { label: 'a lost response', respond: (r: ReturnType<typeof logoutPost>) => r.error(new ProgressEvent('error')),
+    { label: 'a lost response', respond: (r: Awaited<ReturnType<typeof logoutPost>>) => r.error(new ProgressEvent('error')),
       text: UNCONFIRMED },
   ]) {
     it('reports the outcome truthfully after ' + outcome.label, async () => {
       await signOutThenOpenLogin();
-      outcome.respond(logoutPost());
+      outcome.respond(await logoutPost());
       await harness.fixture.whenStable();
       expect(closingNotice()!.textContent?.trim()).toBe(outcome.text);
       expect(auth.getBinding()).toBeNull();
@@ -299,7 +300,7 @@ describe('LoginComponent session ownership', () => {
 
   it('a successful new login removes the notice', async () => {
     await signOutThenOpenLogin();
-    logoutPost().flush(null, { status: 204, statusText: 'No Content' });
+    (await logoutPost()).flush(null, { status: 204, statusText: 'No Content' });
     await harness.fixture.whenStable();
     expect(closingNotice()).not.toBeNull();
     const fresh = await submit(b);
@@ -398,9 +399,8 @@ describe('LoginComponent session ownership', () => {
     auth.getSessionId();
     const { instanceId, generation } = auth.session();
     auth.signOut({ instanceId, generation });
-    http.expectOne(sessionRead).flush({ ...present, user: profile('synthetic-present') });
-    logoutPost().error(new ProgressEvent('error'));
-    await navigator.locks.request(key, () => {});
+    (await coordinatedRequest(http, sessionRead)).flush({ ...present, user: profile('synthetic-present') });
+    (await logoutPost()).error(new ProgressEvent('error'));
     await loginPage();
     await harness.fixture.whenStable();
     const retry = harness.routeNativeElement!.querySelector<HTMLButtonElement>('[data-logout-pending]')!;
@@ -408,8 +408,8 @@ describe('LoginComponent session ownership', () => {
     expect(document.activeElement).toBe(retry);
     expect(closingNotice()!.textContent).toContain('No se pudo confirmar el cierre de la sesión');
     retry.click();
-    http.expectOne(sessionRead).flush({ ...present, user: profile('synthetic-present') });
-    logoutPost().flush(null, { status: 204, statusText: 'No Content' });
+    (await coordinatedRequest(http, sessionRead)).flush({ ...present, user: profile('synthetic-present') });
+    (await logoutPost()).flush(null, { status: 204, statusText: 'No Content' });
     await harness.fixture.whenStable();
     expect(closingNotice()!.textContent?.trim()).toBe('Sesión cerrada.');
     expect(harness.routeNativeElement!.querySelector('[data-logout-pending]')).toBeNull();

@@ -547,6 +547,7 @@ class AuthSessionPostgresIntegrationTest extends AbstractSessionIntegrationTest 
 
         public java.util.Optional<SessionRecord> find(UUID id) { return delegate.find(id); }
         public SessionCreation create(CreateSessionCommand command) { return delegate.create(command); }
+        public SessionCreation rotate(RotationCommand command) { return delegate.rotate(command); }
         public boolean revoke(UUID sessionId, UUID userId) { return delegate.revoke(sessionId, userId); }
         public boolean touch(UUID sessionId) { return delegate.touch(sessionId); }
         @Override

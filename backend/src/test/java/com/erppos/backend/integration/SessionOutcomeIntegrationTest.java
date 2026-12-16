@@ -35,6 +35,7 @@ import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
+import org.springframework.test.util.AopTestUtils;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -87,11 +88,11 @@ class SessionOutcomeIntegrationTest extends AbstractSessionIntegrationTest {
     void wire() {
         doAnswer(invocation -> {
             Loss loss = IN_FLIGHT.get();
-            if (loss == null) {
+            TransactionStatus status = invocation.getArgument(0);
+            if (loss == null || !status.isNewTransaction()) {
                 return invocation.callRealMethod();
             }
             IN_FLIGHT.remove();
-            TransactionStatus status = invocation.getArgument(0);
             if (loss == Loss.COMMIT_THEN_LOSE) {
                 invocation.callRealMethod();
             } else {
@@ -101,6 +102,11 @@ class SessionOutcomeIntegrationTest extends AbstractSessionIntegrationTest {
         }).when(spyTransactions).commit(any());
         doAnswer(this::withArmedLoss).when(spyStore).create(any());
         doAnswer(this::withArmedLoss).when(spyStore).revoke(any(), any());
+        doAnswer(invocation -> {
+            var result = invocation.callRealMethod();
+            if (armed != null) IN_FLIGHT.set(armed);
+            return result;
+        }).when(AopTestUtils.<AuthSessionStore>getUltimateTargetObject(spyStore)).rotate(any());
     }
 
     @AfterEach
@@ -120,6 +126,29 @@ class SessionOutcomeIntegrationTest extends AbstractSessionIntegrationTest {
     }
 
     // ---------- resultado incierto (K4) ----------
+
+    @Test
+    void formalPasswordRotationWithLostCommitNeverEmitsCredential() throws Exception {
+        UUID user = newUser(true);
+        String before = loginHandle(user);
+        armed = Loss.COMMIT_THEN_LOSE;
+        MvcResult result;
+        try {
+            result = mockMvc.perform(post("/api/v1/auth/password/change").with(session(before))
+                    .contentType(MediaType.APPLICATION_JSON).content(json.createObjectNode()
+                            .put("currentPassword", "synthetic-" + user)
+                            .put("newPassword", "Frase nueva sintética " + user).toString())).andReturn();
+        } finally {
+            armed = null;
+        }
+        assertEquals(503, result.getResponse().getStatus());
+        assertEquals("unknown", result.getResponse().getHeader("X-Inktoy-Auth-Outcome"));
+        assertNull(result.getResponse().getHeader("Set-Cookie"));
+        assertEquals(1, userVersion(user));
+        assertEquals(401, me(before).getResponse().getStatus());
+        assertNotNull(jdbc.queryForObject("select replaced_by from auth_sessions where id=?",
+                UUID.class, SessionTestSupport.sessionIdOf(before)));
+    }
 
     @Test
     void aLostCommitOnLoginIsAnUnknownOutcomeWithoutCookieAndTheSessionItCommittedStaysUnreachable() throws Exception {
@@ -311,7 +340,8 @@ class SessionOutcomeIntegrationTest extends AbstractSessionIntegrationTest {
     private UUID userWithPassword(String password) {
         UUID id = UUID.randomUUID();
         jdbc.update("insert into users(id,username,email,password_hash,active) values(?,?,?,?,true)",
-                id, "s1c-" + id, "s1c-" + id + "@synthetic.invalid", encoder.encode(password));
+                id, "s1c-" + id, "s1c-" + id + "@synthetic.invalid",
+                new org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder(10).encode(password));
         jdbc.update("insert into user_roles(user_id,role_id) select ?,id from roles where name='CAJERO'", id);
         return id;
     }

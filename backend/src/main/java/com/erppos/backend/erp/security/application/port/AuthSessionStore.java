@@ -25,6 +25,9 @@ public interface AuthSessionStore {
      */
     SessionCreation create(CreateSessionCommand command);
 
+    /** Only inside the transaction that authorizes and records the formal action. */
+    SessionCreation rotate(RotationCommand command);
+
     /** Revocacion individual idempotente. Devuelve true solo si esta llamada produjo la revocacion. */
     boolean revoke(UUID sessionId, UUID userId);
 
@@ -50,9 +53,18 @@ public interface AuthSessionStore {
     record PresentedCredential(UUID sessionId, byte[] secretHash) {
     }
 
+    record RotationCommand(SessionRecord prior, long successorVersion, PresentedCredential presented,
+                           UUID successorId, UUID successorBinding, byte[] successorHash) {}
+
     /** Datos de la nueva sesion y del contexto declarado ({@code presented} y {@code expectedBinding} pueden ser nulos). */
     record CreateSessionCommand(UUID userId, long expectedSecurityVersion, UUID newSessionId, UUID newBindingId,
-                                byte[] newCredentialHash, PresentedCredential presented, UUID expectedBinding) {
+                                byte[] newCredentialHash, PresentedCredential presented, UUID expectedBinding,
+                                PasswordAttemptStore.Attempt passwordAttempt) {
+        public CreateSessionCommand(UUID userId, long expectedSecurityVersion, UUID newSessionId, UUID newBindingId,
+                                    byte[] newCredentialHash, PresentedCredential presented, UUID expectedBinding) {
+            this(userId, expectedSecurityVersion, newSessionId, newBindingId, newCredentialHash, presented,
+                    expectedBinding, null);
+        }
     }
 
     record SessionCreation(Outcome outcome, UUID sessionId, Instant createdAt, Instant expiresAt, Duration retryAfter) {

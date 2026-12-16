@@ -1,3 +1,4 @@
+import { coordinatedRequest } from './testing/coordinated-request';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
@@ -143,17 +144,17 @@ describe('AuthService login ownership', () => {
   });
 
   function loginRequest() {
-    return http.expectOne(request => request.method === 'POST' && request.url.endsWith('/auth/login'));
+    return coordinatedRequest(http, request => request.method === 'POST' && request.url.endsWith('/auth/login'));
   }
 
   it('cancels the previous subscribed login and persists only its replacement', async () => {
     const next = vi.fn();
     const complete = vi.fn();
     auth.login(loginForm).subscribe({ next, complete });
-    const first = loginRequest();
+    const first = await loginRequest();
 
     const committed = firstValueFrom(auth.login(loginForm));
-    const second = loginRequest();
+    const second = await loginRequest();
     expect(first.cancelled).toBe(true);
     expect(next).not.toHaveBeenCalled();
     expect(complete).toHaveBeenCalledTimes(1);
@@ -165,9 +166,9 @@ describe('AuthService login ownership', () => {
     expect(onCredentialChange.mock.calls).toEqual([[undefined]]);
   });
 
-  it('does not dispatch a replacement invalidated synchronously during previous cancellation', () => {
+  it('does not dispatch a replacement invalidated synchronously during previous cancellation', async () => {
     auth.login(loginForm).subscribe({ complete: () => auth.logout() });
-    const first = loginRequest();
+    const first = await loginRequest();
     const complete = vi.fn();
 
     const second = auth.login(loginForm).subscribe({ complete });
@@ -189,7 +190,7 @@ describe('AuthService login ownership', () => {
       const error = vi.fn();
       const complete = vi.fn();
       const settled = new Promise<void>(resolve => auth.login(loginForm).subscribe({ next, error, complete: () => { complete(); resolve(); } }));
-      const request = loginRequest();
+      const request = await loginRequest();
 
       localStorage.setItem(storageKey, secondToken);
       if (result === 'success') request.flush({ bindingId: firstToken, csrfToken: 'synthetic-csrf-token-0001' });
@@ -205,7 +206,7 @@ describe('AuthService login ownership', () => {
   }
 
   // Historical case identity. Assertions exercise the revised session lifecycle contract.
-  it('removes the storage listener on unsubscribe and allows a fresh login against the already observed session', () => {
+  it('removes the storage listener on unsubscribe and allows a fresh login against the already observed session', async () => {
     TestBed.resetTestingModule();
     const registration = vi.spyOn(window, 'addEventListener');
     const removal = vi.spyOn(window, 'removeEventListener');
@@ -216,7 +217,7 @@ describe('AuthService login ownership', () => {
     http = TestBed.inject(HttpTestingController);
     const listener = registration.mock.calls.filter(([type]) => type === 'storage').at(-1)?.[1];
     auth.login(loginForm).subscribe();
-    const request = loginRequest();
+    const request = await loginRequest();
     TestBed.resetTestingModule();
     expect(listener).toBeTruthy();
     expect(request.cancelled).toBe(true);
@@ -229,7 +230,7 @@ describe('AuthService login ownership', () => {
 
     for (const bearer of [firstToken, firstToken, secondToken]) {
       const committed = firstValueFrom(auth.login(loginForm));
-      loginRequest().flush({ bindingId: bearer, csrfToken: 'synthetic-csrf-token-0001' });
+      (await loginRequest()).flush({ bindingId: bearer, csrfToken: 'synthetic-csrf-token-0001' });
       await committed;
     }
     // SEC-SESSION-1D: the replacement is atomic on the server; the client never revokes the replaced session afterwards.
@@ -242,14 +243,14 @@ describe('AuthService login ownership', () => {
     expect(onCredentialChange.mock.calls).toEqual([[undefined], [undefined], [undefined], [undefined]]);
   });
 
-  it('keeps native cross-document notifications separate from failed or cancelled logins', () => {
+  it('keeps native cross-document notifications separate from failed or cancelled logins', async () => {
     const error = vi.fn();
     auth.login(loginForm).subscribe({ error });
-    loginRequest().flush(null, { status: 401, statusText: 'Synthetic denial' });
+    (await loginRequest()).flush(null, { status: 401, statusText: 'Synthetic denial' });
     expect(error).toHaveBeenCalledTimes(1);
 
     auth.login(loginForm).subscribe();
-    const pending = loginRequest();
+    const pending = await loginRequest();
     localStorage.setItem(storageKey, secondToken);
     window.dispatchEvent(new StorageEvent('storage', { key: storageKey, newValue: secondToken, storageArea: localStorage }));
 
@@ -266,7 +267,7 @@ describe('AuthService login ownership', () => {
     const complete = vi.fn();
 
     const settled = new Promise<void>(resolve => auth.login(loginForm).subscribe({ next, complete: () => { complete(); resolve(); } }));
-    loginRequest().flush({ bindingId: firstToken, csrfToken: 'synthetic-csrf-token-0001' });
+    (await loginRequest()).flush({ bindingId: firstToken, csrfToken: 'synthetic-csrf-token-0001' });
     await settled;
     await navigator.locks.request(storageKey, () => {});
 
@@ -285,10 +286,10 @@ describe('AuthService login ownership', () => {
       if (!auth.isAuthenticated()) committed = firstValueFrom(auth.login(loginForm));
     });
     auth.login(loginForm).subscribe();
-    const previous = loginRequest();
+    const previous = await loginRequest();
 
     auth.logout();
-    const replacement = loginRequest();
+    const replacement = await loginRequest();
     expect(previous.cancelled).toBe(true);
     replacement.flush({ bindingId: secondToken, csrfToken: 'synthetic-csrf-token-0001' });
     await committed;

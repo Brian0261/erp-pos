@@ -261,11 +261,16 @@ test('SEC-SESSION-1C a late revocation response never touches a newer session', 
   await page.locator('[formcontrolname=usernameOrEmail]').fill('synthetic-1c');
   await page.locator('[formcontrolname=password]').fill('synthetic-only');
   await page.getByRole('button', { name: 'Ingresar' }).click();
-  await expect(page).toHaveURL(/\/dashboard$/);
-  await expect(page.locator('app-dashboard')).toBeVisible();
+  await expect.poll(() => page.evaluate(async () => (await navigator.locks.query()).pending?.some(
+    request => request.name === "erp_pos_session:" + location.hostname,
+  ))).toBe(true);
+  expect(transport.logins).toEqual([closedCredential]);
+  await expect(page.locator('app-dashboard')).toHaveCount(0);
   const answered = page.waitForResponse(response => new URL(response.url()).pathname === '/api/v1/auth/logout');
   held.release();
   await answered;
+  await expect(page).toHaveURL(/\/dashboard$/);
+  await expect(page.locator('app-dashboard')).toBeVisible();
   // A later round trip is delivered after the late 401, so its handler has already run when this resolves.
   await page.evaluate(() => fetch('/api/v1/units').then(response => response.text()));
   await expect(page.locator('app-dashboard')).toBeVisible();

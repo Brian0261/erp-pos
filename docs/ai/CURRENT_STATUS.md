@@ -2,6 +2,20 @@
 
 ## Estado actual
 
+### SEC-CREDENTIAL-1 · Build local · 2026-12-15
+
+Base `9595cefdad97fcc72bdb423c43adab81c2ac17ef`, rama local `feat/sec-credential-1`. El candidato incorpora V33, contraseñas nuevas Argon2id, lectura BCrypt de transición, racha durable, alta y recuperación administrativas controladas y rotación formal por cambio de contraseña o cierre efectivo de otras sesiones propias. La aceptación local depende de los gates del candidato congelado.
+
+Resultado al 2026-12-16. B1 **PASS**, B2 **FAIL** por C3-B y B3 **PARTIAL**. El candidato retenido midió 201,94 ms con cuentas distintas y 205,28 ms con una sola cuenta, frente al máximo de 200 ms. El gate Auth agotó el tiempo de arranque. Commercial pasó los diez recorridos históricos y dejó pendiente el cierre de la prueba dedicada de credenciales.
+
+Continuidad al 2026-12-16, sin commit. Auth **PASS** con 5 pruebas, setup 1, Safety 36 e hipótesis 19, y Commercial **PASS** con 11 de 11, incluido el escenario dedicado de credenciales y PREPARED. Aislamiento y limpieza pasaron en ambos y el runner no se modificó. El tiempo de arranque de Auth no se reprodujo: el backend arrancó en unos 42–46 s frente al sondeo de 90 s en tres corridas limpias. Las hipótesis H-2 no se habían ejecutado antes y fallaban por dos defectos de sus especificaciones, corregidos solo en `session-h2.no-write.spec.ts` y `session-h2-logout.no-write.spec.ts`. No cambió código de producción, parámetro criptográfico, permiso ni criterio de aceptación.
+
+C3-B sigue en **FAIL** y el estado global en **BLOCKED**. Con ráfagas de ocho logins el baseline ya mide 185–195 ms frente al máximo de 200 ms, y el candidato añade entre 4 y 12 ms en las campañas diagnósticas y 14,5–18,8 ms en la retenida. Con el protocolo histórico de carga sostenida, tres campañas diagnósticas dieron un delta de +20 a +45 ms frente al presupuesto de 30 ms. La causa y las opciones constan en [Decisiones](DECISIONS_LOG.md). Falta la decisión expresa del propietario sobre C3-B.
+
+Decisión del propietario del 2026-12-16. C3-B queda registrado como **FAIL — ACCEPTED_RESIDUAL_FOR_INTEGRATION**: el incumplimiento original se conserva y no pasa a PASS. La aceptación excepcional se limita a la integración técnica y al cierre de SEC-CREDENTIAL-1, no autoriza producción y traslada la resolución definitiva a PREPROD-GATE-1 ([decisión](DECISIONS_LOG.md), [runbook](../deployment/SESSION_CUTOVER_RUNBOOK.md)). La rotación del CSRF quedó acreditada por `SessionRotationCsrfIntegrationTest` en el cambio propio de contraseña y en el cierre remoto efectivo. Estado del candidato local: `READY_FOR_COMMIT_WITH_ACCEPTED_RESIDUAL`. No hay commit, push ni PR, y SEC-CREDENTIAL-1 no está CLOSED.
+
+La decisión del propietario conserva la comprobación contextual del perfil tributario y D6 sin rotación, renovación de TTL ni cookie. La diferencia de ASVS 7.2.4 permanece pendiente en PREPROD-GATE-1. El roadmap autorizado es SEC-CREDENTIAL-1 → COMM-RECOVERY-2 → FISCAL-RECOVERY-1 → PREPROD-GATE-1 → despliegue y piloto → SEC-MFA-1 diferida. La ejecución, el corte y las obligaciones preproductivas se detallan en el [runbook](../deployment/SESSION_CUTOVER_RUNBOOK.md).
+
 ### SEC-SESSION-2 · CLOSED_WITH_ACCEPTED_RESIDUAL · 2026-12-15
 
 Integración técnica por [PR #102](https://github.com/Brian0261/erp-pos/pull/102), squash cff0e44238ce424c9bd97dc446e59ed981ed885f. Candidato 99e80c86d5a3bdc67335abe7e696cc5be97e2669, árbol aprobado c0c6d95d45d528193a1540039ba6d07a62d9d166. [CI técnica posmerge](https://github.com/Brian0261/erp-pos/actions/runs/49601996116) PASS con clasificación full. La revisión Codex del candidato terminó sin hallazgos y Qodana premerge pasó. La revisión automática tiene alcance limitado.

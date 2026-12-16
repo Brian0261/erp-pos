@@ -13,6 +13,11 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
 import java.util.Base64;
+import java.util.ArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import java.util.UUID;
 
 import org.junit.jupiter.api.AfterAll;
@@ -25,6 +30,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 
 import com.erppos.backend.BackendApplication;
 import com.erppos.backend.erp.security.application.port.LoginThrottleStore;
+import com.erppos.backend.erp.security.application.port.PasswordAttemptStore;
 
 /**
  * SEC-SESSION-1D (R-2, K5): la contabilidad de intentos es DURABLE y compartida. Dos instancias (contextos Spring con
@@ -123,6 +129,50 @@ class LoginThrottleInstancesIntegrationTest {
             assertEquals(429, login(sameKey, account, account.password()).statusCode(), "the same key keeps the same buckets");
         } finally {
             sameKey.close();
+        }
+    }
+
+    @Test
+    void eightDurableReservationsAcrossTwoInstancesCannotOvershootTheFactorCeiling() throws Exception {
+        Account account = newAccount();
+        UUID id = jdbc.queryForObject("select id from users where username=?", UUID.class, account.username());
+        var owner = PasswordAttemptStore.Owner.login(id, 0);
+        var stores = new PasswordAttemptStore[] {
+                instanceA.getBean(PasswordAttemptStore.class), instanceB.getBean(PasswordAttemptStore.class)
+        };
+        jdbc.update("insert into auth_password_retry(user_id,failures) values (?,92)", id);
+        var ready = new CountDownLatch(8);
+        var start = new CountDownLatch(1);
+        var pool = Executors.newFixedThreadPool(8);
+        var reservations = new ArrayList<Future<PasswordAttemptStore.Admission>>();
+        try {
+            for (int i = 0; i < 8; i++) {
+                var store = stores[i % stores.length];
+                reservations.add(pool.submit(() -> {
+                    ready.countDown();
+                    assertTrue(start.await(5, TimeUnit.SECONDS));
+                    return store.reserve(owner);
+                }));
+            }
+            assertTrue(ready.await(5, TimeUnit.SECONDS));
+            start.countDown();
+            var held = new ArrayList<PasswordAttemptStore.Attempt>();
+            for (var future : reservations) {
+                var admitted = future.get(5, TimeUnit.SECONDS);
+                assertEquals(PasswordAttemptStore.State.RESERVED, admitted.state());
+                held.add(admitted.attempt());
+            }
+            assertEquals(8, jdbc.queryForObject("select count(*) from auth_password_attempt where user_id=?", Integer.class, id));
+            assertEquals(PasswordAttemptStore.State.BUSY, stores[0].reserve(owner).state());
+            for (int i = 0; i < held.size(); i++) {
+                assertTrue(stores[i % stores.length].finish(held.get(i), PasswordAttemptStore.Outcome.WRONG));
+            }
+            assertEquals(100, jdbc.queryForObject("select failures from auth_password_retry where user_id=?", Integer.class, id));
+            assertEquals(PasswordAttemptStore.State.SUSPENDED, stores[1].reserve(owner).state());
+            assertEquals(0, jdbc.queryForObject("select count(*) from auth_password_attempt where user_id=?", Integer.class, id));
+        } finally {
+            start.countDown();
+            pool.shutdownNow();
         }
     }
 
