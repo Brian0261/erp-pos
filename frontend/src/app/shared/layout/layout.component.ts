@@ -499,6 +499,11 @@ const ROLES_ECOMMERCE_ADMIN: AppRole[] = ["ADMIN", "SUPERVISOR"];
                     <span class="topbar-user-panel__action-icon" aria-hidden="true">◎</span>
                     <span>Mis sesiones</span>
                   </a>
+                  <a class="topbar-user-panel__action" routerLink="/cuenta/sesiones" [queryParams]="{ password: 'change' }"
+                    role="menuitem" (click)="closeUserMenu()">
+                    <span class="topbar-user-panel__action-icon" aria-hidden="true">🔑</span>
+                    <span>Cambiar contraseña</span>
+                  </a>
                   <button
                     type="button"
                     class="topbar-user-panel__action topbar-user-panel__action--danger"

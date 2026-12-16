@@ -1,3 +1,4 @@
+import { coordinatedRequest } from '../../core/auth/testing/coordinated-request';
 import '../../core/auth/testing/csrf-contract';
 import { page as browserPage } from 'vitest/browser';
 import { HttpClient, provideHttpClient, withInterceptors } from '@angular/common/http';
@@ -43,8 +44,8 @@ const profile = (username: string, role: string) => ({
 const me = (request: { url: string }) => request.url.endsWith('/auth/me');
 const isLogout = (request: { url: string }) => request.url.endsWith('/auth/logout');
 /** The menu closed a session this tab never verified: the CSRF token is learned first with one exact session read. */
-const learnCsrf = (http: HttpTestingController, binding: string) => {
-  const read = http.expectOne(r => r.method === 'GET' && r.url.endsWith('/auth/session'));
+const learnCsrf = async (http: HttpTestingController, binding: string) => {
+  const read = await coordinatedRequest(http, r => r.method === 'GET' && r.url.endsWith('/auth/session'));
   expect(read.request.headers.get('X-Inktoy-Session')).toBe(binding);
   read.flush({ bindingId: binding, csrfToken: 'synthetic-csrf-token-0001' });
 };
@@ -304,14 +305,14 @@ describe('Layout profile session ownership', () => {
     expect(auth.getBinding()).toBeNull();
     expect(cleanup).not.toHaveBeenCalled();
     // SEC-SESSION-1C deliberate contract change: the menu now also revokes the closed session on the server.
-    learnCsrf(http, a);
-    const revocation = http.expectOne(isLogout);
+    await learnCsrf(http, a);
+    const revocation = await coordinatedRequest(http, isLogout);
     expect(revocation.request.method).toBe('POST');
     expect(revocation.request.headers.get('X-Inktoy-Session')).toBe(a);
     revocation.flush(null, { status: 204, statusText: 'No Content' });
 
     const signedIn = firstValueFrom(auth.login({ usernameOrEmail: b, password: 'synthetic-password' }));
-    const post = http.expectOne(r => r.method === 'POST' && r.url.endsWith('/auth/login'));
+    const post = await coordinatedRequest(http, r => r.method === 'POST' && r.url.endsWith('/auth/login'));
     post.flush({ bindingId: b, csrfToken: 'synthetic-csrf-token-0001' });
     await signedIn;
     await harness.navigateByUrl('/dashboard');
@@ -332,8 +333,8 @@ describe('Layout profile session ownership', () => {
     layout().logoutFromMenu();
     await routed;
     expect(pending.cancelled).toBe(true);
-    learnCsrf(http, a);
-    const revocation = http.expectOne(isLogout);
+    await learnCsrf(http, a);
+    const revocation = await coordinatedRequest(http, isLogout);
     expect(revocation.request.headers.get('X-Inktoy-Session')).toBe(a);
     expect(revocation.request.body).toBeNull();
     expect(auth.logoutMessage()).toBe('Cerrando la sesión en el servidor…');
@@ -371,7 +372,7 @@ describe('Layout profile session ownership', () => {
     request(a).flush(profile(a, 'CAJERO'));
     await harness.fixture.whenStable();
     const signedIn = firstValueFrom(auth.login({ usernameOrEmail: b, password: 'synthetic-password' }));
-    const login = http.expectOne(r => r.method === 'POST' && r.url.endsWith('/auth/login'));
+    const login = await coordinatedRequest(http, r => r.method === 'POST' && r.url.endsWith('/auth/login'));
     expect((login.request.body as { expectedBinding: string | null }).expectedBinding).toBe(a);
     login.flush({ bindingId: b, csrfToken: 'synthetic-csrf-token-0001' });
     await signedIn;
@@ -393,8 +394,8 @@ describe('Layout profile session ownership', () => {
     )));
     layout().logoutFromMenu();
     await routed;
-    learnCsrf(http, a);
-    http.expectOne(isLogout).error(new ProgressEvent('error'));
+    await learnCsrf(http, a);
+    (await coordinatedRequest(http, isLogout)).error(new ProgressEvent('error'));
     expect(auth.logoutMessage()).toContain('No se pudo confirmar el cierre de la sesión en el servidor');
     expect(auth.session().phase).toBe('logout-pending');
     expect(auth.getBinding()).toBeNull();
@@ -413,7 +414,8 @@ describe('Layout profile session ownership', () => {
     expect(harness.routeNativeElement?.querySelector('router-outlet')).toBeNull();
     http.expectNone(me);
     const signedIn = firstValueFrom(auth.login({ usernameOrEmail: b, password: 'synthetic-password' }));
-    http.expectOne(r => r.method === 'POST' && r.url.endsWith('/auth/login')).flush({ bindingId: b, csrfToken: 'synthetic-csrf-token-0001' });
+    (await coordinatedRequest(http, r => r.method === 'POST' && r.url.endsWith('/auth/login')))
+      .flush({ bindingId: b, csrfToken: 'synthetic-csrf-token-0001' });
     await signedIn;
     await harness.navigateByUrl('/dashboard');
     request(b).flush(profile(b, 'ALMACENERO'));

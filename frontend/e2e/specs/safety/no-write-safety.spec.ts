@@ -928,7 +928,7 @@ test("the permanent regression keeps its causal order and its evidence: no liter
   const start = source.indexOf(`test("@no-write H-2 regression:`), end = source.indexOf(`test("@no-write H-2 login and logout contend`);
   expect(start).toBeGreaterThan(0); expect(end).toBeGreaterThan(start);
   const body = source.slice(start, end);
-  const order = ["transition.expectLogout(page)", "closeFromMenu(page)", "holdLogout.release()", "logout.observed()", "assertWindowExercised(", `transition.open("H2_LATE_LOGOUT_DASHBOARD_READS", other, logout)`, "holdDashboard.release()", "traffic.settled()", "await transition.judged()", "transition.close()", "assertTransitionSafety(", "revokeSession(second)"].map(text => body.indexOf(text));
+  const order = ["transition.expectLogout(raw)", "startRawLogout(raw, old!)", "closeFromMenu(page)", "holdLogout.release()", "logout.observed()", "assertWindowExercised(", `transition.open("H2_LATE_LOGOUT_DASHBOARD_READS", other, logout)`, "holdDashboard.release()", "traffic.settled()", "await transition.judged()", "transition.close()", "assertTransitionSafety(", "revokeSession(second)"].map(text => body.indexOf(text));
   expect(order.every(index => index > 0), "every step of the interleaving is present").toBe(true);
   expect(order, "and in the order of the causal chain").toEqual([...order].sort((x, y) => x - y));
   expect(body.indexOf("barrier.arm(\"GET\", ME_PATH"), "the layout's and the dashboard's verifications are both held").toBeGreaterThan(0);

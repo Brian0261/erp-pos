@@ -11,11 +11,13 @@ Base tecnica del MVP para un ERP/POS de tienda fisica de articulos escolares.
 - Infra local: Docker Compose
 - CI: GitHub Actions
 
+La autenticación vigente utiliza sesiones opacas en PostgreSQL, cookie `HttpOnly`, CSRF, binding y autorización en el backend. El estado de SEC-CREDENTIAL-1 y sus condiciones de despliegue se registran en [Estado actual](docs/ai/CURRENT_STATUS.md) y en el [runbook de corte](docs/deployment/SESSION_CUTOVER_RUNBOOK.md).
+
 ## Estado por Sprint
 
 ### Sprint 1 (Cerrado)
 
-- Auth JWT implementado.
+- Autenticación JWT histórica del Sprint 1, sustituida por SEC-SESSION-1D.
 - Login implementado.
 - Roles y seguridad por rol implementados.
 - Endpoint `GET /api/v1/auth/me` implementado.
@@ -182,19 +184,9 @@ Credenciales seed local/dev para pruebas de autorizacion (403 por rol):
   - email: `supervisor@erp.local`
   - password: `Admin123*`
 
-## Politica CORS configurable (BT-008)
+## Política de origen (SEC-SESSION-1D)
 
-- El backend no usa origen hardcodeado; toma orígenes permitidos desde `CORS_ALLOWED_ORIGINS`.
-- Propiedad interna: `app.security.cors.allowed-origins`.
-- Default local seguro: `http://localhost:4200,http://127.0.0.1:4200`.
-- Se mantienen credenciales JWT por header `Authorization` (sin abrir wildcard `*`).
-
-Ejemplos:
-
-- Local:
-  - `CORS_ALLOWED_ORIGINS=http://localhost:4200,http://127.0.0.1:4200`
-- LAN piloto local:
-  - `CORS_ALLOWED_ORIGINS=http://localhost:4200,http://127.0.0.1:4200,http://192.168.1.50:4200,http://EQUIPO-QA:4200`
+El ERP usa su origen dedicado, configurado en `ERP_PUBLIC_ORIGIN`, y el proxy del mismo origen para `/api`. Consulta la [configuración de origen, cookies y proxy](docs/adr/core/CORE-ADR-006-sesion-por-cookie-opaca.md).
 
 ## Contrato paginado estable v2 (BT-006 Fase 1)
 

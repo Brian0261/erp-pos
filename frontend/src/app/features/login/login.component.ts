@@ -40,8 +40,12 @@ import { AuthService, LoginUncertainError } from "../../core/auth/auth.service";
                 <p role="status">{{ identityNotice }}</p>
               }
               <p data-identity-user><strong>{{ who.user.username }}</strong> ({{ who.user.email }})</p>
-              <button type="button" (click)="continueAs()" [disabled]="loading">Continuar como {{ who.user.username }}</button>
-              <button type="button" class="secondary" (click)="switchUser()" [disabled]="loading">Cambiar de usuario</button>
+              @if (who.origin === 'uncertain-rotation') {
+                <button type="button" (click)="switchUser()" [disabled]="loading">Volver a iniciar sesión</button>
+              } @else {
+                <button type="button" (click)="continueAs()" [disabled]="loading">Continuar como {{ who.user.username }}</button>
+                <button type="button" class="secondary" (click)="switchUser()" [disabled]="loading">Cambiar de usuario</button>
+              }
               @if (errorMessage) {
                 <p class="error" role="alert">{{ errorMessage }}</p>
               }

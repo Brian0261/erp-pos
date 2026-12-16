@@ -1,3 +1,4 @@
+import { coordinatedRequest } from './testing/coordinated-request';
 import { HttpClient, provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
@@ -41,7 +42,7 @@ describe('Frontend session instance', () => {
   async function login(token: string) {
     const replaced = auth.getBinding();
     const done = firstValueFrom(auth.login(form));
-    const request = http.expectOne('/api/v1/auth/login');
+    const request = await coordinatedRequest(http, '/api/v1/auth/login');
     // SEC-SESSION-1D: the client declares the session it believes is replaced; the server replaces it atomically (no later revocation).
     expect((request.request.body as { expectedBinding: string | null }).expectedBinding).toBe(replaced);
     request.flush({ bindingId: token, csrfToken: 'synthetic-csrf-token-0001' });
@@ -113,7 +114,7 @@ describe('Frontend session instance', () => {
     await login('synthetic-a');
     vi.spyOn(Storage.prototype, 'setItem').mockImplementationOnce(() => { throw new Error('Storage denied'); });
     const rejected = expect(firstValueFrom(auth.login(form))).rejects.toBeInstanceOf(BoundAuthSessionError);
-    http.expectOne('/api/v1/auth/login').flush({ bindingId: 'synthetic-b', csrfToken: 'synthetic-csrf-token-0001' });
+    (await coordinatedRequest(http, '/api/v1/auth/login')).flush({ bindingId: 'synthetic-b', csrfToken: 'synthetic-csrf-token-0001' });
     await rejected;
     expect(auth.session().phase).toBe('blocked');
     await expect(firstValueFrom(client.get(endpoint))).rejects.toBeInstanceOf(BoundAuthSessionError);

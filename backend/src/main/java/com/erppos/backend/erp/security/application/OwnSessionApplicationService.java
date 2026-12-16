@@ -19,7 +19,7 @@ public class OwnSessionApplicationService {
     public record Result(String result, int affectedCount) {}
     public OwnSessionStore.Page list(UUID cursor) { return verifier.read(false, a -> store.list(a, cursor)); }
 
-    public Result revoke(UUID id, List<UUID> requested, boolean all, String password) {
+    public SensitiveActionVerifier.FormalResult<Result> revoke(UUID id, List<UUID> requested, boolean all, String password) {
         if (requested == null || requested.isEmpty() || requested.size()>100 || requested.stream().anyMatch(Objects::isNull))
             throw reject(400,"INVALID_SESSION_SET");
         var refs = Set.copyOf(requested);
@@ -27,7 +27,7 @@ public class OwnSessionApplicationService {
         var op = !all && refs.size()==1 ? Operation.SESSION_REVOKED : Operation.SESSIONS_REVOKED;
         String target = (all ? "others:" : "selected:")
                 + refs.stream().map(UUID::toString).sorted().collect(Collectors.joining(","));
-        return verifier.execute(new SensitiveAction(id,op,target,refs), password, check -> {
+        return verifier.revokeAndRotate(new SensitiveAction(id,op,target,refs), password, check -> {
             int count = store.revoke(check.actor(), refs, all, check.beforeWrite());
             return new Effect<>(new Result(count == 0 ? "ALREADY_ENDED" : "APPLIED", count),count);
         });

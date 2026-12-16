@@ -8,6 +8,7 @@ const ORIGIN = "http://erp-qa.localhost:4201";
 const SESSIONS = "/api/v1/auth/sessions";
 const REVOKE = SESSIONS + "/revoke";
 const OTHERS = SESSIONS + "/revoke-others";
+const CHANGE_PASSWORD = "/api/v1/auth/password/change";
 const PREPARE = "/api/v1/sales/operations";
 const ME = "/api/v1/auth/me";
 const RECEIPTS = "/api/v1/auth/sensitive-actions/";
@@ -55,7 +56,7 @@ async function submit(page: Page, methodPath: string, status: number, correct = 
   await input.press("Enter");
   const response = await result;
   expect(response.status()).toBe(status);
-  expect(await response.headerValue("set-cookie") === null).toBe(true);
+  expect(Boolean(await response.headerValue("set-cookie"))).toBe(status === 200);
 }
 
 async function ownList(page: Page): Promise<SessionList> {
@@ -87,7 +88,7 @@ test("SEC-SESSION-2 real remote revocation, receipt and durable POS continuity",
       const method = request.method();
       if (url.origin !== ORIGIN || (
         method !== "GET" && (method !== "POST" ||
-          !["/api/v1/auth/login", REVOKE, OTHERS, PREPARE].includes(url.pathname) || url.search !== "")
+          !["/api/v1/auth/login", REVOKE, OTHERS, PREPARE, CHANGE_PASSWORD].includes(url.pathname) || url.search !== "")
       )) {
         errors.push("QA_SESSION_UNEXPECTED_REQUEST");
         return route.abort();
@@ -134,6 +135,7 @@ test("SEC-SESSION-2 real remote revocation, receipt and durable POS continuity",
 
       await submit(a, REVOKE, 200);
       await expect(a.getByText("Solo tienes abierta esta sesión.")).toBeVisible();
+      expect((await binding(a)) === aRef).toBe(false);
       await assertAdmission(a, 200, f.actor_id);
       await assertAdmission(b, 401);
       await b.reload();
@@ -216,17 +218,31 @@ test("SEC-SESSION-2 real remote revocation, receipt and durable POS continuity",
         if (route.request().method()!=="POST") return route.fallback();
         lossForwarded++;
         const response=await route.fetch({maxRedirects:0,maxRetries:0});
-        if (response.status()!==200 || response.headers()["x-qa-run-id"]!==run || response.headers()["set-cookie"]) {
+        const cookie = response.headers()["set-cookie"];
+        if (response.status()!==200 || response.headers()["x-qa-run-id"]!==run || !cookie) {
           errors.push("QA_SESSION_COMMIT_RESPONSE_REJECTED");
+          return route.abort("failed");
         }
-        await route.abort("failed");
+        // The browser received the new cookie, but a gateway dropped the successful response body.
+        await route.fulfill({ status:503, headers:{
+          "set-cookie":cookie,"x-qa-run-id":run,"x-qa-recovery":"enforced","cache-control":"no-store",
+        }, json:{code:"QA_SIMULATED_GATEWAY_UNCERTAIN"} });
       });
       await selectIndividual(a,bRef,list);
-      const failed = a.waitForEvent("requestfailed", r=>new URL(r.url()).pathname===REVOKE && r.method()==="POST");
+      const failed = responseAt(a, "POST", REVOKE);
       await a.getByLabel("Contraseña actual").fill(qaPassphrase());
       await a.getByLabel("Contraseña actual").press("Enter");
-      await failed;
-      await expect(a.getByText(/No pudimos confirmar el resultado/)).toBeVisible();
+      expect((await failed).status()).toBe(503);
+      await expect(a.getByText(/No pudimos confirmar el cambio/)).toBeVisible();
+      await expect(a.locator(".layout-shell")).toHaveCount(0);
+      await a.getByRole("button",{name:"Volver a iniciar sesión",exact:true}).click();
+      await a.getByLabel("Usuario o Email").fill(f.username);
+      await a.getByLabel("Password").fill(qaPassphrase());
+      const recoveredLogin = responseAt(a, "POST", "/api/v1/auth/login");
+      await a.getByRole("button",{name:"Ingresar",exact:true}).click();
+      expect((await recoveredLogin).status()).toBe(200);
+      await expect(a).toHaveURL(/\/dashboard$/);
+      await openSessions(a);
       expect(lossForwarded).toBe(1);
       expect((await snapshot(a,11,body.operationId))).toEqual(before);
 
@@ -257,8 +273,36 @@ test("SEC-SESSION-2 real remote revocation, receipt and durable POS continuity",
       const foreign = await tab();
       await login(foreign, process.env.E2E_QA_USER + "_other");
       expect((await browserApi(foreign,"GET",PREPARE+"/"+body.operationId)).status).toBe(404);
+
+      const previousBinding = await binding(a);
+      const nextPassword = "Frase sintética de recuperación " + crypto.randomUUID();
+      await a.getByRole("button",{name:"Cambiar contraseña",exact:true}).click();
+      await a.getByLabel("Contraseña actual",{exact:true}).fill(qaPassphrase());
+      await a.getByLabel("Contraseña nueva",{exact:true}).fill(nextPassword);
+      await a.getByLabel("Confirma la contraseña nueva",{exact:true}).fill(nextPassword);
+      const changed = responseAt(a, "POST", CHANGE_PASSWORD);
+      await a.getByRole("button",{name:"Guardar contraseña",exact:true}).click();
+      const changeResponse = await changed;
+      expect(changeResponse.status()).toBe(200);
+      expect(Boolean(await changeResponse.headerValue("set-cookie"))).toBe(true);
+      await expect(a.getByText("Contraseña actualizada. Las otras sesiones se cerraron.")).toBeVisible();
+      expect((await binding(a)) === previousBinding).toBe(false);
+      await assertAdmission(recovered,401);
+      const freshlyAuthenticated = await tab();
+      await login(freshlyAuthenticated,f.username,nextPassword);
+      expect(await snapshot(freshlyAuthenticated,11,body.operationId)).toEqual(before);
+      const freshBinding = await binding(freshlyAuthenticated);
+      const overQuotaResponse = responseAt(freshlyAuthenticated, "POST", REVOKE);
+      const overQuota = await browserApi(freshlyAuthenticated, "POST", REVOKE, {
+        sessionRefs:[bRef], actionId:crypto.randomUUID(), currentPassword:nextPassword,
+      });
+      expect(overQuota.status).toBe(429);
+      expect(overQuota.body?.code).toBe("SENSITIVE_VERIFICATION_THROTTLED");
+      expect(Boolean(await (await overQuotaResponse).headerValue("set-cookie"))).toBe(false);
+      expect((await binding(freshlyAuthenticated)) === freshBinding).toBe(true);
+      await assertAdmission(freshlyAuthenticated,200,f.actor_id);
       expect(lossForwarded).toBe(1);
-      expect(mutations).toEqual([REVOKE,REVOKE,OTHERS,OTHERS,REVOKE,PREPARE]);
+      expect(mutations).toEqual([REVOKE,REVOKE,OTHERS,OTHERS,REVOKE,PREPARE,CHANGE_PASSWORD,REVOKE]);
       // The lost-response route forwards exactly once with route.fetch and bypasses this context ledger.
       expect(errors).toEqual([]);
     });

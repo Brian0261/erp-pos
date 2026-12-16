@@ -49,6 +49,7 @@ public class SessionCookieAuthenticationFilter extends OncePerRequestFilter {
 
     /** Datos publicos de la sesion admitida para el bootstrap (vinculacion y expiracion absoluta; sin secretos). */
     public static final String SESSION_ATTRIBUTE = SessionCookieAuthenticationFilter.class.getName() + ".session";
+    static final String REAUTH_CREDENTIAL = SessionCookieAuthenticationFilter.class.getName() + ".reauth";
 
     public record ActivityCandidate(UUID sessionId, Instant admittedAt) {
     }
@@ -129,6 +130,10 @@ public class SessionCookieAuthenticationFilter extends OncePerRequestFilter {
             SecurityContextHolder.getContext().setAuthentication(authentication);
             request.setAttribute(CSRF_ATTRIBUTE, admission.csrfToken());
             request.setAttribute(SESSION_ATTRIBUTE, new AdmittedSession(principal.getBindingId(), admission.expiresAt()));
+            if (AuthHttp.formallyReauthenticates(AuthHttp.pathOf(request))) {
+                request.setAttribute(REAUTH_CREDENTIAL,
+                        com.erppos.backend.erp.security.application.AuthApplicationService.presented(credential));
+            }
             if (admission.touchEligible() && countsAsActivity(request)) {
                 request.setAttribute(ACTIVITY_ATTRIBUTE, new ActivityCandidate(principal.getSessionId(), admission.admittedAt()));
             }

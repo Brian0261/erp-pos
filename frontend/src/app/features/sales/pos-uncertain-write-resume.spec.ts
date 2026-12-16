@@ -1,3 +1,4 @@
+import { coordinatedRequest } from "../../core/auth/testing/coordinated-request";
 import { HttpRequest, provideHttpClient, withInterceptors } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
 import { provideZonelessChangeDetection } from "@angular/core";
@@ -61,7 +62,8 @@ describe("POS legitimate resume after a lost sale response with the real session
     auth = TestBed.inject(AuthService);
     http = TestBed.inject(HttpTestingController);
     const login = firstValueFrom(auth.login({ usernameOrEmail: "qa", password: "synthetic" }));
-    http.expectOne(request => request.url.endsWith("/auth/login")).flush({ bindingId: bearer, csrfToken: 'synthetic-csrf-token-0001' });
+    (await coordinatedRequest(http, request => request.url.endsWith("/auth/login")))
+      .flush({ bindingId: bearer, csrfToken: 'synthetic-csrf-token-0001' });
     await login;
     fixture = TestBed.createComponent(PosPageComponent);
     page = fixture.componentInstance;

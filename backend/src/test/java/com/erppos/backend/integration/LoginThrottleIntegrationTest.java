@@ -17,6 +17,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
@@ -44,6 +45,12 @@ class LoginThrottleIntegrationTest extends AbstractSessionIntegrationTest {
 
     @Autowired
     private ObjectMapper json;
+
+    @BeforeEach
+    void startWithIndependentBuckets() {
+        // Other suites share this synthetic database and use different quotas for the same bounded bucket space.
+        jdbc.update("delete from auth_login_throttle");
+    }
 
     private static String freshAddress() {
         int n = NEXT_ADDRESS.incrementAndGet();

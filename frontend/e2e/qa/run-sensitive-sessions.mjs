@@ -24,6 +24,8 @@ export async function runSensitiveSessions(origin) {
       const page = await context.newPage();
       const sentinel = randomUUID();
       const current = { sessionRef:binding, createdAt:new Date().toISOString(), lastSeenAt:new Date().toISOString(), expiresAt:new Date(Date.now()+600000).toISOString() };
+      let activeBinding = binding;
+      let activeCsrf = csrf;
       const row = { id:71, name:'Cartulina de prueba', sku:'QA-71', barcode:null, categoryId:1, unitId:1,
         active:true, salePrice:3, createdAt:current.createdAt, updatedAt:current.createdAt };
       let others = (scenario==='selection'?[1,2,3]:[1,2]).map(i=>({...current,sessionRef:'00000000-0000-4000-a000-00000000000'+i}));
@@ -46,10 +48,19 @@ export async function runSensitiveSessions(origin) {
         if (!url.pathname.startsWith('/api/')) return method==='GET' ? route.continue() : deny();
         const path=url.pathname.slice(api.length);
         const respond=(json,status=200,headers={})=>route.fulfill({status,headers,json});
-        if(req.headers()['x-inktoy-session']!==binding) return deny();
+        const state = () => ({bindingId:activeBinding,csrfToken:activeCsrf,expiresAt:current.expiresAt,user});
+        const rotated = (affectedCount) => {
+          activeBinding=randomUUID();
+          current.sessionRef=activeBinding;
+          activeCsrf=randomUUID();
+          return respond({result:'APPLIED',affectedCount,session:state()});
+        };
+        if(method==='GET'&&path==='/auth/session'&&['sessions','selection'].includes(scenario)
+            &&!req.headers()['x-inktoy-session']) return respond(state());
+        if(req.headers()['x-inktoy-session']!==activeBinding) return deny();
         if(method==='GET'){
           if(path==='/auth/me'&&revoked)return respond({code:'SESSION_INVALID'},401);
-          if(path==='/auth/me')return respond({...user,roles:scenario==='permissions'?['SUPERVISOR']:['ADMIN']},200,{'x-inktoy-csrf':csrf});
+          if(path==='/auth/me')return respond({...user,roles:scenario==='permissions'?['SUPERVISOR']:['ADMIN']},200,{'x-inktoy-csrf':activeCsrf});
           if(['sessions','selection'].includes(scenario)&&path===sessionPath)return respond({currentSession:current,otherSessions:others,complete:true,hasMore:false});
           if(scenario==='profileUnavailable'&&path===profilePath)return respond({},404);
           if(['profile','profileUnavailable'].includes(scenario)&&path==='/billing/series')return respond([]);
@@ -78,7 +89,7 @@ export async function runSensitiveSessions(origin) {
           }
           return deny();
         }
-        if(req.headers()['x-xsrf-token']!==csrf)return deny();
+        if(req.headers()['x-xsrf-token']!==activeCsrf)return deny();
         if(scenario==='blocked'&&method==='DELETE'&&path==='/products/71'){
           row.active=false;counters.ordinary++;return route.fulfill({status:204});
         }
@@ -87,7 +98,7 @@ export async function runSensitiveSessions(origin) {
         if(scenario==='selection'&&method==='POST'&&path===sessionPath+'/revoke'
             &&body.sessionRefs.join()===others.slice(0,counters.writes===0?2:1).map(r=>r.sessionRef).join()){
           counters.writes++;others=others.slice(body.sessionRefs.length);
-          return respond({result:'APPLIED',affectedCount:body.sessionRefs.length});
+          return rotated(body.sessionRefs.length);
         }
         if(scenario==='stale'&&method==='POST'&&path===deletionPath){
           counters.writes++;return respond({code:'PRODUCT_CHANGED'},412);
@@ -95,7 +106,7 @@ export async function runSensitiveSessions(origin) {
         if(scenario==='sessions'&&method==='POST'&&path===sessionPath+'/revoke-others'
              &&body.expectedSessionRefs.join()===others.map(r=>r.sessionRef).join()){
           if(++counters.writes===1)return respond({code:'SENSITIVE_VERIFICATION_FAILED'},422);
-          others=[];return respond({result:'APPLIED',affectedCount:2});
+          others=[];return rotated(2);
         }
         if(scenario==='profile'&&method==='PUT'&&path===profilePath&&req.headers()['if-match']==='"billing-profile-LOCAL-14-v1"'){
           counters.writes++;stale=true;return respond({code:'PROFILE_CHANGED'},412);

@@ -27,6 +27,8 @@ import com.erppos.backend.erp.security.application.SecurityAuditLogger;
 import com.erppos.backend.erp.security.application.SessionAdmissionService;
 import com.erppos.backend.erp.security.application.login.ClientAddressResolver;
 import com.erppos.backend.erp.security.application.port.AuthSessionStore.PresentedCredential;
+import com.erppos.backend.erp.security.application.password.PasswordPolicy;
+import com.erppos.backend.erp.security.application.sensitive.SensitiveActionVerifier;
 import com.erppos.backend.erp.security.domain.SecurityUser;
 import com.erppos.backend.erp.security.domain.session.AdmissionDecision;
 import com.erppos.backend.erp.security.infrastructure.config.AuthSecuritySettings;
@@ -35,11 +37,13 @@ import com.erppos.backend.erp.security.infrastructure.credential.SessionCredenti
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.Size;
+import com.fasterxml.jackson.annotation.JsonProperty;
+import com.fasterxml.jackson.annotation.JsonAnySetter;
 
 /**
- * Endpoints de autenticacion (SEC-SESSION-1D). Invariante I-1: solo estos emiten {@code Set-Cookie}: login 200
- * (establece), logout 204 (expira) y descarte 204 de una cookie INVALIDA (expira). Ninguna otra ruta ni estado emite
- * cookies. Todas las respuestas son {@code Cache-Control: no-store}.
+ * Entradas de autenticación, cambio propio, consulta y cierre. La cookie solo se establece tras un commit acreditado.
  */
 @RestController
 @RequestMapping("/api/v1/auth")
@@ -51,16 +55,18 @@ public class AuthController {
     private final ClientAddressResolver addressResolver;
     private final AuthSecuritySettings settings;
     private final SecurityAuditLogger audit;
+    private final SensitiveActionVerifier sensitive;
 
     public AuthController(AuthApplicationService authApplicationService, SessionAdmissionService admissionService,
                           SessionCredentialCodec codec, ClientAddressResolver addressResolver,
-                          AuthSecuritySettings settings, SecurityAuditLogger audit) {
+                          AuthSecuritySettings settings, SecurityAuditLogger audit, SensitiveActionVerifier sensitive) {
         this.authApplicationService = authApplicationService;
         this.admissionService = admissionService;
         this.codec = codec;
         this.addressResolver = addressResolver;
         this.settings = settings;
         this.audit = audit;
+        this.sensitive = sensitive;
     }
 
     @PostMapping(path = "/login", consumes = MediaType.APPLICATION_JSON_VALUE)
@@ -79,11 +85,32 @@ public class AuthController {
         }
         AuthResult result = authApplicationService.login(new LoginCommand(request.usernameOrEmail(), request.password(),
                 request.expectedBinding(), presented, addressResolver.resolve(http)));
+        return sessionEstablished(result);
+    }
+
+    public record PasswordChange(
+            @NotEmpty @Size(max = PasswordPolicy.MAX_VERIFICATION_UNITS)
+            @JsonProperty(access = JsonProperty.Access.WRITE_ONLY) String currentPassword,
+            @NotEmpty @Size(max = PasswordPolicy.MAX_VERIFICATION_UNITS)
+            @JsonProperty(access = JsonProperty.Access.WRITE_ONLY) String newPassword) {
+        @JsonAnySetter
+        public void rejectExtraField(String name, Object ignored) {
+            throw new IllegalArgumentException("Unexpected password change field");
+        }
+
+        @Override public String toString() { return "PasswordChange[redacted]"; }
+    }
+
+    @PostMapping(path = "/password/change", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public ResponseEntity<SessionStateResponse> changePassword(@Valid @RequestBody PasswordChange change) {
+        return sessionEstablished(sensitive.changePassword(change.currentPassword(), change.newPassword()));
+    }
+
+    private ResponseEntity<SessionStateResponse> sessionEstablished(AuthResult result) {
         return ResponseEntity.ok()
                 .header(HttpHeaders.CACHE_CONTROL, "no-store")
-                .header(HttpHeaders.SET_COOKIE, sessionCookie(result.cookieValue()).toString())
-                .body(new SessionStateResponse(result.bindingId(), result.expiresAt(), result.csrfToken(),
-                        toUserResponse(result.user())));
+                .header(HttpHeaders.SET_COOKIE, AuthHttp.sessionCookie(settings.cookieName(), result.cookieValue()).toString())
+                .body(SessionStateResponse.from(result));
     }
 
     /**
@@ -160,11 +187,6 @@ public class AuthController {
         }
         String name = settings.cookieName();
         return Arrays.stream(all).filter(c -> name.equals(c.getName())).toList();
-    }
-
-    /** Cookie de sesion no persistente: __Host-, Secure, HttpOnly, SameSite=Strict, Path=/, sin Domain ni Max-Age/Expires. */
-    private ResponseCookie sessionCookie(String value) {
-        return ResponseCookie.from(settings.cookieName(), value).httpOnly(true).secure(true).sameSite("Strict").path("/").build();
     }
 
     private ResponseCookie expiredCookie() {

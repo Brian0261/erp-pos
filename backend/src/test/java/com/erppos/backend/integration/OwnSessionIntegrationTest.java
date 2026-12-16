@@ -61,7 +61,16 @@ class OwnSessionIntegrationTest extends AbstractSessionIntegrationTest {
         var result = mockMvc.perform(post(PATH+(all?"/revoke-others":"/revoke")).with(ownSessionOnly())
                 .contentType("application/json").content(body.toString())).andReturn();
         assertEquals(status,result.getResponse().getStatus());
-        assertFalse(result.getResponse().containsHeader("Set-Cookie"));
+        var state = json.readTree(result.getResponse().getContentAsString());
+        if (status == 200 && state.path("result").asText().equals("APPLIED")) {
+            String predecessor = handle;
+            handle = SessionTestSupport.handleOf(result, state.path("session"));
+            assertFalse(SessionTestSupport.Handle.parse(predecessor).binding()
+                    .equals(SessionTestSupport.Handle.parse(handle).binding()));
+            assertEquals(401, mockMvc.perform(get(PATH).with(session(predecessor))).andReturn().getResponse().getStatus());
+        } else {
+            assertFalse(result.getResponse().containsHeader("Set-Cookie"));
+        }
         return result;
     }
 
@@ -73,11 +82,11 @@ class OwnSessionIntegrationTest extends AbstractSessionIntegrationTest {
 
     @Test void completeIsBoundedWithoutSilentPartialClosure() throws Exception {
         assertTrue(refs(list("")).isEmpty());
-        for(int i=0;i<100;i++) liveSession(user,userVersion(user));
+        for(int i=0;i<100;i++) liveHistoric();
         var hundred = list("");
         assertTrue(hundred.path("complete").asBoolean());
         assertEquals(100,refs(hundred).size());
-        liveSession(user,userVersion(user));
+        liveHistoric();
         var first = list("");
         assertFalse(first.get("complete").asBoolean());
         var next = list("?cursor="+first.get("nextCursor").asText());
@@ -91,6 +100,13 @@ class OwnSessionIntegrationTest extends AbstractSessionIntegrationTest {
         revoke(refs(last),true,200);
         assertEquals(0,refs(list("")).size());
         assertEquals(101,jdbc.queryForObject("select sum(affected_count) from sensitive_action_events where actor_user_id=?",Integer.class,user));
+    }
+
+    private void liveHistoric() {
+        // Pagination covers retained sessions even after their issuance window has elapsed.
+        var now = clock.instant();
+        insertSession(UUID.randomUUID(), user, userVersion(user), now.minus(policy.quotaWindow()).minusSeconds(1),
+                now, now.plusSeconds(60), null);
     }
 
     @Test void foreignCurrentDuplicateAndIdempotentIndividual() throws Exception {

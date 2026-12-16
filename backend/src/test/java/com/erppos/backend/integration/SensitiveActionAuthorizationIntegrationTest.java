@@ -4,6 +4,7 @@ import com.erppos.backend.erp.security.application.port.SensitiveRequest;
 import com.erppos.backend.erp.security.application.sensitive.*;
 import com.erppos.backend.erp.security.application.sensitive.SensitiveAction.*;
 import com.erppos.backend.erp.security.infrastructure.session.JdbcSensitiveActionStore;
+import com.erppos.backend.erp.security.infrastructure.credential.MixedPasswordEncoder;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -20,6 +21,7 @@ class SensitiveActionAuthorizationIntegrationTest extends AbstractSessionIntegra
     @Autowired SensitiveActionVerifier verifier;
     @MockitoBean SensitiveRequest request;
     @MockitoSpyBean JdbcSensitiveActionStore events;
+    @MockitoSpyBean MixedPasswordEncoder passwords;
     UUID user;
     Actor actor;
 
@@ -123,7 +125,7 @@ class SensitiveActionAuthorizationIntegrationTest extends AbstractSessionIntegra
                 connection.commit();
             }
             return true;
-        }).when(org.springframework.test.util.AopTestUtils.<JdbcSensitiveActionStore>getUltimateTargetObject(events)).matches(any(),any());
+        }).when(passwords).matches(any(),any());
         assertEquals(status,assertThrows(SensitiveFailure.class,
                 () -> verifier.execute(intent(),"synthetic-" + user,change)).status());
         unchanged();

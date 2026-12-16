@@ -1,3 +1,4 @@
+import { coordinatedRequest } from './testing/coordinated-request';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { HttpErrorResponse, provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
@@ -61,8 +62,8 @@ describe('AuthService signOut (server revocation)', () => {
     return { instanceId, generation };
   }
 
-  function expectRevocation(credential: string) {
-    const found = http.expectOne(r => r.url.endsWith('/auth/logout'));
+  async function expectRevocation(credential: string) {
+    const found = await coordinatedRequest(http, r => r.url.endsWith('/auth/logout'));
     expect(found.request.method).toBe('POST');
     expect(found.request.url).toBe('/api/v1/auth/logout');
     expect(found.request.body).toBeNull();
@@ -80,8 +81,7 @@ describe('AuthService signOut (server revocation)', () => {
     expect(auth.getBinding()).toBeNull();
     expect(auth.isAuthenticated()).toBe(false);
     expect(auth.logoutMessage()).toBe('Cerrando la sesión en el servidor…');
-    const request = expectRevocation(closed);
-    await settleLocks();
+    const request = await expectRevocation(closed);
     expect(localStorage.getItem(key)).toBeNull();
     request.flush(null, { status: 204, statusText: 'No Content' });
     expect(auth.logoutMessage()).toBe('Sesión cerrada.');
@@ -89,7 +89,7 @@ describe('AuthService signOut (server revocation)', () => {
 
   it('reports a credential the server no longer accepted, without a further logout or request', async () => {
     auth.signOut(view());
-    expectRevocation(closed).flush(null, { status: 401, statusText: 'Synthetic' });
+    (await expectRevocation(closed)).flush(null, { status: 401, statusText: 'Synthetic' });
     await settleLocks();
     expect(auth.logoutMessage()).toBe('Sesión cerrada. El servidor ya no aceptaba esta sesión.');
     expect(logoutRequests()).toHaveLength(0);
@@ -103,7 +103,7 @@ describe('AuthService signOut (server revocation)', () => {
   ]) {
     it('says the server closure is unconfirmed after ' + failure.label + ' and keeps the browser closed', async () => {
       auth.signOut(view());
-      expectRevocation(closed).error(new ProgressEvent('error'), { status: failure.status, statusText: 'Synthetic' });
+      (await expectRevocation(closed)).error(new ProgressEvent('error'), { status: failure.status, statusText: 'Synthetic' });
       await settleLocks();
       expect(auth.logoutMessage()).toBe(UNCONFIRMED);
       expect(auth.getBinding()).toBeNull();
@@ -118,7 +118,7 @@ describe('AuthService signOut (server revocation)', () => {
   it('gives up after ten seconds, cancels the request and never claims the server confirmed it', async () => {
     vi.useFakeTimers({ toFake: ['setTimeout', 'setInterval', 'clearTimeout', 'clearInterval'] });
     auth.signOut(view());
-    const request = expectRevocation(closed);
+    const request = await expectRevocation(closed);
     vi.advanceTimersByTime(9_999);
     expect(auth.logoutMessage()).toBe('Cerrando la sesión en el servidor…');
     expect(request.cancelled).toBe(false);
@@ -164,7 +164,7 @@ describe('AuthService signOut (server revocation)', () => {
     localStorage.removeItem(key); // another tab signed out: nothing is left to close here
     const committed = firstValueFrom(auth.login(loginForm));
     expect(auth.signOut(shown)).toBe('closed');
-    http.expectOne(r => r.url.endsWith('/auth/login')).flush({ bindingId: next, csrfToken: 'synthetic-csrf-token-0001' });
+    (await coordinatedRequest(http, r => r.url.endsWith('/auth/login'))).flush({ bindingId: next, csrfToken: 'synthetic-csrf-token-0001' });
     await committed;
     expect(auth.getBinding()).toBe(next);
     expect(logoutRequests()).toHaveLength(0);
@@ -179,15 +179,14 @@ describe('AuthService signOut (server revocation)', () => {
     const held = navigator.locks.request(key, () => { granted(); return hold; });
     await ready;
     expect(auth.signOut(shown)).toBe('closed');
-    const pending = expectRevocation(closed); // the user did close A: it is revoked with its own credential
+    expect(logoutRequests()).toHaveLength(0); // Dispatch waits for the same native lock as marker removal.
     const installed = JSON.stringify({ version: 2, instanceId: crypto.randomUUID(), binding: other });
     localStorage.setItem(key, installed); // another tab signs in before the queued removal gets the lock
     release();
     await held;
     await settleLocks();
+    http.expectOne(r => r.url.endsWith('/auth/session')).flush(null, { status: 401, statusText: 'Synthetic' });
     expect(localStorage.getItem(key)).toBe(installed);
-    expect(auth.getBinding()).toBe(other);
-    pending.flush(null, { status: 204, statusText: 'No Content' });
     expect(auth.getBinding()).toBe(other);
     expect(logoutRequests()).toHaveLength(0);
   });
@@ -196,7 +195,7 @@ describe('AuthService signOut (server revocation)', () => {
     const shown = view();
     auth.signOut(shown);
     auth.signOut(shown);
-    expectRevocation(closed).flush(null, { status: 204, statusText: 'No Content' });
+    (await expectRevocation(closed)).flush(null, { status: 204, statusText: 'No Content' });
     expect(logoutRequests()).toHaveLength(0);
     await settleLocks();
   });
@@ -216,13 +215,12 @@ describe('AuthService signOut (server revocation)', () => {
 
   it('a later login drops the notice; the late result of the old revocation never touches the new session', async () => {
     auth.signOut(view());
-    const revocation = expectRevocation(closed);
-    await settleLocks();
+    const revocation = await expectRevocation(closed);
     const committed = firstValueFrom(auth.login(loginForm));
-    http.expectOne(r => r.url.endsWith('/auth/login')).flush({ bindingId: next, csrfToken: 'synthetic-csrf-token-0001' });
-    await committed;
-    expect(auth.logoutMessage()).toBeNull();
+    http.expectNone(r => r.url.endsWith('/auth/login'));
     revocation.flush(null, { status: 204, statusText: 'No Content' });
+    (await coordinatedRequest(http, r => r.url.endsWith('/auth/login'))).flush({ bindingId: next, csrfToken: 'synthetic-csrf-token-0001' });
+    await committed;
     expect(auth.logoutMessage()).toBeNull();
     expect(auth.getBinding()).toBe(next);
     expect(localStorage.getItem(key)).toContain(next);
@@ -231,12 +229,12 @@ describe('AuthService signOut (server revocation)', () => {
 
   it('a late failure of the old revocation does not log out the new session either', async () => {
     auth.signOut(view());
-    const revocation = expectRevocation(closed);
-    await settleLocks();
+    const revocation = await expectRevocation(closed);
     const committed = firstValueFrom(auth.login(loginForm));
-    http.expectOne(r => r.url.endsWith('/auth/login')).flush({ bindingId: next, csrfToken: 'synthetic-csrf-token-0001' });
-    await committed;
+    http.expectNone(r => r.url.endsWith('/auth/login'));
     revocation.flush(null, { status: 401, statusText: 'Synthetic' });
+    (await coordinatedRequest(http, r => r.url.endsWith('/auth/login'))).flush({ bindingId: next, csrfToken: 'synthetic-csrf-token-0001' });
+    await committed;
     expect(auth.getBinding()).toBe(next);
     expect(auth.logoutMessage()).toBeNull();
   });
@@ -258,20 +256,20 @@ describe('AuthService signOut (server revocation)', () => {
     const shown = view(false);
     expect(auth.session().phase).toBe('verifying');
     auth.signOut(shown);
-    const read = http.expectOne(r => r.url.endsWith('/auth/session'));
+    const read = await coordinatedRequest(http, r => r.url.endsWith('/auth/session'));
     expect(read.request.method).toBe('GET');
     expect(read.request.headers.get('X-Inktoy-Session')).toBe(closed);
     expect(read.request.headers.has('X-XSRF-TOKEN')).toBe(false);
     expect(read.request.headers.has('Authorization')).toBe(false);
     read.flush({ bindingId: closed, csrfToken: csrf });
-    expectRevocation(closed).flush(null, { status: 204, statusText: 'No Content' });
+    (await expectRevocation(closed)).flush(null, { status: 204, statusText: 'No Content' });
     await settleLocks();
     expect(auth.logoutMessage()).toBe('Sesión cerrada.');
   });
 
   it('reports a session the server no longer accepts when learning the token fails with 401, with no logout request', async () => {
     auth.signOut(view(false));
-    http.expectOne(r => r.url.endsWith('/auth/session')).flush(null, { status: 401, statusText: 'Synthetic' });
+    (await coordinatedRequest(http, r => r.url.endsWith('/auth/session'))).flush(null, { status: 401, statusText: 'Synthetic' });
     await settleLocks();
     expect(logoutRequests()).toHaveLength(0);
     expect(auth.logoutMessage()).toBe('Sesión cerrada. El servidor ya no aceptaba esta sesión.');
@@ -280,7 +278,7 @@ describe('AuthService signOut (server revocation)', () => {
 
   it('says the closure is unconfirmed when the token cannot be learned, and never sends a logout without it', async () => {
     auth.signOut(view(false));
-    http.expectOne(r => r.url.endsWith('/auth/session')).flush(null, { status: 503, statusText: 'Synthetic' });
+    (await coordinatedRequest(http, r => r.url.endsWith('/auth/session'))).flush(null, { status: 503, statusText: 'Synthetic' });
     await settleLocks();
     expect(logoutRequests()).toHaveLength(0);
     expect(auth.logoutMessage()).toBe(UNCONFIRMED);
@@ -294,17 +292,15 @@ describe('AuthService signOut (server revocation)', () => {
     auth.signOut(shown);
     await Promise.resolve();
     await Promise.resolve();
-    const request = expectRevocation(closed);
-    request.flush(null, { status: 204, statusText: 'No Content' });
-    expect(auth.session().phase).toBe('blocked');
-    expect(auth.logoutMessage()).toBe(
-      'No se pudo borrar la sesión de este navegador. No dejes el equipo desatendido. La sesión se cerró en el servidor.');
+    await vi.waitFor(() => expect(auth.session().phase).toBe('blocked'));
+    expect(logoutRequests()).toHaveLength(0);
+    expect(auth.logoutMessage()).toContain('No se pudo borrar la sesión de este navegador');
     expect(auth.logoutMessage()).not.toContain('Sesión cerrada.');
   });
 
   it('never exposes the credential in the notice or in storage after the request settles', async () => {
     auth.signOut(view());
-    expectRevocation(closed).flush(null, { status: 204, statusText: 'No Content' });
+    (await expectRevocation(closed)).flush(null, { status: 204, statusText: 'No Content' });
     await settleLocks();
     expect(String(auth.logoutMessage())).not.toContain(closed);
     expect(localStorage.getItem(key)).toBeNull();

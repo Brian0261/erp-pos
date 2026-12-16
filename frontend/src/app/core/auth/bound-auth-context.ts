@@ -27,6 +27,7 @@ export const REVOCATION_CREDENTIAL = new HttpContextToken<Readonly<RevocationCre
  * browser's cookie holds, or 401. The interceptor rejects every other use.
  */
 export const SESSION_PROBE = new HttpContextToken<boolean>(() => false);
+export const FORMAL_AUTH_MUTATION = new HttpContextToken<boolean>(() => false);
 
 export function createProbeContext(): HttpContext {
   return new HttpContext().set(SESSION_PROBE, true);

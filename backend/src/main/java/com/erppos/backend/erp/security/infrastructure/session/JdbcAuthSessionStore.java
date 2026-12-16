@@ -26,6 +26,8 @@ import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.TransactionException;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -233,16 +235,28 @@ public class JdbcAuthSessionStore implements AuthSessionStore {
 
     private SessionCreation createInTransaction(CreateSessionCommand c, boolean[] wrote) {
         setLockTimeout();
-        List<UserState> users = jdbc.query(LOCK_USER_SQL, Map.of("id", c.userId()),
-                (rs, i) -> new UserState(rs.getBoolean("active"), rs.getLong("security_version")));
+        // A public login settles its verified attempt and creates the session in this same commit.
+        // The factor routine already locks and checks the exact active user and security version.
+        var attempt = c.passwordAttempt();
+        if (attempt != null) {
+            if (!c.userId().equals(attempt.owner().user()) || c.expectedSecurityVersion() != attempt.owner().version()
+                    || attempt.owner().session() != null) return SessionCreation.stale();
+            Boolean qualified = jdbc.queryForObject("""
+                    select public.finish_password_factor(:id,:version,cast(null as uuid),:attempt,'MATCH')
+                    """, Map.of("id", c.userId(), "version", c.expectedSecurityVersion(), "attempt", attempt.id()), Boolean.class);
+            if (!Boolean.TRUE.equals(qualified)) return SessionCreation.stale();
+        } else {
+            List<UserState> users = jdbc.query(LOCK_USER_SQL, Map.of("id", c.userId()),
+                    (rs, i) -> new UserState(rs.getBoolean("active"), rs.getLong("security_version")));
+            if (users.isEmpty() || !users.get(0).active() || users.get(0).version() != c.expectedSecurityVersion()) {
+                return SessionCreation.stale();
+            }
+        }
         SessionRecord predecessor = c.presented() == null ? null : jdbc.query(LOCK_PREDECESSOR_SQL,
                 Map.of("id", c.presented().sessionId()), (rs, i) -> mapPredecessor(rs)).stream().findFirst().orElse(null);
         // Instante capturado DESPUES de adquirir los locks y de leer los estados que gobiernan la decision: nunca antes
         // de una espera. Con el se reevaluan vigencia, binding, linaje, cuenta, version y cuota.
         Instant now = micros(clock.instant());
-        if (users.isEmpty() || !users.get(0).active() || users.get(0).version() != c.expectedSecurityVersion()) {
-            return SessionCreation.stale();
-        }
         boolean verified = predecessor != null && predecessor.credentialHash() != null
                 && MessageDigest.isEqual(predecessor.credentialHash(), c.presented().secretHash());
         UUID expected = c.expectedBinding();
@@ -266,24 +280,60 @@ public class JdbcAuthSessionStore implements AuthSessionStore {
         }
         Instant windowStart = now.minus(policy.quotaWindow());
         Instant expiresAt = now.plus(policy.absoluteTtl());
-        int inserted = jdbc.update(INSERT_IF_UNDER_QUOTA_SQL, new MapSqlParameterSource("id", c.newSessionId())
-                .addValue("userId", c.userId()).addValue("version", c.expectedSecurityVersion())
-                .addValue("createdAt", odt(now)).addValue("expiresAt", odt(expiresAt))
-                .addValue("windowStart", odt(windowStart)).addValue("max", (long) policy.maxSessionsPerWindow())
-                .addValue("credentialHash", c.newCredentialHash()).addValue("bindingId", c.newBindingId()));
+        int inserted = insertSession(c.newSessionId(), c.userId(), c.expectedSecurityVersion(),
+                c.newBindingId(), c.newCredentialHash(), now, expiresAt, windowStart);
         if (inserted == 0) {
             return quotaExceeded(c.userId(), now, windowStart);
         }
         if (replacePredecessor) {
-            int linked = jdbc.update(LINK_PREDECESSOR_SQL, new MapSqlParameterSource("id", predecessor.sessionId())
-                    .addValue("successor", c.newSessionId()).addValue("now", odt(now)));
-            if (linked != 1) {
-                // La fila esta bloqueada por esta transaccion: cualquier otro resultado es un defecto. Rollback conjunto.
-                throw new IllegalStateException("Session replacement link affected " + linked + " rows");
-            }
+            linkPredecessor(predecessor.sessionId(), c.newSessionId(), now);
         }
         wrote[0] = true;
         return SessionCreation.created(c.newSessionId(), now, expiresAt);
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.MANDATORY)
+    public SessionCreation rotate(RotationCommand c) {
+        SessionRecord prior = c.prior();
+        if (c.presented() == null || !prior.sessionId().equals(c.presented().sessionId())
+                || (c.successorVersion() != prior.userVersion() && c.successorVersion() != prior.userVersion() + 1)) {
+            return SessionCreation.stale();
+        }
+        var locked = jdbc.query(LOCK_PREDECESSOR_SQL, Map.of("id", prior.sessionId()),
+                (rs, i) -> mapPredecessor(rs)).stream().findFirst().orElse(null);
+        Instant now = micros(clock.instant());
+        if (locked == null || !locked.active() || locked.revokedAt() != null || locked.replacedBy() != null
+                || !prior.userId().equals(locked.userId()) || !prior.bindingId().equals(locked.bindingId())
+                || prior.sessionVersion() != locked.sessionVersion() || c.successorVersion() != locked.userVersion()
+                || locked.credentialHash() == null || !MessageDigest.isEqual(locked.credentialHash(), c.presented().secretHash())
+                || SessionAdmissionPolicy.evaluate(prior, now, policy) != AdmissionDecision.ADMITTED
+                || !now.isBefore(locked.expiresAt()) || !now.isBefore(locked.lastSeenAt().plus(policy.idleTimeout()))) {
+            return SessionCreation.stale();
+        }
+        Instant windowStart = now.minus(policy.quotaWindow());
+        Instant expires = now.plus(policy.absoluteTtl());
+        if (insertSession(c.successorId(), prior.userId(), c.successorVersion(),
+                c.successorBinding(), c.successorHash(), now, expires, windowStart) != 1) {
+            return quotaExceeded(prior.userId(), now, windowStart);
+        }
+        linkPredecessor(prior.sessionId(), c.successorId(), now);
+        return SessionCreation.created(c.successorId(), now, expires);
+    }
+
+    private int insertSession(UUID session, UUID user, long version, UUID binding, byte[] hash,
+                              Instant created, Instant expires, Instant windowStart) {
+        return jdbc.update(INSERT_IF_UNDER_QUOTA_SQL, new MapSqlParameterSource("id", session)
+                .addValue("userId", user).addValue("version", version)
+                .addValue("createdAt", odt(created)).addValue("expiresAt", odt(expires))
+                .addValue("windowStart", odt(windowStart)).addValue("max", (long) policy.maxSessionsPerWindow())
+                .addValue("credentialHash", hash).addValue("bindingId", binding));
+    }
+
+    private void linkPredecessor(UUID predecessor, UUID successor, Instant now) {
+        int linked = jdbc.update(LINK_PREDECESSOR_SQL, new MapSqlParameterSource("id", predecessor)
+                .addValue("successor", successor).addValue("now", odt(now)));
+        if (linked != 1) throw new IllegalStateException("Session replacement must link exactly one predecessor");
     }
 
     private SessionCreation quotaExceeded(UUID userId, Instant now, Instant windowStart) {

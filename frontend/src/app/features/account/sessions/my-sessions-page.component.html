@@ -1,9 +1,37 @@
 <section class="ui-card sessions" aria-labelledby="sessions-title">
   <header>
     <h1 class="ui-page-title" id="sessions-title" tabindex="-1">Mis sesiones</h1>
-    <button class="ui-button ui-button--secondary" [disabled]="loading() || flow.waiting()" (click)="reload()">Actualizar</button>
+    <div class="actions">
+      <button #changeTrigger type="button" class="ui-button ui-button--secondary"
+        [disabled]="changing() || flow.waiting() || !!dialog()" (click)="showPasswordChange(changeTrigger)">Cambiar contraseña</button>
+      <button class="ui-button ui-button--secondary" [disabled]="loading() || flow.waiting()" (click)="reload()">Actualizar</button>
+    </div>
   </header>
-  <div role="status">{{ loading() ? "Consultando sesiones…" : notice() }}</div>
+  <div role="status">{{ notice() || (loading() ? "Consultando sesiones…" : "") }}</div>
+  @if (changing()) {
+    <form class="password-form" [formGroup]="changeForm" (ngSubmit)="changePassword(passwordHeading)"
+      aria-labelledby="password-change-title">
+      <h2 #passwordHeading id="password-change-title" tabindex="-1">Cambiar contraseña</h2>
+      <p id="password-change-policy">Usa entre 15 y 128 caracteres. Al confirmar se cerrarán las otras sesiones.</p>
+      <fieldset [disabled]="savingPassword()" aria-describedby="password-change-policy">
+        <label for="account-current-password">Contraseña actual</label>
+        <input id="account-current-password" class="ui-input" type="password" autocomplete="current-password"
+          formControlName="current" required maxlength="1024">
+        <label for="account-new-password">Contraseña nueva</label>
+        <input id="account-new-password" class="ui-input" type="password" autocomplete="new-password"
+          formControlName="next" required maxlength="256">
+        <label for="account-confirm-password">Confirma la contraseña nueva</label>
+        <input id="account-confirm-password" class="ui-input" type="password" autocomplete="new-password"
+          formControlName="confirm" required maxlength="256">
+        <div class="actions">
+          <button type="submit" class="ui-button ui-button--primary">Guardar contraseña</button>
+          <button type="button" class="ui-button ui-button--secondary" (click)="cancelPasswordChange(changeTrigger)">Cancelar</button>
+        </div>
+      </fieldset>
+      @if (savingPassword()) { <p role="status">Verificando y guardando…</p> }
+      @if (passwordError()) { <p class="ui-alert ui-alert--error" role="alert">{{ passwordError() }}</p> }
+    </form>
+  }
   @if (!dialog() && flow.error()) { <p class="ui-alert ui-alert--error" role="alert">{{ flow.error() }}</p> }
   @if (flow.pending() && !dialog()) {
     <div class="actions">
@@ -63,7 +91,7 @@
   @if (dialog(); as d) {
     <app-sensitive-dialog [title]="d.label" [label]="d.label" [danger]="true" [busy]="flow.waiting()"
       [error]="flow.error()" (cancelled)="dialog.set(null); flow.error.set('')" (verified)="revoke($event)">
-      <p>{{ d.rows.length === 1 ? 'Se cerrará una sesión.' : 'Se cerrarán ' + d.rows.length + ' sesiones.' }} Esta sesión permanecerá abierta.</p>
+      <p>{{ d.rows.length === 1 ? 'Se cerrará una sesión.' : 'Se cerrarán ' + d.rows.length + ' sesiones.' }} La sesión actual se renovará si se confirma el cierre.</p>
       <ul>@for (r of d.rows; track r.sessionRef) { <li>{{ r.label }} · {{ r.createdAt | date:"dd/MM/yyyy, HH:mm" }}</li> }</ul>
     </app-sensitive-dialog>
   }

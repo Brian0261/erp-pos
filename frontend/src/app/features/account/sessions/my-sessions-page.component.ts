@@ -1,5 +1,8 @@
-import { Component, inject, signal, OnInit } from "@angular/core";
-import { Router } from "@angular/router";
+import { afterNextRender, Component, DestroyRef, inject, Injector, signal, OnInit } from "@angular/core";
+import { ActivatedRoute, Router } from "@angular/router";
+import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from "@angular/forms";
+import { HttpErrorResponse } from "@angular/common/http";
+import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { DatePipe } from "@angular/common";
 import { timeout } from "rxjs";
 import { AuthService } from "../../../core/auth/auth.service";
@@ -11,14 +14,25 @@ type Row = SessionEntry & { label: string };
 
 @Component({
   selector: "app-my-sessions",
-  imports: [DatePipe, ConfirmationDialogComponent],
+  imports: [DatePipe, ConfirmationDialogComponent, ReactiveFormsModule],
   templateUrl: "./my-sessions-page.component.html",
   styleUrl: "./my-sessions-page.component.css",
 })
 export class MySessionsPageComponent implements OnInit {
   private readonly service = inject(OwnSessionService);
   private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
   private readonly auth = inject(AuthService);
+  private readonly destroyRef = inject(DestroyRef);
+  private readonly injector = inject(Injector);
+  readonly changeForm = inject(NonNullableFormBuilder).group({
+    current: ["", [Validators.required, Validators.maxLength(1024)]],
+    next: ["", [Validators.required, Validators.maxLength(256)]],
+    confirm: ["", Validators.required],
+  });
+  readonly changing = signal(false);
+  readonly savingPassword = signal(false);
+  readonly passwordError = signal("");
   readonly flow = sensitiveAction("sessions");
   readonly data = signal<SessionList | null>(null);
   readonly rows = signal<Row[]>([]);
@@ -29,7 +43,83 @@ export class MySessionsPageComponent implements OnInit {
   readonly index = signal(0);
   private cursors: (string | null)[] = [null];
 
-  ngOnInit() { this.reload(); }
+  ngOnInit() {
+    const rotationNotice = this.service.takeRotationNotice();
+    let skipInitialForm = rotationNotice !== null;
+    if (rotationNotice) {
+      this.notice.set(rotationNotice);
+      afterNextRender(() => {
+        if (!this.destroyRef.destroyed) document.getElementById("sessions-title")?.focus();
+      }, { injector: this.injector });
+    }
+    this.route.queryParamMap.pipe(takeUntilDestroyed(this.destroyRef)).subscribe(params => {
+      if (params.get("password") === "change" && !skipInitialForm) this.showPasswordChange();
+      skipInitialForm = false;
+    });
+    this.reload();
+  }
+
+  showPasswordChange(button?: HTMLElement) {
+    if (this.savingPassword()) return;
+    this.changing.set(true);
+    afterNextRender(() => {
+      if (!this.destroyRef.destroyed) (button?.ownerDocument ?? document).getElementById("account-current-password")?.focus();
+    }, { injector: this.injector });
+  }
+
+  cancelPasswordChange(button: HTMLElement) {
+    if (this.savingPassword()) return;
+    this.changeForm.reset();
+    this.passwordError.set("");
+    this.changing.set(false);
+    afterNextRender(() => {
+      if (!this.destroyRef.destroyed) button.focus();
+    }, { injector: this.injector });
+  }
+
+  changePassword(heading: HTMLElement) {
+    if (this.savingPassword() || !this.flow.current()) return;
+    const { current, next, confirm } = this.changeForm.getRawValue();
+    const points = Array.from(next).length;
+    if (this.changeForm.invalid || points < 15 || points > 128 || next !== confirm) {
+      this.passwordError.set(next !== confirm
+        ? "La confirmación debe coincidir con la contraseña nueva."
+        : "Introduce la contraseña actual y una nueva de entre 15 y 128 caracteres.");
+      heading.focus();
+      return;
+    }
+    this.passwordError.set("");
+    this.savingPassword.set(true);
+    this.service.changePassword(current, next).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
+      next: () => {
+        if (!this.flow.followConfirmedRotation()) return;
+        this.changing.set(false);
+        this.service.rememberRotation("Contraseña actualizada. Las otras sesiones se cerraron.");
+        if (this.route.snapshot.queryParamMap.has("password")) {
+          void this.router.navigate([], {
+            relativeTo: this.route, queryParams: { password: null }, queryParamsHandling: "merge", replaceUrl: true,
+          });
+        }
+      },
+      error: error => {
+        this.savingPassword.set(false);
+        if (!this.flow.current()) return;
+        const http = error instanceof HttpErrorResponse ? error : null;
+        const code = http?.error?.code;
+        const remaining = Number(http?.headers.get("Retry-After"));
+        this.passwordError.set(code === "PASSWORD_FACTOR_SUSPENDED" ? "Contacta al responsable para restablecer tu contraseña."
+          : code === "SENSITIVE_VERIFICATION_FAILED" ? "No pudimos verificar tu contraseña actual."
+          : code === "PASSWORD_UNCHANGED" ? "Elige una contraseña diferente de la actual."
+          : code === "PASSWORD_POLICY_BLOCKED" ? "Elige una frase menos previsible."
+          : typeof code === "string" && code.startsWith("PASSWORD_POLICY_") ? "Usa entre 15 y 128 caracteres válidos."
+          : http?.status === 429 && remaining > 0 ? "Espera " + remaining + " segundos antes de volver a confirmar."
+          : "No pudimos confirmar el cambio. Verifica tu sesión antes de continuar.");
+        heading.focus();
+      },
+      complete: () => this.savingPassword.set(false),
+    });
+    this.changeForm.reset();
+  }
   logout() {
     if (this.flow.current() && this.auth.signOut(this.auth.session()) !== "superseded") {
       void this.router.navigate(["/login"], { replaceUrl: true });
@@ -89,24 +179,24 @@ export class MySessionsPageComponent implements OnInit {
     const label = all ? "Cerrar las demás sesiones" : row ? "Cerrar otra sesión" : "Cerrar seleccionadas ("+rows.length+")";
     this.dialog.set({rows,all,label});
   }
-  revoke(currentPassword: string) {
+  async revoke(currentPassword: string) {
     const d = this.dialog();
     if (!d) return;
     const refs = d.rows.map(r => r.sessionRef).sort();
-    const actionId = this.flow.begin(!d.all && refs.length === 1 ? "SESSION_REVOKED" : "SESSIONS_REVOKED",
+    const actionId = await this.flow.beginSession(!d.all && refs.length === 1 ? "SESSION_REVOKED" : "SESSIONS_REVOKED",
       (d.all ? "others:" : "selected:") + refs.join(","));
     if (!actionId) return;
-    this.service.close(refs,d.all,{ actionId,currentPassword },this.flow.context()).pipe(timeout(20000)).subscribe({
+    this.service.close(refs,d.all,{ actionId,currentPassword }).pipe(takeUntilDestroyed(this.destroyRef)).subscribe({
       next: result => {
-        if (!this.flow.current()) return;
+        if (result?.result === "APPLIED" ? !this.flow.followConfirmedRotation() : !this.flow.current()) return;
         this.dialog.set(null);
+        this.flow.finish();
         if (result?.result === "ALREADY_ENDED" && !d.all && refs.length === 1 && result.affectedCount === 0) {
           this.notice.set("Esa sesión ya había terminado.");
+          this.reload();
         } else if (result?.result === "APPLIED" && result.affectedCount === refs.length) {
-          this.notice.set("Sesiones cerradas: " + result.affectedCount + ".");
-        } else { this.flow.failed(null); return; }
-        this.flow.finish();
-        this.reload();
+          this.service.rememberRotation("Sesiones cerradas: " + result.affectedCount + ".");
+        }
       },
       error: error => {
         if (!this.flow.current()) return;

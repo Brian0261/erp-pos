@@ -23,6 +23,14 @@ const ITERATIONS = 100;
 const LOGIN = "/api/v1/auth/login";
 const LOGOUT = "/api/v1/auth/logout";
 const ME_PATH = "/api/v1/auth/me";
+// A same-origin document served by the browser harness itself: it carries neither the application nor a session coordinator, and no CSP of a dev-server error page.
+const RAW_PAGE = "/qa-raw-delivery.html";
+async function openRawTab(context: BrowserContext): Promise<Page> {
+  const raw = await context.newPage();
+  await raw.route("**" + RAW_PAGE, route => route.fulfill({ status: 200, contentType: "text/html", body: "<!doctype html><title>raw delivery</title>" }));
+  await raw.goto(RAW_PAGE);
+  return raw;
+}
 const DASHBOARD_READS: readonly string[] = TRANSITION_SCENARIOS.H2_LATE_LOGOUT_DASHBOARD_READS;
 const LOCK_KEY = "erp_pos_session:erp-qa.localhost";   // the name AuthService gives its lock: the marker key of the host
 test.use(BARRIER_USE);
@@ -135,10 +143,13 @@ test("@no-write H-2 a login in another tab while a logout is still unanswered su
   await dashboardReady(page, traffic);                     // the initial reads of A's dashboard ended successfully: nothing of A is still travelling when it logs out
   const old = await browserSession(page);
   expect(old).not.toBeNull();
+  const raw = await openRawTab(context);
   const holdLogout = barrier.arm("POST", LOGOUT, "headers");
-  await closeFromMenu(page);
+  // Reproduce delivery outside the app's coordinator, as in the raw-browser R-15 control above.
+  await startRawLogout(raw, old!);
   expect((await holdLogout.arrived).status, "the server revoked the old session; its answer is held").toBe(204);
   expect(await status("/api/v1/auth/me", old!)).toBe(401);
+  await closeFromMenu(page);
   const other = await context.newPage();
   const otherTraffic = new PageTraffic(other, "B");
   await other.goto("/login");
@@ -178,11 +189,13 @@ test("@no-write H-2 regression: a late logout answer deletes the cookie while th
     expect(old).not.toBeNull();
     // 2. Its logout: the server revokes the session; the answer (`Max-Age=0`) is held.
     //    The guard's evidence about THIS logout is armed first, before the operation that creates it, so the event of its answer cannot be missed.
-    const logout = transition.expectLogout(page);
+    const raw = await openRawTab(context);
+    const logout = transition.expectLogout(raw);
     const holdLogout = barrier.arm("POST", LOGOUT, "headers");
-    await closeFromMenu(page);
+    await startRawLogout(raw, old!);
     const logoutStatus = (await holdLogout.arrived).status;
     expect(await status(ME_PATH, old!), "the server revoked the old session").toBe(401);
+    await closeFromMenu(page);
     // 3. Tab B logs in. The FIRST `auth/me` of the new session is the layout's verification (the roleGuard does not verify for /dashboard): while it is held
     //    the dashboard does not exist. Provenance is shown by states (tab, dashboard present or not, `auth/me` created by each tab, reads created), not by order alone.
     const other = await context.newPage();
@@ -255,45 +268,31 @@ test("@no-write H-2 login and logout contend for the session lock across tabs: t
     await expect(page).toHaveURL(/\/dashboard$/);
     const old = await browserSession(page);
     expect(old).not.toBeNull();
-    // Another tab holds the session lock: every marker change of the two tabs queues behind it, in the order requested.
-    const owner = await context.newPage();
-    await owner.goto("/login");
-    await owner.evaluate(lock => new Promise<void>(held => { void navigator.locks.request(lock, { mode: "exclusive" }, () => { held(); return new Promise<never>(() => undefined); }); }), LOCK_KEY);
+    const serverLogins = () => barrier.forwarded.filter(entry => entry === `POST ${LOGIN}`).length;   // the ledger belongs to the worker: compare, never count absolutely
+    const loginsAtClosure = serverLogins();
     const holdLogout = barrier.arm("POST", LOGOUT, "headers");
-    await closeFromMenu(page);                             // 1st request of the queue: remove the marker of the closing session
+    await closeFromMenu(page);
     expect((await holdLogout.arrived).status, "the server revoked the old session; its answer is held").toBe(204);
-    await expect.poll(() => waitingForLock(owner)).toBe(1);
     const other = await context.newPage();
     await other.goto("/login");
     await expect(other.getByLabel("Usuario o Email")).toBeVisible();
     await fillLogin(other, who);
     const holdLogin = barrier.arm("POST", LOGIN, "headers");
     await submitLogin(other);
-    const second = asSession(await holdLogin.arrived);     // the server committed a session of another identity
-    holdLogin.release();                                   // its cookie lands in the shared jar; its commit queues behind the closure (2nd request)
-    await expect.poll(() => waitingForLock(owner)).toBe(2);
+    await expect.poll(() => waitingForLock(other)).toBeGreaterThan(0);
+    expect(serverLogins() - loginsAtClosure, "the explicit login waits for the old cookie mutation: no login reached the server while the closure owns the lock").toBe(0);
     expect(await jarSize(context)).toBe(1);
-    await owner.close();                                   // the lock is released: the queue runs in order
-    await page.evaluate(key => navigator.locks.request(key, () => true), LOCK_KEY);   // FIFO: everything queued before this has run
-    // The closure came first, so the login commit found a closing browser: nothing was installed anywhere.
-    expect(await marker(other), "the other identity's login was not installed").toBeNull();
-    await expect(other.locator("app-dashboard")).toHaveCount(0);
+    expect(await marker(other), "no identity was installed while the closure owned the lock").toBeNull();
     await expect(page.locator("app-dashboard")).toHaveCount(0);
-    expect(await status("/api/v1/auth/me", second), "the other identity's session is live on the server").toBe(200);
-    // A fresh tab sees a credential no explicit action adopted: it asks, whose browser is this, and shows nothing protected.
-    await other.reload();
-    await expect(other.locator("[data-identity-confirmation]")).toBeVisible();
-    await expect(other.locator("[data-identity-user]")).toContainText(who.usernameOrEmail);
-    await expect(other.locator("app-dashboard")).toHaveCount(0);
-    expect(await marker(other)).toBeNull();
-    holdLogout.release();                                  // the old answer, `Max-Age=0`, arrives now
-    await expect.poll(() => jarSize(context), { message: "the late answer deleted the other identity's cookie locally" }).toBe(0);
-    expect(await status("/api/v1/auth/me", second), "the old logout never ended the other session").toBe(200);
-    await other.getByRole("button", { name: /Continuar como/ }).click();   // an explicit adoption of a credential that is gone
-    await expect(other.locator("app-dashboard")).toHaveCount(0);
-    await expect(other).toHaveURL(/\/login$/);
-    expect(await marker(other)).toBeNull();
-    expect(await meFromBrowser(other)).toBe(401);
+    holdLogout.release();
+    const second = asSession(await holdLogin.arrived);
+    expect(await jarSize(context), "the closure's deletion arrived before the new cookie").toBe(0);
+    holdLogin.release();
+    await expect.poll(() => jarSize(context)).toBe(1);
+    expect(await status("/api/v1/auth/me", old!), "the closed session remains rejected").toBe(401);
+    expect(await status("/api/v1/auth/me", second), "the old logout never ended the other identity's session").toBe(200);
+    await expect(page.locator("app-dashboard")).toHaveCount(0);
+    await expect(page).toHaveURL(/\/login$/);
     await revokeSession(second);
   } finally { relaxed.forbidden = false; relaxed.reads = false; }
   expect(businessWrites(barrier)).toEqual([]);

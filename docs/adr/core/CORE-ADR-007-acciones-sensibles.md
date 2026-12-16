@@ -1,5 +1,9 @@
 # CORE-ADR-007 · Sesiones propias, comprobación contextual y conservación de productos
 
+Actualización de SEC-CREDENTIAL-1 para el candidato local. F2 alternativa A conserva la comprobación contextual de contraseña para el perfil tributario y D6, sin cookie, rotación ni renovación de TTL. El cierre efectivo de otras sesiones propias crea una única sucesora y termina la predecesora en la misma transacción que el evento. Un no-op conserva la sesión. El cambio propio actualiza el hash Argon2id y la versión, termina las otras sesiones e incorpora sucesora y auditoría en una única transacción. El KDF queda fuera de locks y conexiones. La conciliación de cierres usa el mismo UUID verificado, acción y digest. La diferencia de ASVS 7.2.4 para comprobaciones contextuales y rechazos sin rotación queda en PREPROD-GATE-1. [Corte y recuperación V33](../../deployment/SESSION_CUTOVER_RUNBOOK.md).
+
+El registro siguiente documenta el cierre histórico de SEC-SESSION-2.
+
 Fecha 2026-12-14. Integrado el 2026-12-15 mediante PR #102, squash cff0e44238ce424c9bd97dc446e59ed981ed885f. Complementa CORE-ADR-005 y CORE-ADR-006. CLOSED_WITH_ACCEPTED_RESIDUAL para integración y cierre técnico. No habilita despliegue.
 
 ## Decisiones

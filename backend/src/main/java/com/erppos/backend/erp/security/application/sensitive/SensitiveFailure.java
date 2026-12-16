@@ -19,6 +19,9 @@ public final class SensitiveFailure extends RuntimeException {
     public static SensitiveFailure throttled(long seconds) {
         return new SensitiveFailure(429, "SENSITIVE_VERIFICATION_THROTTLED", seconds, false);
     }
+    public static SensitiveFailure sessionQuota(long seconds) {
+        return new SensitiveFailure(429, "SESSION_QUOTA_EXCEEDED", Math.max(1, seconds), false);
+    }
     public static SensitiveFailure unavailable(boolean unknown) {
         return new SensitiveFailure(503, unknown ? "SENSITIVE_RESULT_UNKNOWN" :
                 "SENSITIVE_VERIFICATION_UNAVAILABLE", 0, unknown);
