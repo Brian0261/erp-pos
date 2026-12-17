@@ -3,11 +3,11 @@
 Fecha: 2026-12-16. Base: `d2297bf043b07d8e62bf72e74f082d727f1c883c` (`master`). Rama de trabajo: `feat/comm-recovery-2`.
 Alcance: aislamiento fiscal fail-closed (B1), supervisión de cajas R0/R1 y cierre administrativo W1 con V34 (B2), UX en `/caja`, POS y facturación (B3), nota interna DP-3, etiquetas de conciliación del reporte de caja, QA integral (B4), documentación y la revisión focal L0 previa a la publicación (accesos fiscales del menú y de las pantallas de configuración, fallo de la lectura de capacidad en el POS, runbook de arqueo y devoluciones).
 Fuera de alcance (sin cambios): Auth/guards, Storefront, MFA, FISCAL-RECOVERY-1, proveedores fiscales, workflows, protecciones, infraestructura y cualquier migración distinta de V34.
-Resultado: ver «Veredicto». No es CLOSED, no autoriza producción y no declara conformidad ASVS/NIST.
+Resultado: ver «Veredicto» y «Cierre». CLOSED_WITH_ACCEPTED_RESIDUAL el 2026-12-17; no autoriza producción y no declara conformidad ASVS/NIST.
 
 ## Veredicto
 
-`READY_FOR_COMMIT` del candidato (código, pruebas y documentación) tras la revisión focal L0 del 2026-12-16, sujeto a las autorizaciones Git que da el usuario por separado. **No es CLOSED**: faltan la CI oficial con los cuatro required checks, la integración y PREPROD-GATE-1. Ningún resultado de este documento acredita producción.
+Veredicto histórico del Build y de L0 (2026-12-16, conservado): `READY_FOR_COMMIT` del candidato, sujeto a las autorizaciones Git por separado. El estado final está en «Cierre»: el candidato se integró tras corregir tres incidentes y la CI oficial. Ningún resultado de este documento acredita producción.
 
 | Lote | Resultado | Evidencia principal |
 | --- | --- | --- |
@@ -164,6 +164,16 @@ La CI oficial del commit `a58e463` (run `49985171968`, job `frontend` `154075496
 - **Recuentos reales:** `tsc` de especificaciones y de aplicación sin errores; Vitest completo en una pasada **68 archivos, 1.406 pruebas, 0 fallos, 0 errores no gestionados** (1.402 + 4 nuevas). No se repitieron backend, V34, la prueba de auditoría, Commercial, campañas C3 ni mutaciones; la CI oficial valida el candidato completo.
 - **Evidencia histórica conservada:** los fallos de la CI de `09ebc02` (run `49981971207`) y de `a58e463` (run `49985171968`) no se ocultan ni se sustituyen.
 - **Riesgo residual:** otros helpers con presupuestos por turnos o tiempo (no auditados fuera de `coordinatedRequest`) podrían tener el mismo patrón; no se amplía el alcance, queda para MAINT-QUALITY-1.
+
+## Cierre (2026-12-17)
+
+- **Integración técnica:** [PR #106](https://github.com/Brian0261/erp-pos/pull/106), squash `cca3b09e4cb2062ce55ed69dba19187806bc0d59` (padre `d2297bf043b07d8e62bf72e74f082d727f1c883c`, árbol `d03f5020894aef00eabc85e623e5186c284586fc`, idéntico al árbol del head validado `e04092b350c5c31ae4eb1f80a1989175ec7f30a1`). Commits del PR: `38fd89f` (implementación), `09ebc02` (V34), `a58e463` (prueba de auditoría), `e04092b` (helper de coordinación). Sin tag, sin eliminación de ramas ni worktrees, sin bypass de administrador ni auto-merge.
+- **CI premerge del head final** ([run](https://github.com/Brian0261/erp-pos/actions/runs/49989860166)): backend 1.355 pruebas (0 fallos, 0 errores, 0 omitidas; `CashCloseAttributionMigrationTest` 3/3, `CashRegisterSupervisionIntegrationTest` 12/12, `AuthAuditLoggingIntegrationTest` 2/2), frontend (Vitest 68 archivos / 1.406 pruebas, Nginx 38, series 6, nota interna 6, autopruebas, foco crítico), e2e-auth (5 PASS / setup 1 / Safety 36 / hipótesis 19), e2e-commercial (12/12 con el E2E 8 de cierre administrativo W1, aislamiento y limpieza PASS) y Qodana sin problemas nuevos.
+- **CI técnica posmerge** ([run](https://github.com/Brian0261/erp-pos/actions/runs/49991219520)): los cuatro required checks PASS con la misma ejecución efectiva y recuentos.
+- **Revisión:** Codex revisó el PR al abrirse (`38fd89f`) con un único hallazgo P2, corregido en `09ebc02`; el hilo se respondió con la evidencia y se resolvió; no hubo nuevos hallazgos materiales ni conversaciones pendientes. Codex no volvió a revisar los commits posteriores (solo se dispara al abrir el PR): no se afirma una revisión de Codex sobre el head final.
+- **Incidentes previos a la integración (evidencia histórica conservada):** P2 de V34 (corregido en `09ebc02`); fallo de la CI de `09ebc02` por la prueba de auditoría ([run](https://github.com/Brian0261/erp-pos/actions/runs/49981971207)); fallo de la CI de `a58e463` por el helper de coordinación ([run](https://github.com/Brian0261/erp-pos/actions/runs/49985171968)). Ninguno modificó código productivo de Auth ni de layout y ninguno se resolvió con un rerun.
+- **Evidencia no repetida tras cada corrección** (por alcance, con la CI oficial como validación del candidato completo): Commercial y Auth locales, campañas C3 y mutaciones de L0.
+- **Estados que se conservan:** C3-B **FAIL — ACCEPTED_RESIDUAL_FOR_INTEGRATION**, C3-A pendiente de validación concluyente, y todas las obligaciones de PREPROD-GATE-1 (véase [CURRENT_STATUS](../ai/CURRENT_STATUS.md)).
 
 ## Mutaciones focales
 
