@@ -190,7 +190,7 @@ Alcance: piloto en la papelería del propietario, unas 5–6 personas, perímetr
 
 ### V34 · corte, recuperación y vuelta atrás
 
-1. V34 es aditiva (`closed_by_user_id`, `close_mode`, `close_reason`, clave foránea, CHECK y disparador de inmutabilidad) y compatible con V1–V33. Sin relleno: las cajas cerradas antes de V34 conservan atribución nula y la interfaz las muestra como «autoría no registrada». El código anterior ignora las columnas y sus cierres (atribución nula) cumplen el CHECK.
+1. V34 es aditiva (`closed_by_user_id`, `close_mode`, `close_reason`, clave foránea, CHECK y disparador de inmutabilidad) y compatible con V1–V33. Sin relleno: las cajas cerradas antes de V34 conservan atribución nula y la interfaz las muestra como «autoría no registrada». El código anterior ignora las columnas y sus cierres (atribución nula) cumplen el CHECK. La restricción se evalúa con `IS TRUE`: solo se admiten los tres formatos completos (tres campos nulos, cierre propio y cierre administrativo) y cualquier atribución parcial se rechaza con SQLSTATE 23514. **Antes del piloto es obligatorio excluir los escritores antiguos** (instancias de la versión anterior) para que ningún cierre posterior a V34 quede sin atribución.
 2. Incluir V34 en el ensayo de corte y recuperación de PREPROD-GATE-1: respaldo previo, migración con la identidad del migrador, comprobación de una caja abierta durante el corte, cierre ordinario y administrativo posteriores y restauración de la copia.
 3. Vuelta atrás manual (solo bajo autorización, tras detener las escrituras de caja y exportar el contenido de las tres columnas, porque su borrado elimina la atribución de los cierres administrativos):
 

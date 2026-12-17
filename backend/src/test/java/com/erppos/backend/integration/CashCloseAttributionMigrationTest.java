@@ -89,6 +89,79 @@ class CashCloseAttributionMigrationTest {
         }
     }
 
+    /**
+     * P2 review of PR #106: a CHECK is also satisfied when its expression is UNKNOWN, so NULL in one of the three attribution columns
+     * could slip through the owner and administrative branches. Every combination of the three columns is exercised here, as an INSERT and as
+     * an OPEN to CLOSED UPDATE (never as an update of an already CLOSED row, where the immutability trigger would answer first), and only the
+     * three legitimate shapes may be stored. A rejection must come from the CHECK itself and leave the previous row untouched.
+     */
+    @Test void onlyTheThreeLegitimateAttributionShapesSatisfyTheCheckForEveryNullCombination() throws Exception {
+        try (var postgres = new PostgreSQLContainer<>("postgres:16-alpine")) {
+            postgres.start(); migrate(postgres, "34");
+            try (Connection connection = connect(postgres); Statement s = connection.createStatement()) {
+                UUID other = user(s, "mx_other");
+
+                // The three combinations reported by the review, spelled out.
+                UUID owner = user(s, "mx_owner");
+                UUID ownerB = user(s, "mx_ob"), ownerC = user(s, "mx_oc");
+                long openA = cash(s, owner, "OPEN"), openB = cash(s, ownerB, "OPEN"), openC = cash(s, ownerC, "OPEN");
+                assertAll("the three combinations reported by the review (one fresh OPEN session each)",
+                        () -> expectCheck(s, closeUpdate(openA, "OWNER", null, null)),                  // OWNER without who closed
+                        () -> expectCheck(s, closeUpdate(openB, null, ownerB, null)),                   // closer informed, no mode, no reason
+                        () -> expectCheck(s, closeUpdate(openC, null, other, "'" + REASON + "'")));     // closer and reason informed, no mode
+                for (long untouched : new long[] {openA, openB, openC}) {
+                    assertEquals(1, count(s, "select count(*) from cash_register_sessions where id=" + untouched + " and status='OPEN' and closed_at is null and close_mode is null and closed_by_user_id is null and close_reason is null"),
+                            "rejected updates leave the previous row intact");
+                }
+                assertAll("the same combinations as INSERT",
+                        () -> expectCheck(s, insertClosed(owner, "OWNER", null, null)),
+                        () -> expectCheck(s, insertClosed(owner, null, owner, null)),
+                        () -> expectCheck(s, insertClosed(owner, null, other, "'" + REASON + "'")));
+                assertEquals(1, count(s, "select count(*) from cash_register_sessions where opened_by_user_id='" + owner + "'"), "rejected inserts store nothing");
+
+                // Exhaustive lattice: mode x closer x reason, for OPEN to CLOSED updates, CLOSED inserts and OPEN inserts.
+                String[] modes = {null, "OWNER", "ADMINISTRATIVE"};
+                String[] closers = {"none", "opener", "other"};
+                String[] reasons = {null, "'" + REASON + "'"};
+                int accepted = 0;
+                for (String mode : modes) for (String closer : closers) for (String reason : reasons) {
+                    boolean legitimate = (mode == null && closer.equals("none") && reason == null)
+                            || ("OWNER".equals(mode) && closer.equals("opener") && reason == null)
+                            || ("ADMINISTRATIVE".equals(mode) && closer.equals("other") && reason != null);
+                    String label = mode + "/" + closer + "/" + reason;
+                    UUID opener = user(s, "mx_op");
+                    UUID by = closer.equals("none") ? null : closer.equals("opener") ? opener : other;
+                    long cash = cash(s, opener, "OPEN");
+                    String update = closeUpdate(cash, mode, by, reason);
+                    if (legitimate) {
+                        accepted++;
+                        assertEquals(1, s.executeUpdate(update), label);
+                        assertEquals("CLOSED", text(s, "select status from cash_register_sessions where id=" + cash), label);
+                    } else {
+                        expectCheck(s, update);
+                        assertEquals(1, count(s, "select count(*) from cash_register_sessions where id=" + cash + " and status='OPEN' and close_mode is null and closed_by_user_id is null and close_reason is null"), label);
+                    }
+                    UUID inserter = user(s, "mx_in");
+                    UUID insertBy = closer.equals("none") ? null : closer.equals("opener") ? inserter : other;
+                    String insert = insertClosed(inserter, mode, insertBy, reason);
+                    if (legitimate) {
+                        assertEquals(1, s.executeUpdate(insert), label);
+                    } else {
+                        expectCheck(s, insert);
+                        assertEquals(0, count(s, "select count(*) from cash_register_sessions where opened_by_user_id='" + inserter + "'"), label);
+                    }
+                    // An OPEN session carries no attribution at all.
+                    boolean allNull = mode == null && closer.equals("none") && reason == null;
+                    UUID openInserter = user(s, "mx_oi");
+                    String openInsert = "insert into cash_register_sessions(opened_by_user_id,opened_at,opening_amount,status,close_mode,closed_by_user_id,close_reason) values('%s',now(),0,'OPEN',%s,%s,%s)"
+                            .formatted(openInserter, literal(mode), closer.equals("none") ? "null" : "'" + (closer.equals("opener") ? openInserter : other) + "'", reason == null ? "null" : reason);
+                    if (allNull) assertEquals(1, s.executeUpdate(openInsert), label); else expectCheck(s, openInsert);
+                }
+                assertEquals(3, accepted, "exactly the historical, the owner and the administrative shapes");
+            }
+        }
+    }
+
     @Test void rollbackScriptIsRehearsableAndTheMigrationCanBeAppliedAgain() throws Exception {
         try (var postgres = new PostgreSQLContainer<>("postgres:16-alpine")) {
             postgres.start(); migrate(postgres, "34");
@@ -111,6 +184,26 @@ class CashCloseAttributionMigrationTest {
                 assertEquals(1, count(s, "select count(*) from cash_register_sessions where close_mode is null and closed_by_user_id is null"), "re-applied V34 does not infer authorship");
             }
         }
+    }
+
+    private String closeUpdate(long cash, String mode, UUID by, String reasonLiteral) {
+        return "update cash_register_sessions set status='CLOSED', closed_at=now(), close_mode=%s, closed_by_user_id=%s, close_reason=%s where id=%d"
+                .formatted(literal(mode), by == null ? "null" : "'" + by + "'", reasonLiteral == null ? "null" : reasonLiteral, cash);
+    }
+
+    private String insertClosed(UUID opener, String mode, UUID by, String reasonLiteral) {
+        return "insert into cash_register_sessions(opened_by_user_id,opened_at,closed_at,opening_amount,counted_amount,expected_cash_amount,difference_amount,status,close_mode,closed_by_user_id,close_reason) values('%s',now()-interval '2 days',now(),10,10,10,0,'CLOSED',%s,%s,%s)"
+                .formatted(opener, literal(mode), by == null ? "null" : "'" + by + "'", reasonLiteral == null ? "null" : reasonLiteral);
+    }
+
+    private String literal(String value) { return value == null ? "null" : "'" + value + "'"; }
+
+    /** The CHECK itself must answer: SQLSTATE 23514 naming the constraint, and not the immutability trigger. */
+    private void expectCheck(Statement s, String sql) {
+        SQLException ex = assertThrows(SQLException.class, () -> s.executeUpdate(sql), sql);
+        assertEquals("23514", ex.getSQLState(), sql + " -> " + ex.getMessage());
+        assertTrue(ex.getMessage().contains("chk_cash_register_close_attribution"), "rejected by the CHECK: " + ex.getMessage());
+        assertFalse(ex.getMessage().contains("immutable"), "not by the immutability trigger: " + ex.getMessage());
     }
 
     private String administrative(long cash, UUID by, String reasonLiteral) {

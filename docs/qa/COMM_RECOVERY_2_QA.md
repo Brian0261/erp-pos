@@ -12,10 +12,10 @@ Resultado: ver «Veredicto». No es CLOSED, no autoriza producción y no declara
 | Lote | Resultado | Evidencia principal |
 | --- | --- | --- |
 | B1 aislamiento fiscal | PASS | `FiscalIssuanceGateTest` (30), `FiscalIssuanceIsolationIntegrationTest` (6), mutaciones M3 y M4, E2E fiscal simulado de `qa` |
-| B2 supervisión, W1 y V34 | PASS | `CashRegisterSupervisionIntegrationTest` (12), `CashCloseAttributionMigrationTest` (2), mutaciones M1, M2, M5 y M6, E2E 8 |
+| B2 supervisión, W1 y V34 | PASS | `CashRegisterSupervisionIntegrationTest` (12), `CashCloseAttributionMigrationTest` (3, incluida la corrección P2), mutaciones M1, M2, M5 y M6, E2E 8 |
 | B3 UX/UI | PASS | Vitest 67 archivos / 1.402 pruebas, foco crítico 52, foco completo 264, PDF A4/80/58 revisados |
 | L0 revisión focal | PASS | Accesos fiscales corregidos (menú y avisos), fallo de capacidad en el POS caracterizado, runbook de arqueo y devoluciones ampliado, H16 BAJA confirmado; ver «Revisión focal L0» |
-| B4 QA integral | PASS | backend 1.353, Auth, Commercial 12/12, autopruebas 263, Nginx 38 |
+| B4 QA integral | PASS | backend 1.354, Auth, Commercial 12/12, autopruebas 263, Nginx 38 |
 
 ## Decisiones del propietario que gobiernan la validación
 
@@ -39,7 +39,7 @@ Resultado: ver «Veredicto». No es CLOSED, no autoriza producción y no declara
 | G10 | Un único ganador OPEN→CLOSED, sin doble cierre ni doble atribución, también frente al cierre del propietario y al checkout | `twoConcurrentAdministrativeClosesHaveASingleWinnerAndASingleAttribution`, `ownerCloseAndAdministrativeCloseRaceForTheSingleOpenToClosedTransition`, `checkoutAndAdministrativeCloseQueuedOnTheSameCashLockStayConsistentInEitherOrder` |
 | G11 | La denegación nunca espera el bloqueo de la caja; la sesión revocada no cierra nada y el actor es siempre el propietario de la sesión | `deniedAdministrativeCloseNeverWaitsForTheCashRowLock`, `aRevokedSessionCannotCloseAnythingAndTheActorIsAlwaysTheSessionsOwner` |
 | G12 | Preparación sobre caja cerrada: no ejecutable, anulación rechazada sin doble efecto, cancelable | `preparedOperationOnAClosedCashIsNotExecutableAndVoidIsRefusedWithoutDoubleEffects`, E2E 8 |
-| G13 | V34 aditiva: `closed_by_user_id`, `close_mode`, `close_reason`, restricción de atribución y trigger; sin autoría histórica inventada | `CashCloseAttributionMigrationTest`, `historicalClosedCashKeepsUnknownAuthorshipAndIsNotCloseableAgain` |
+| G13 | V34 aditiva: `closed_by_user_id`, `close_mode`, `close_reason`, restricción de atribución y trigger; sin autoría histórica inventada | `CashCloseAttributionMigrationTest` (incluida `onlyTheThreeLegitimateAttributionShapesSatisfyTheCheckForEveryNullCombination`), `historicalClosedCashKeepsUnknownAuthorshipAndIsNotCloseableAgain` |
 | G14 | R0/R1: acceso restringido, paginado, orden estable, `no-store`, solo lectura, sin snapshots ni datos de cliente | `supervisionReadsAreRestrictedPaginatedStableAndReadOnly`, `operationsOfASelectedCashExposeOnlyPresentationDataAndDeclareTheirCoverage` |
 | G15 | UI: estados Abierta, Cerrada, Cierre en curso, Cierre confirmado, Resultado incierto, Error de autorización y Contención; la consulta posterior a un resultado incierto nunca ejecuta otro cierre | `cash-supervision.component.spec.ts` (35), `cash-register-page.supervision.spec.ts` (5), `cash-close-outcome.spec.ts` |
 | G16 | POS/facturación: capacidad desconocida, inválida o DISABLED no ofrece emisión integrada ni acciones fiscales mutables; las lecturas autorizadas se conservan; no se muestra DRAFT como comprobante oficial | `fiscal-issuance.service.spec.ts` (22), `pos-fiscal-isolation.spec.ts` (6), `billing-fiscal-isolation.spec.ts` (3), `sale-operation-recovery.fiscal.spec.ts` (4), `sale-detail-page.component.spec.ts` |
@@ -56,7 +56,7 @@ Todas las ejecuciones sobre árbol de trabajo con CRLF, sintéticas y aisladas, 
 
 | Control | Resultado | Notas |
 | --- | --- | --- |
-| Backend `mvnw.cmd -o clean verify` con PostgreSQL 16 | **1.353 pruebas, 0 fallos, 0 errores, 0 omitidas**, BUILD SUCCESS, 381 s | Antes del cambio: 1.299. Las líneas `ERROR` del log pertenecen a pruebas negativas de migración y de excepción no controlada, no a fallos |
+| Backend `mvnw.cmd -o clean verify` con PostgreSQL 16 | **1.354 pruebas, 0 fallos, 0 errores, 0 omitidas**, BUILD SUCCESS, 336 s (1.353 en el Build, 381 s; +1 prueba de la corrección P2 de V34) | Antes del cambio: 1.299. Las líneas `ERROR` del log pertenecen a pruebas negativas de migración y de excepción no controlada, no a fallos |
 | `tsc -p tsconfig.app.json` y `tsc -p tsconfig.spec.json` | sin errores | |
 | Vitest completo | **67 archivos, 1.402 pruebas, 0 fallos** | Antes: 1.313 (1.401 al final del Build). Una especificación histórica monta la ruta real `/pos`: `layout.component.spec.ts` acusa ahora la lectura GET de capacidad y gana una prueba nueva de menú. Es el único cambio a una prueba histórica de Vitest |
 | Build de producción | OK | Solo las advertencias preexistentes de `pdfmake` («not ESM») |
@@ -131,6 +131,16 @@ Rutas que pueden modificar una caja cerrada (inspección repetida): el alta de v
 - Pruebas históricas modificadas por identidad (títulos intactos): `note-presentation.spec.ts`, `layout.component.spec.ts` (lectura de capacidad y una prueba nueva de menú), `qa-toolchain.test.mjs` (11→12 escenarios), `zoneless-mutation-notifications` y `billing-series-concurrency` (lectura de capacidad simulada). Los dos escenarios nuevos de L0 se añadieron al inventario focal escrito a mano.
 - Mutaciones: diez (M1–M6, FM1–FM4), originales restaurados y verificados por SHA-256, ninguna por compilación.
 - Copia frente a candidato: tras las correcciones de L0 el gate Commercial se repitió sobre una copia verificada archivo a archivo del candidato final (resultado en la tabla de resultados). El gate Auth del Build no se repitió: L0 no toca Auth, sesiones, guards ni interceptores y el cambio del shell lo cubren `layout.component.spec.ts` (28), el foco y la CI oficial sobre el SHA publicado.
+
+## Corrección del hallazgo P2 de V34 (revisión de Codex del PR #106)
+
+La revisión automática del PR #106 señaló que `chk_cash_register_close_attribution` aceptaba atribuciones parciales: un `CHECK` también admite `UNKNOWN`, de modo que un NULL en uno de los tres campos dejaba la rama de cierre propio o administrativo en `UNKNOWN`. Confirmado en PostgreSQL 16 desechable con el CHECK literal publicado. Ninguna ruta de la aplicación producía esas filas (el cierre escribe siempre los tres campos), pero la restricción no garantizaba lo que prometía y el disparador volvía inmutable cualquier fila parcial. El defecto se introdujo en el Build de esta fase y no afecta a ninguna fase integrada.
+
+- **Corrección:** `V34__cash_close_attribution.sql` envuelve la expresión completa con `IS TRUE`; solo se admiten los tres formatos completos (tres campos nulos, cierre propio y cierre administrativo). No hay V35, V1–V33 no cambian, la clave foránea, el motivo y el disparador son los mismos. V34 no está integrada en `master` y no se aplicó a ningún entorno persistente (la pila local del propietario no se ejecuta desde 2026-11-19), por lo que no hay checksum que reparar.
+- **Rojo:** con la V34 publicada, la nueva prueba `onlyTheThreeLegitimateAttributionShapesSatisfyTheCheckForEveryNullCombination` falla en las tres combinaciones (CLOSED con OWNER sin quien cierra; CLOSED con quien cierra y modo nulo sin motivo; CLOSED con quien cierra y motivo y modo nulo): «Expected java.sql.SQLException to be thrown, but nothing was thrown».
+- **Verde:** con la corrección, las tres se rechazan con SQLSTATE 23514 nombrando el CHECK (no el disparador de inmutabilidad), tanto como `UPDATE` OPEN→CLOSED como `INSERT`, y la fila previa queda intacta. La prueba recorre además el retículo completo modo × quien cierra × motivo (18 combinaciones, además de las inserciones OPEN): se aceptan exactamente tres formatos. Las dos pruebas existentes (V33→V34, históricos, cierre propio y administrativo, motivo, FK, inmutabilidad, rollback y reaplicación) pasan sin cambios.
+- **Backend:** `clean verify` completo sobre el candidato corregido: 1.354 pruebas, 0 fallos, 0 errores, 0 omitidas, BUILD SUCCESS, 336 s (1.353 del Build más la prueba nueva).
+- **Evidencia reutilizada** (el cambio solo toca V34 y su prueba): Vitest 1.402, `tsc`, build, Nginx 38, foco crítico 52 y completo 264, series 6, nota interna 6, Auth y Commercial 12/12 del candidato anterior, mutaciones. **Evidencia nueva:** rojo/verde de migración y backend completo. La CI oficial valida el nuevo candidato completo.
 
 ## Mutaciones focales
 
