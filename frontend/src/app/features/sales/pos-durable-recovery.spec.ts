@@ -20,6 +20,7 @@ import { SalesService } from "./data/sales.service";
 import { CashRegisterResponse, SaleResponse } from "./data/sales.models";
 import { PosPageComponent } from "./pos-page.component";
 import { createOperationDouble, preparedOperation } from "./testing/sale-operation-double";
+import { fiscalIssuanceProvider } from "../billing/testing/fiscal-issuance-double";
 
 describe("A durable POS recovery", () => {
   let fixture: ReturnType<typeof TestBed.createComponent<PosPageComponent>>, page: PosPageComponent;
@@ -65,7 +66,7 @@ describe("A durable POS recovery", () => {
     confirm = { confirm: vi.fn<ConfirmDialogService["confirm"]>().mockReturnValue(Promise.resolve(true)) };
     cashApi = { current: () => of({ id: 7, status: "OPEN" }),
       getById: vi.fn<CashRegisterService["getById"]>().mockReturnValue(of({ id: 7, status: "OPEN" } as unknown as CashRegisterResponse)) };
-    await TestBed.configureTestingModule({ imports: [PosPageComponent], providers: [provideZonelessChangeDetection(), provideRouter([]), provideHttpClient(), provideHttpClientTesting(),
+    await TestBed.configureTestingModule({ imports: [PosPageComponent], providers: [provideZonelessChangeDetection(), provideRouter([]), provideHttpClient(), provideHttpClientTesting(), fiscalIssuanceProvider(),
       { provide: AuthService, useValue: auth },
       { provide: SaleOperationsService, useValue: operations }, { provide: SalesService, useValue: sales },
       { provide: WarehouseService, useValue: { list: () => of([{ id: 1, active: true, name: "Synthetic", code: "QA" }]) } },

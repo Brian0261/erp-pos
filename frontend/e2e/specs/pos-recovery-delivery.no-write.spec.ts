@@ -72,6 +72,7 @@ async function setup(page:Page) {
       }
       unexpected.push(request.method()+" "+p);return route.abort();
     }
+    if(p.endsWith("/billing/issuance-status"))return route.fulfill({json:{mode:"SIMULATION"}}); // COMM-RECOVERY-2: capability read of the POS route (local/qa profile)
     reads.push(p+url.search);
     if(p.endsWith("/auth/me")){if(verificationArmed){verificationStarted();await verificationHeld;}return route.fulfill({headers:ME_HEADERS,json:{id:"synthetic-owner",username:"qa.pos",email:"qa@example.invalid",roles:["CAJERO"]}});}
     if(p.endsWith("/warehouses"))return route.fulfill({json:[{id:1,code:"SYN",name:"Tienda sintética",active:true,type:"STORE"}]});

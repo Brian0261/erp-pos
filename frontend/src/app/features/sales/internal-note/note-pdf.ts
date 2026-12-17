@@ -141,6 +141,7 @@ export function noteDefinition(note: InternalNote, format: NoteFormat, logo: str
         section: [
           {image:logo,fit:[format === "ticket58" ? 110 : 128,48],alignment:"center",margin:[0,0,0,7]},
           {text:NOTE_CONFIG.heading,margin:[0,5,0,2]}, {text:note.number,fontSize:11},
+          {text:NOTE_CONFIG.legend,fontSize:8,margin:[0,3,0,2]},
           ...(cancelled ? [{text:"ANULADA",margin:[0,4,0,4]} as Content] : []),
           ...(count > 1 ? [{text:`${section ? 'Continuación · ' : ''}${section+1} / ${count}`,fontSize:8,margin:[0,4,0,4]} as Content] : []),
           ...(cancelled && note.voidedDate ? [{text:`Anulada: ${note.voidedDate}`,fontSize:8}] : []),
@@ -168,14 +169,14 @@ export function noteDefinition(note: InternalNote, format: NoteFormat, logo: str
     && note.lines.every(line=>line.name.length<=80 && !line.source && !longNumber(line)) ? 420-(note.lines.length-1)*21 : 0;
   return { ...common,pageSize:{width:p.width,height:p.height},pageMargins:[p.margin,p.margin,p.margin,p.margin],
     pageBreakBefore:node=>{if(node.id?.startsWith('a4.corner.'))anchors.set(node.id,{...node.startPosition});return false;},
-    header: page => page > 1 ? {text:`${NOTE_CONFIG.heading} · ${note.number} · ${status}`,fontSize:8.5,margin:[p.margin,16,p.margin,0]} : null,
+    header: page => page > 1 ? {text:`${NOTE_CONFIG.heading} · ${note.number} · ${status} · ${NOTE_CONFIG.legend}`,fontSize:8.5,margin:[p.margin,16,p.margin,0]} : null,
     footer:(page,pages)=>({text:`${cancelled ? 'ANULADA · ' : ''}Página ${page} de ${pages}`,fontSize:8.5,alignment:'center',margin:[p.margin,16,p.margin,0]}),
     content:[
       {columns:[{width:'*',stack:[
         // Compensate for the approved image's white surround without changing its pixels.
         {image:logo,fit:[240,120],margin:[-30,-15,0,-20]},...(NOTE_CONFIG.contact?[{text:NOTE_CONFIG.contact,fontSize:8}]:[])]},
         {width:210,stack:[cornerAnchor('identity.start'),{table:{widths:[188.4],body:[[{stack:[{text:NOTE_CONFIG.heading,fontSize:11,margin:[0,4,0,12]},
-          {text:note.number,fontSize:13,margin:[0,0,0,10]},{text:status,fontSize:9}],alignment:'center'}]]},
+          {text:note.number,fontSize:13,margin:[0,0,0,10]},{text:status,fontSize:9},{text:NOTE_CONFIG.legend,fontSize:8,margin:[0,8,0,0]}],alignment:'center'}]]},
           layout:{hLineWidth:()=>.8,vLineWidth:()=>.8,hLineColor:()=> '#000000',vLineColor:()=> '#000000',paddingLeft:()=>10,paddingRight:()=>10,paddingTop:()=>10,paddingBottom:()=>10}},cornerAnchor('identity.end')]}],
         columnGap:16,margin:[0,0,0,10]},
       cornerAnchor('meta.start'),

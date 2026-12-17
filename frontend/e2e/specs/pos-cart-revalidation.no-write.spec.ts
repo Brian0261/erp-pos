@@ -21,6 +21,7 @@ async function setup(page:Page,mode='same',theme='dark'){
    unexpected.push(req.method()+' '+p);return route.abort();
   }
   if(p.endsWith('/auth/me'))return route.fulfill({headers:ME_HEADERS,json:{id:state.actor,username:'qa.rv',roles:['CAJERO']}});
+  if(p.endsWith('/billing/issuance-status'))return route.fulfill({json:{mode:'SIMULATION'}}); // COMM-RECOVERY-2: capability read of the sale detail / POS / billing routes (local/qa profile simulates)
   if(p.endsWith('/warehouses'))return route.fulfill({json:[{id:1,code:'SYN',name:'Tienda sintética',type:'STORE',active:true},{id:2,code:'SYN2',name:'Depósito sintético',type:'WAREHOUSE',active:true}]});
   if(p.endsWith('/cash-registers/current'))return route.fulfill({json:{id:state.cash,status:'OPEN',openedByUserId:'qa-rv'}});
   if(p.endsWith('/billing/series')||p.endsWith('/billing/documents'))return route.fulfill({json:[]});

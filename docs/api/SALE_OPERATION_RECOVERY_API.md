@@ -182,3 +182,79 @@ Future rollout must drain old checkout writers, apply V28 and cut over the match
 Old clients cannot execute unprepared new operations; no compatibility bypass is provided. Rollback requires
 stopping new writes and preserving the expanded metadata; an old backend must not resume accepting bypass writes.
 No rollout, scheduler, retention deletion job, administrative B screen or fiscal-provider change is part of A.
+
+## COMM-RECOVERY-2 addendum — fiscal isolation and supervised cash close
+
+COMM-RECOVERY-2 adds one read endpoint, three cash-supervision endpoints and one additive migration (V34). No existing route, field,
+status or error code of the protocol above changes. Receipts issued by the owner in SUNAT Operaciones en Línea are outside InkToy
+during the pilot (manual controlled register, see the [runbook](../deployment/SESSION_CUTOVER_RUNBOOK.md)).
+
+### Fiscal issuance capability
+
+`GET /api/v1/billing/issuance-status` — ADMIN, SUPERVISOR or CAJERO; `Cache-Control: no-store`; body `{ "mode": "SIMULATION" | "DISABLED" }`.
+
+| Deployment profile (`app.security.auth.deployment-profile`) | Mode |
+| --- | --- |
+| `local`, `qa` | `SIMULATION` (the historical simulated issuance keeps working) |
+| `preprod`, `production`, absent, unknown or invalid | `DISABLED` (fail closed) |
+
+`DISABLED` cannot be reactivated by a series, a tax profile, an ADMIN action or any configuration. It is enforced in a use-case
+decorator, after authentication/authorization and before any effect, correlative, persistence or provider call; the controller and the
+frontend are not the authority. Provider adapters are unchanged.
+
+| Operation while `DISABLED` | Result |
+| --- | --- |
+| Create/generate/sign/send a fiscal document, issue from a sale | `409 FISCAL_ISSUANCE_DISABLED`, `no-store`, nothing written |
+| Prepare (`POST /sales/operations`) with `receiptIntent` RECEIPT or INVOICE | Certified rejection **before storage** (`NOT_STORED`, the existing contract); never converted to TICKET |
+| Checkout (`POST /sales`) of an already prepared RECEIPT/INVOICE operation | `409 FISCAL_ISSUANCE_DISABLED` before the cash lock; the PREPARED operation is kept, not released |
+| TICKET operations, quote conversions, historical reads | Unchanged |
+
+Clients read `FISCAL_ISSUANCE_DISABLED` as «not executable», never as proof about another operation. An unknown, unreadable or
+`DISABLED` capability never offers integrated issuance and never shows a DRAFT or simulated document as an official voucher.
+
+### Cash supervision reads (R0, R1)
+
+Both are `ADMIN` or `SUPERVISOR`, `no-store`, paginated (`page` ≥ 0, `size` 1–100, default 20) and stably ordered. Neither returns
+snapshots, receipt payloads, customer identity, payment references or the administrative close reason. A user holding CAJERO
+together with ADMIN/SUPERVISOR receives `403` (SEC-CASH-AUTHZ-1 combined-roles restriction is preserved).
+
+- `GET /api/v1/cash-registers?status=OPEN|CLOSED&page&size` → `{ items, page, size, totalItems, totalPages }`. Item: `id`, `openedByUserId`,
+  `openedByUsername`, `openedAt`, `closedAt`, `openingAmount`, `countedAmount`, `expectedCashAmount`, `differenceAmount`, `status`,
+  `closeMode`, `closedByUserId`, `closedByUsername`, `preparedOperations`, `expectedCashEstimate`. `preparedOperations` and
+  `expectedCashEstimate` (OPEN only: opening + cash received − change of COMPLETED sales) are **informational**; the definitive expected
+  cash is calculated inside the lock when the cash is closed.
+- `GET /api/v1/cash-registers/{id}/operations?state=PREPARED|COMPLETED|CANCELLED&page&size` → durable operations bound to that cash
+  (`operationId`, `protocolVersion`, `origin`, `state`, `saleId`, `saleNumber`, `quoteId`, `receiptType`, `documentStatus`,
+  `preparedTotal`, `createdAt`, `updatedAt`). `COMPLETED` with a null `saleId` is a result that is no longer retrievable.
+
+### Administrative close (W1)
+
+`POST /api/v1/cash-registers/{id}/administrative-close` — **ADMIN without CAJERO only** (DP-1 B). SUPERVISOR keeps read access and
+cannot close another user's cash. Body `{ "countedAmount": number ≥ 0, "reason": string 10–400 characters, trimmed }`. Response: the
+usual cash body (`status CLOSED`, `closeMode ADMINISTRATIVE`, `closedByUserId`, `closeReason`, expected/counted/difference).
+
+| Answer | Meaning |
+| --- | --- |
+| 200 | This request won the single `OPEN → CLOSED` transition. The expected cash was calculated inside the cash-row lock (same lock order as checkout) |
+| 400 / 422 | Invalid body (missing or negative `countedAmount`, reason outside 10–400 characters) |
+| 403 | Not an ADMIN without CAJERO |
+| 404 | Unknown cash |
+| 409 `CASH_REGISTER_ALREADY_CLOSED` | The cash is already closed (by the owner or by another administrator); nothing changed |
+| 409 `CASH_REGISTER_BUSY` | The cash lock could not be taken in time; nothing changed |
+| 409 `CASH_REGISTER_OWNER_CLOSE_REQUIRED` | W1 on the administrator's own cash: it is closed with the ordinary close (`POST /{id}/close`), whose contract is unchanged |
+
+Guarantees: sales, payments, stock movements and PREPARED operations are untouched. **PREPARED operations are neither completed nor
+cancelled by the close.** They become not executable (checkout answers 409 because the cash is not OPEN); the owner can cancel them
+and must register the sale again on an open cash. The difference between counted and expected cash is recorded, never hidden.
+
+**Lost responses.** Exactly one request wins the transition, but a client must never claim that *its* request applied. After a
+timeout, 5xx, 409, session loss or actor change the client only reads `GET /api/v1/cash-registers/{id}` and reports what it sees
+(`CLOSED` + `ADMINISTRATIVE` + its verified identity = confirmed; anything else = inconclusive). A W1 is never retried automatically
+and there is no action id: a second attempt after a confirmed close answers `CASH_REGISTER_ALREADY_CLOSED`.
+
+### V34 — close attribution
+
+V34 is the only migration of this phase and is additive: `cash_register_sessions.closed_by_user_id`, `close_mode`
+(`OWNER`/`ADMINISTRATIVE`) and `close_reason`, with a foreign key, a consistency CHECK and an immutability trigger. The attribution is
+written in the same UPDATE that sets `status = 'CLOSED'`. Cash sessions closed before V34 keep NULL attribution: authorship is never
+invented, and the UI shows «autoría no registrada». Rollback is manual and listed in the runbook.

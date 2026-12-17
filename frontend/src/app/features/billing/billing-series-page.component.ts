@@ -19,6 +19,7 @@ import {
   ElectronicDocumentType,
 } from "./data/billing.models";
 import { BillingSeriesService } from "./data/billing-series.service";
+import { FISCAL_CONFIGURATION_NOTICE, FiscalIssuanceService } from "./data/fiscal-issuance.service";
 import { SeriesRecoveryService } from "./data/series-recovery.service";
 import { toHttpErrorMessage } from "./data/http-error-message";
 import { SESSION_MARKER_KEY } from '../../core/auth/session-marker';
@@ -74,6 +75,9 @@ const UNCERTAIN_SERIES =
         }
       </header>
 
+      @if (!fiscalIssuanceAvailable) {
+        <p class="ui-alert ui-alert--warning" role="note">{{ fiscalConfigurationNotice }}</p>
+      }
       @if (permissionMessage) {
         <p class="ui-alert ui-alert--error">
           {{ permissionMessage }}
@@ -707,6 +711,9 @@ export class BillingSeriesPageComponent implements OnInit, OnDestroy {
   private draftRevision = 0;
   private readonly uncertainSeries = new Set<string>();
   private readonly recovery = inject(SeriesRecoveryService);
+  private readonly fiscalIssuance = inject(FiscalIssuanceService);
+  readonly fiscalConfigurationNotice = FISCAL_CONFIGURATION_NOTICE;
+  get fiscalIssuanceAvailable(): boolean { return this.fiscalIssuance.integratedIssuanceAvailable(); }
   private verifiedActor: string | null = null;
 
   permissionMessage = "";

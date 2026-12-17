@@ -39,6 +39,7 @@ import {
 } from "../billing/data/billing.models";
 import { BillingSeriesService } from "../billing/data/billing-series.service";
 import { ElectronicDocumentService } from "../billing/data/electronic-document.service";
+import { FISCAL_ISSUANCE_DISABLED_NOTICE, FiscalIssuanceService } from "../billing/data/fiscal-issuance.service";
 import {
   CashRegisterResponse,
   CreateSaleRequest,
@@ -302,6 +303,7 @@ const RESULT_UNAVAILABLE_NOTICE = "Esta compra ya se registró, pero su detalle 
         [payments]="payments"
         [paymentAmountErrors]="paymentAmountErrors"
         [receiptType]="receiptType"
+        [fiscalIssuanceAvailable]="fiscalIssuanceAvailable"
         [receiptSeriesId]="receiptSeriesId"
         [receiptCustomerDocument]="receiptCustomerDocument"
         [receiptCustomerName]="receiptCustomerName"
@@ -536,6 +538,12 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
   private activeSearch: ProductSearchScope | null = null;
   private readonly changeDetector = inject(ChangeDetectorRef);
   private readonly injector = inject(Injector);
+  private readonly fiscalIssuance = inject(FiscalIssuanceService);
+
+  /** COMM-RECOVERY-2: boleta/factura are offered only when the backend explicitly reports the integrated capability. */
+  get fiscalIssuanceAvailable(): boolean {
+    return this.fiscalIssuance.integratedIssuanceAvailable();
+  }
   private readonly searchOwner = new CatalogReadOwner(this.authService, () => {
     this.invalidateSearch(true);
     if (this.destroyed) return;
@@ -1516,6 +1524,12 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
 
   setReceiptType(type: PosReceiptType): void {
     if (this.preventPendingEdit()) return;
+    // The backend refuses it anyway; the screen must not even start a fiscal intent it cannot execute.
+    if (type !== "TICKET" && !this.fiscalIssuanceAvailable) {
+      this.errorMessage = FISCAL_ISSUANCE_DISABLED_NOTICE;
+      this.changeDetector.markForCheck();
+      return;
+    }
     this.receiptType = type;
     this.receiptSeriesId = "";
     this.receiptCustomerDocument = "";
@@ -1659,6 +1673,9 @@ export class PosPageComponent implements OnInit, OnDestroy, DoCheck {
   }
 
   get receiptValidationError(): string {
+    if (this.receiptType !== "TICKET" && !this.receiptRecovery && !this.fiscalIssuanceAvailable) {
+      return FISCAL_ISSUANCE_DISABLED_NOTICE;
+    }
     if (this.showNoSeriesMessage) {
       return this.noSeriesMessage;
     }

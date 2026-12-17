@@ -12,6 +12,7 @@ import { BillingDocumentDetailPageComponent } from "./features/billing/billing-d
 import { BillingDocumentsPageComponent } from "./features/billing/billing-documents-page.component";
 import { BillingIssueFromSalePageComponent } from "./features/billing/billing-issue-from-sale-page.component";
 import { BillingSeriesPageComponent } from "./features/billing/billing-series-page.component";
+import { fiscalIssuanceResolver } from "./features/billing/data/fiscal-issuance.resolver";
 import { DashboardComponent } from "./features/dashboard/dashboard.component";
 import { EcommerceBrandsPageComponent } from "./features/ecommerce-admin/ecommerce-brands-page.component";
 import { EcommerceOnlineCategoriesPageComponent } from "./features/ecommerce-admin/ecommerce-online-categories-page.component";
@@ -86,6 +87,7 @@ export const routes: Routes = [
         path: "pos",
         component: PosPageComponent,
         data: { allowedRoles: ROLES_SALES },
+        resolve: { fiscalIssuance: fiscalIssuanceResolver },
       },
       {
         path: "caja",
@@ -111,6 +113,7 @@ export const routes: Routes = [
         path: "ventas/:id",
         component: SaleDetailPageComponent,
         data: { allowedRoles: ROLES_SALES },
+        resolve: { fiscalIssuance: fiscalIssuanceResolver },
       },
 
       {
@@ -297,26 +300,31 @@ export const routes: Routes = [
         path: "facturacion/configuracion",
         component: BillingConfigPageComponent,
         data: { allowedRoles: ROLES_ADMIN },
+        resolve: { fiscalIssuance: fiscalIssuanceResolver },
       },
       {
         path: "facturacion/series",
         component: BillingSeriesPageComponent,
         data: { allowedRoles: ROLES_ADMIN },
+        resolve: { fiscalIssuance: fiscalIssuanceResolver },
       },
       {
         path: "facturacion/comprobantes",
         component: BillingDocumentsPageComponent,
         data: { allowedRoles: ROLES_SALES },
+        resolve: { fiscalIssuance: fiscalIssuanceResolver },
       },
       {
         path: "facturacion/comprobantes/:id",
         component: BillingDocumentDetailPageComponent,
         data: { allowedRoles: ROLES_SALES },
+        resolve: { fiscalIssuance: fiscalIssuanceResolver },
       },
       {
         path: "facturacion/emitir/:saleId",
         component: BillingIssueFromSalePageComponent,
         data: { allowedRoles: ROLES_SALES },
+        resolve: { fiscalIssuance: fiscalIssuanceResolver },
       },
       {
         path: "reportes",

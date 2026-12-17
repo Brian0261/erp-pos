@@ -16,6 +16,7 @@ import {
 } from "./data/billing.models";
 import { ElectronicDocumentService } from "./data/electronic-document.service";
 import { toHttpErrorMessage } from "./data/http-error-message";
+import { FISCAL_ISSUANCE_DISABLED_NOTICE, FiscalIssuanceService } from "./data/fiscal-issuance.service";
 import { ConfirmDialogService } from "../../shared/dialogs/confirm-dialog.service";
 
 @Component({
@@ -155,6 +156,12 @@ import { ConfirmDialogService } from "../../shared/dialogs/confirm-dialog.servic
             </p>
           }
         </section>
+
+        @if (!fiscalIssuanceAvailable) {
+          <p class="ui-alert ui-alert--warning" role="note">
+            {{ fiscalDisabledNotice }} Lo que muestra esta pantalla es informativo y no constituye un comprobante de pago oficial.
+          </p>
+        }
 
         <section class="workflow-actions">
           @if (canGenerate()) {
@@ -751,8 +758,13 @@ export class BillingDocumentDetailPageComponent implements OnInit {
     }
   }
 
+  private readonly fiscalIssuance = inject(FiscalIssuanceService);
+  readonly fiscalDisabledNotice = FISCAL_ISSUANCE_DISABLED_NOTICE;
+  /** The backend refuses every fiscal mutation unless it reports the capability; the screen never offers them otherwise. */
+  get fiscalIssuanceAvailable(): boolean { return this.fiscalIssuance.integratedIssuanceAvailable(); }
+
   canGenerate(): boolean {
-    if (!this.document) {
+    if (!this.document || !this.fiscalIssuanceAvailable) {
       return false;
     }
 
@@ -760,7 +772,7 @@ export class BillingDocumentDetailPageComponent implements OnInit {
   }
 
   canSign(): boolean {
-    if (!this.document || !this.canApproveActions) {
+    if (!this.document || !this.canApproveActions || !this.fiscalIssuanceAvailable) {
       return false;
     }
 
@@ -772,7 +784,7 @@ export class BillingDocumentDetailPageComponent implements OnInit {
   }
 
   canSend(): boolean {
-    if (!this.document || !this.canApproveActions) {
+    if (!this.document || !this.canApproveActions || !this.fiscalIssuanceAvailable) {
       return false;
     }
 

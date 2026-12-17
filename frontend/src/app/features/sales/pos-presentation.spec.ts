@@ -21,6 +21,7 @@ import { PosConfirmedDelivery, PosSaleNoteComponent } from "./internal-note/pos-
 import { NoteSession, type NotePhase } from "./internal-note/note-session";
 import { noteSale } from "./internal-note/note-test-data";
 import { toInternalNote, type InternalNote } from "./internal-note/note-model";
+import { fiscalIssuanceProvider } from "../billing/testing/fiscal-issuance-double";
 
 describe("UX POS workspace presentation", () => {
   let fixture: ReturnType<typeof TestBed.createComponent<PosPageComponent>>, page: PosPageComponent;
@@ -45,7 +46,7 @@ describe("UX POS workspace presentation", () => {
       lookup: vi.fn<PosService["lookup"]>().mockReturnValue(of(product)),
     };
     confirm = { confirm: vi.fn<ConfirmDialogService["confirm"]>().mockResolvedValue(false) };
-    await TestBed.configureTestingModule({imports:[PosPageComponent],providers:[provideZonelessChangeDetection(),provideRouter([]),provideHttpClient(),provideHttpClientTesting(),
+    await TestBed.configureTestingModule({imports:[PosPageComponent],providers:[provideZonelessChangeDetection(),provideRouter([]),provideHttpClient(),provideHttpClientTesting(),fiscalIssuanceProvider(),
       {provide:AuthService,useValue:createAuthDouble({credentialChanges$: EMPTY, getSessionId:()=>token,me:()=>of({id:"synthetic-owner",username:"qa",email:"synthetic-owner@example.invalid",roles:["CAJERO"]})})},
       {provide:WarehouseService,useValue:{list:()=>of([{id:1,code:"SYN",name:"Synthetic store",active:true}])}},
       {provide:CashRegisterService,useValue:cash},{provide:PosService,useValue:pos},{provide:ConfirmDialogService,useValue:confirm},

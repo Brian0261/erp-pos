@@ -24,6 +24,8 @@ export const READ_PATHS = new Set([
   "/api/v1/auth/me", "/api/v1/auth/session", "/api/v1/warehouses", "/api/v1/billing/series", "/api/v1/cash-registers/current",
   "/api/v1/pos/products/search", "/api/v1/pos/products/lookup", "/api/v1/sales", "/api/v1/sales/today", "/api/v1/quotes",
   "/api/v1/billing/documents", "/api/v1/inventory/stocks", "/api/v2/inventory/stocks", "/api/v1/health/e2e-identity",
+  // COMM-RECOVERY-2: fiscal capability read issued by the shell on every verified session.
+  "/api/v1/billing/issuance-status",
 ]);
 export function allowedQaRequest(method: string, address: string): boolean {
   const url = new URL(address);

@@ -88,7 +88,12 @@
         <p role="status">Sin comprobante electrónico registrado</p>
         @if (canIssue()) {
           <a class="ui-button ui-button--secondary" [routerLink]="['/facturacion/emitir',sale.id]">Crear documento electrónico</a>
-        }<p class="secondary">El flujo existente crea un borrador; la aceptación fiscal se verifica por separado.</p>
+        }
+        @if (fiscalIssuanceAvailable) {
+          <p class="secondary">El flujo existente crea un borrador; la aceptación fiscal se verifica por separado.</p>
+        } @else {
+          <p class="secondary">La emisión electrónica integrada está deshabilitada. Emite el comprobante de esta venta en SUNAT Operaciones en Línea.</p>
+        }
       }
       @if (documentPhase === 'error') {
         <div role="alert" class="document-error"><p>{{ billingErrorMessage }}</p><button class="ui-button ui-button--secondary" type="button" (click)="retryDocument()">Reintentar consulta documental</button></div>

@@ -28,6 +28,7 @@ export const REQUIRED_SCENARIOS=Object.freeze([
   ['pos-recovery-ux.spec.ts','UX 01 modal stacking, ticket controls and focus at four viewport/sidebar configurations'],
   ['pos-recovery-ux.spec.ts','UX 01 uncertain preparation notice stays perceptible in the modal and closing preserves its identity'],
   ['session-revocation.spec.ts','SEC-SESSION-2 real remote revocation, receipt and durable POS continuity'],
+  ['cash-supervision.spec.ts',"E2E 8 administrative cash close: ADMIN without CAJERO closes another cashier's cash once, attributed and audited, and the prepared sale stays unexecutable"],
 ].map(row=>Object.freeze(row)));
 const scenarioKey=(file,title)=>file.replaceAll('\\','/').split('/').at(-1)+'::'+title;
 const APPROVED_PNGS=new Set([
@@ -36,6 +37,7 @@ const APPROVED_PNGS=new Set([
   '06-receipt-draft-recovered','06-invoice-draft-recovered','08-quote-conversion','ux01-before-stacking-reconstruction',
   'ux01-expanded-checkout','ux01-compact-checkout','ux01-small-checkout','ux01-mobile-checkout',
   'ux01-confirmation-above-checkout','ux01-other-full-cart-layer','ux01-uncertain-notice-visible',
+  '08-w1-dialog','08-w1-confirmed',
 ].map(name=>name+'.png'));
 const approvedPng=name=>APPROVED_PNGS.has(name)||/^failure-[a-zA-Z0-9_]+\.png$/.test(name);
 function reportTests(report){

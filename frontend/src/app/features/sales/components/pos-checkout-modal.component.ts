@@ -70,6 +70,7 @@ import { ConfirmDialogService } from "../../../shared/dialogs/confirm-dialog.ser
               <div class="checkout-modal__receipt-column">
                 <app-pos-checkout-receipt-section
                   [receiptType]="receiptType"
+                  [fiscalIssuanceAvailable]="fiscalIssuanceAvailable"
                   [receiptSeriesId]="receiptSeriesId"
                   [receiptCustomerDocument]="receiptCustomerDocument"
                   [receiptCustomerName]="receiptCustomerName"
@@ -370,6 +371,8 @@ export class PosCheckoutModalComponent implements OnChanges, OnDestroy {
   @Input({ required: true }) payments: PaymentLine[] = [];
   @Input() paymentAmountErrors: string[] = [];
   @Input({ required: true }) receiptType: PosReceiptType = "TICKET";
+  /** Presentation flag only; `PosPageComponent` is the authority and defaults it to false until the backend says otherwise. */
+  @Input() fiscalIssuanceAvailable = true;
   @Input({ required: true }) receiptSeriesId = "";
   @Input({ required: true }) receiptCustomerDocument = "";
   @Input({ required: true }) receiptCustomerName = "";

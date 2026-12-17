@@ -1,5 +1,6 @@
 package com.erppos.backend.erp.sales.infrastructure.persistence;
 
+import com.erppos.backend.erp.sales.domain.model.CashCloseMode;
 import com.erppos.backend.erp.sales.domain.model.CashRegisterStatus;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -51,6 +52,16 @@ public class CashRegisterSessionEntity {
     @Column(name = "notes", length = 400)
     private String notes;
 
+    @Column(name = "closed_by_user_id")
+    private UUID closedByUserId;
+
+    @Enumerated(EnumType.STRING)
+    @Column(name = "close_mode", length = 20)
+    private CashCloseMode closeMode;
+
+    @Column(name = "close_reason", length = 400)
+    private String closeReason;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -88,6 +99,12 @@ public class CashRegisterSessionEntity {
     public void setStatus(CashRegisterStatus status) { this.status = status; }
     public String getNotes() { return notes; }
     public void setNotes(String notes) { this.notes = notes; }
+    public UUID getClosedByUserId() { return closedByUserId; }
+    public void setClosedByUserId(UUID closedByUserId) { this.closedByUserId = closedByUserId; }
+    public CashCloseMode getCloseMode() { return closeMode; }
+    public void setCloseMode(CashCloseMode closeMode) { this.closeMode = closeMode; }
+    public String getCloseReason() { return closeReason; }
+    public void setCloseReason(String closeReason) { this.closeReason = closeReason; }
     public Instant getCreatedAt() { return createdAt; }
     public Instant getUpdatedAt() { return updatedAt; }
 }

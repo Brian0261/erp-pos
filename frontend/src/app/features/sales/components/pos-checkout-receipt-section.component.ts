@@ -32,25 +32,35 @@ import { PosReceiptType } from "../data/pos-ui.models";
         >
           Nota de venta <small>No fiscal</small>
         </button>
-        <button
-          type="button"
-          class="receipt-segment"
-          [class.is-active]="receiptType === 'RECEIPT'"
-          [attr.aria-pressed]="receiptType === 'RECEIPT'"
-          (click)="updateReceiptType.emit('RECEIPT')"
-        >
-          Boleta electrónica
-        </button>
-        <button
-          type="button"
-          class="receipt-segment"
-          [class.is-active]="receiptType === 'INVOICE'"
-          [attr.aria-pressed]="receiptType === 'INVOICE'"
-          (click)="updateReceiptType.emit('INVOICE')"
-        >
-          Factura electrónica
-        </button>
+        @if (fiscalIssuanceAvailable || receiptType === 'RECEIPT') {
+          <button
+            type="button"
+            class="receipt-segment"
+            [class.is-active]="receiptType === 'RECEIPT'"
+            [attr.aria-pressed]="receiptType === 'RECEIPT'"
+            (click)="updateReceiptType.emit('RECEIPT')"
+          >
+            Boleta electrónica
+          </button>
+        }
+        @if (fiscalIssuanceAvailable || receiptType === 'INVOICE') {
+          <button
+            type="button"
+            class="receipt-segment"
+            [class.is-active]="receiptType === 'INVOICE'"
+            [attr.aria-pressed]="receiptType === 'INVOICE'"
+            (click)="updateReceiptType.emit('INVOICE')"
+          >
+            Factura electrónica
+          </button>
+        }
       </div>
+
+      @if (!fiscalIssuanceAvailable) {
+        <p class="receipt-explanation" role="note">
+          La emisión electrónica integrada está deshabilitada. Registra la venta como Nota de venta y emite la boleta o factura en SUNAT Operaciones en Línea.
+        </p>
+      }
 
       <p class="receipt-explanation">{{ receiptType === 'TICKET' ? 'Documento comercial interno. La nota PDF es opcional.' : 'Se solicitará el documento electrónico después de registrar la venta. La aceptación fiscal se verifica por separado.' }}</p>
 
@@ -323,6 +333,8 @@ import { PosReceiptType } from "../data/pos-ui.models";
 })
 export class PosCheckoutReceiptSectionComponent implements OnChanges {
   @Input({ required: true }) receiptType: PosReceiptType = "TICKET";
+  /** Presentation flag only. A fiscal type already held by a durable recovery stays visible so it can be understood and cancelled. */
+  @Input() fiscalIssuanceAvailable = true;
   @Input({ required: true }) receiptSeriesId = "";
   @Input({ required: true }) receiptCustomerDocument = "";
   @Input({ required: true }) receiptCustomerName = "";

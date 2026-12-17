@@ -88,6 +88,34 @@ class RecoveryQaFilterTest {
         assertFalse(RecoveryQaFilter.allowed("POST", "/api/v1/billing/documents/1/send"));
         assertTrue(RecoveryQaFilter.allowed("POST", "/api/v1/sales/operations"));
     }
+    /**
+     * COMM-RECOVERY-2: the commercial gate learns exactly four new routes (the fiscal capability read, the supervision list R0, the
+     * operations read R1 of one cash and the administrative close W1 of one cash) and nothing near them.
+     */
+    @Test void fiscalCapabilitySupervisionReadsAndAdministrativeCloseAreExactAndEverythingNearThemRemainsDenied() throws Exception {
+        for (String[] allowed : new String[][]{{"GET", "/api/v1/billing/issuance-status"}, {"GET", "/api/v1/cash-registers"},
+                {"GET", "/api/v1/cash-registers/12/operations"}, {"POST", "/api/v1/cash-registers/12/administrative-close"}})
+            assertTrue(RecoveryQaFilter.allowed(allowed[0], allowed[1]), allowed[0] + " " + allowed[1]);
+        assertFalse(RecoveryQaFilter.allowed("POST", "/api/v1/cash-registers/12/administrative-close", "x=1"));
+        assertFalse(RecoveryQaFilter.allowed("POST", "/api/v1/cash-registers/12/administrative-close", ""));
+        String[][] denied = {{"POST", "/api/v1/billing/issuance-status"}, {"PUT", "/api/v1/billing/issuance-status"}, {"GET", "/api/v1/billing/issuance-status/1"},
+                {"POST", "/api/v1/cash-registers"}, {"PUT", "/api/v1/cash-registers"}, {"DELETE", "/api/v1/cash-registers/12"},
+                {"GET", "/api/v1/cash-registers/12/administrative-close"}, {"PUT", "/api/v1/cash-registers/12/administrative-close"},
+                {"POST", "/api/v1/cash-registers/administrative-close"}, {"POST", "/api/v1/cash-registers/abc/administrative-close"},
+                {"POST", "/api/v1/cash-registers/12/administrative-close/x"}, {"POST", "/api/v1/cash-registers/12/operations"},
+                {"GET", "/api/v1/cash-registers/12/operations/1"}, {"GET", "/api/v1/cash-registers/x/operations"},
+                {"POST", "/api/v1/cash-registers/12/reopen"}, {"POST", "/api/v1/billing/series"}};
+        var id = new E2eQaConfiguration.Identity("synthetic", "", "", "", "", "", "", "", "");
+        var filter = new RecoveryQaFilter(id, null, new AtomicBoolean(true), new ObjectMapper(), null);
+        for (String[] request : denied) {
+            assertFalse(RecoveryQaFilter.allowed(request[0], request[1]), request[0] + " " + request[1]);
+            var response = new MockHttpServletResponse();
+            filter.doFilterInternal(new MockHttpServletRequest(request[0], request[1]), response, (a, b) -> fail("Reached the application: " + request[1]));
+            assertEquals(405, response.getStatus());
+        }
+        assertEquals("/api/v1/cash-registers/{id}/administrative-close", RecoveryQaFilter.routeTemplate("/api/v1/cash-registers/12/administrative-close"));
+        assertEquals("/api/v1/billing/issuance-status", RecoveryQaFilter.routeTemplate("/api/v1/billing/issuance-status"));
+    }
     /** SEC-SESSION-1C: the commercial gate accepts the exact logout (to prove real revocation) and nothing near it. */
     @Test void exactLogoutIsAllowedWithoutAQueryAndEveryVariantRemainsDenied() throws Exception {
         var id = new E2eQaConfiguration.Identity("synthetic", "", "", "", "", "", "", "", "");

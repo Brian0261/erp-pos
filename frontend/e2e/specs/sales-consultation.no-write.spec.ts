@@ -36,6 +36,7 @@ async function setup(page:Page, roles=["ADMIN"], theme="dark", count=1, listDocu
     if(request.method()!=="GET"){await route.abort("blockedbyclient");return;}
     expect([token, "synthetic-second-actor"]).toContain(request.headers()["x-inktoy-session"]);expect(request.headers()["authorization"]).toBeUndefined();
     if(url.pathname.endsWith("/auth/me"))return route.fulfill({headers:ME_HEADERS,json:{id:"synthetic-owner",username:"synthetic.cashier",email:"qa@example.invalid",roles}});
+    if(url.pathname.endsWith("/billing/issuance-status"))return route.fulfill({json:{mode:"SIMULATION"}}); // COMM-RECOVERY-2: capability read of the sale detail / POS / billing routes (local/qa profile simulates)
     if(url.pathname === "/api/v2/sales") {
       queries.push(url);
       if (hold) { const pending = hold; hold = undefined; pending.entered(); await pending.resume; }

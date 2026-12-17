@@ -180,11 +180,17 @@ test('the commercial Playwright gate rejects flakes, skips and nonzero exit', ()
     suites: [{specs: REQUIRED_SCENARIOS.map(([file,title]) => ({file,title,tests:[{ status:'expected', expectedStatus:'passed', results:[{status:'passed', retry:0}] }]}))}],
     errors: [], stats: {expected: REQUIRED_SCENARIOS.length, unexpected: 0, flaky: 0, skipped: 0},
   };
-  assert.equal(validateRecoveryReport(report).length, 11);
+  assert.equal(validateRecoveryReport(report).length, 12); // COMM-RECOVERY-2 adds the W1 administrative-close scenario to the eleven historical ones
   const withoutSessions = structuredClone(report);
   withoutSessions.suites[0].specs = withoutSessions.suites[0].specs.filter(spec => spec.file !== "session-revocation.spec.ts");
-  withoutSessions.stats.expected = 10;
+  withoutSessions.stats.expected = 11;
   assert.throws(() => validateRecoveryReport(withoutSessions), /QA_REQUIRED_SCENARIOS_MISSING_OR_SUBSTITUTED/);
+  // The gate cannot pass without the real administrative-close scenario.
+  const withoutAdministrativeClose = structuredClone(report);
+  withoutAdministrativeClose.suites[0].specs = withoutAdministrativeClose.suites[0].specs.filter(spec => spec.file !== "cash-supervision.spec.ts");
+  withoutAdministrativeClose.stats.expected = 11;
+  assert.throws(() => validateRecoveryReport(withoutAdministrativeClose), /QA_REQUIRED_SCENARIOS_MISSING_OR_SUBSTITUTED/);
+  assert.ok(REQUIRED_SCENARIOS.some(([file]) => file === "cash-supervision.spec.ts"));
   assert.throws(() => validateRecoveryReport(report, 1), /QA_RECOVERY_E2E_NOT_PASSED/);
   assert.throws(() => validateRecoveryReport({...report, stats:{...report.stats, flaky:1}}), /QA_INCONSISTENT_REPORT_STATS/);
   report.suites[0].specs[0].tests[0].status = 'skipped';

@@ -18,7 +18,7 @@ export interface PriceConflict {
 export type OperationOutcome =
   | { readonly kind: "SESSION" }
   | { readonly kind: "PRICE_REVIEW"; readonly conflict: PriceConflict }
-  | { readonly kind: "NOT_APPLIED"; readonly code: "OPERATION_CONTENT_MISMATCH" | "OPERATION_PREPARATION_REQUIRED" | "OPERATION_CANCELLED" }
+  | { readonly kind: "NOT_APPLIED"; readonly code: "OPERATION_CONTENT_MISMATCH" | "OPERATION_PREPARATION_REQUIRED" | "OPERATION_CANCELLED" | "FISCAL_ISSUANCE_DISABLED" }
   | { readonly kind: "REGISTERED"; readonly code: "OPERATION_ALREADY_COMPLETED" | "OPERATION_RESULT_UNAVAILABLE" }
   | { readonly kind: "UNCERTAIN"; readonly busy: boolean };
 
@@ -70,6 +70,8 @@ export function classifyOperationFailure(stage: OperationStage, error: unknown):
     case "OPERATION_CONTENT_MISMATCH":
     case "OPERATION_PREPARATION_REQUIRED":
     case "OPERATION_CANCELLED":
+    // COMM-RECOVERY-2: the backend refuses a prepared RECEIPT/INVOICE before the cash lock, sale, stock or fiscal effects.
+    case "FISCAL_ISSUANCE_DISABLED":
       return { kind: "NOT_APPLIED", code };
     case "OPERATION_RESULT_UNAVAILABLE":
     case "OPERATION_ALREADY_COMPLETED":
@@ -94,6 +96,9 @@ export function operationFailureMessage(stage: OperationStage, outcome: Operatio
     case "PRICE_REVIEW":
       return "Los precios de la compra cambiaron. Revisa la compra antes de continuar.";
     case "NOT_APPLIED":
+      if (outcome.code === "FISCAL_ISSUANCE_DISABLED") {
+        return "No ejecutable: la emisión fiscal integrada está deshabilitada y esta preparación no se aplicó. Cancela esta preparación y registra una nueva venta como Nota de venta; emite el comprobante en SUNAT Operaciones en Línea.";
+      }
       return outcome.code === "OPERATION_CANCELLED"
         ? "Esta preparación fue cancelada y no puede ejecutarse. Comprueba el estado de esta operación antes de confirmar una compra nueva."
         : outcome.code === "OPERATION_CONTENT_MISMATCH"

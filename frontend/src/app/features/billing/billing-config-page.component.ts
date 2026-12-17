@@ -13,6 +13,7 @@ import {
   CompanyBillingProfileResponse,
 } from "./data/billing.models";
 import { BillingSeriesService } from "./data/billing-series.service";
+import { FISCAL_CONFIGURATION_NOTICE, FiscalIssuanceService } from "./data/fiscal-issuance.service";
 import { sensitiveAction } from "../../shared/security/sensitive-action";
 import { ConfirmationDialogComponent } from "../../shared/security/confirmation-dialog.component";
 import { ProfileSlot, CompanyBillingProfileService } from "./data/company-billing-profile.service";
@@ -76,6 +77,10 @@ interface BillingProfileExtras {
               {{ form.controls.environment.value || "LOCAL" }}
             </span>
           </header>
+
+          @if (!fiscalIssuanceAvailable) {
+            <p class="ui-alert ui-alert--warning" role="note">{{ fiscalConfigurationNotice }}</p>
+          }
 
           <section class="summary-grid">
             @for (env of environments; track env) {
@@ -583,6 +588,10 @@ export class BillingConfigPageComponent implements OnInit, OnDestroy {
   permissionMessage = "";
   errorMessage = "";
   successMessage = "";
+
+  private readonly fiscalIssuance = inject(FiscalIssuanceService);
+  readonly fiscalConfigurationNotice = FISCAL_CONFIGURATION_NOTICE;
+  get fiscalIssuanceAvailable(): boolean { return this.fiscalIssuance.integratedIssuanceAvailable(); }
 
   private readonly changeDetector = inject(ChangeDetectorRef);
 

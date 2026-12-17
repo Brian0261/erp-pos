@@ -105,7 +105,7 @@ export const FOCAL_SCENARIOS = Object.freeze([
   ["pos-recovery-delivery.no-write.spec.ts", "POS-CART-RENDER-1 re-scan while another line render is pending keeps every line laid out, accessible and operable 320"],
   ["pos-recovery-delivery.no-write.spec.ts", "POS-CART-RENDER-1 the shared cart container keeps the 380 px and 260 px responsive thresholds"],
   ["pos-recovery-delivery.no-write.spec.ts", "POS-CART-RENDER-1 blocked editing keeps lines laid out and the next purchase stays laid out after the lock lifts"],
-  // zoneless-mutation-notifications.no-write.spec.ts (83)
+  // zoneless-mutation-notifications.no-write.spec.ts (84)
   ["zoneless-mutation-notifications.no-write.spec.ts", "compra approve: procesamiento y success tras HTTP diferido"],
   ["zoneless-mutation-notifications.no-write.spec.ts", "compra approve: procesamiento y error tras HTTP diferido"],
   ["zoneless-mutation-notifications.no-write.spec.ts", "compra cancel: procesamiento y success tras HTTP diferido"],
@@ -135,6 +135,7 @@ export const FOCAL_SCENARIOS = Object.freeze([
   ["zoneless-mutation-notifications.no-write.spec.ts", "listado fiscal: un comprobante existente se anuncia tras verificar una venta"],
   ["zoneless-mutation-notifications.no-write.spec.ts", "configuración fiscal: success del guardado diferido"],
   ["zoneless-mutation-notifications.no-write.spec.ts", "configuración fiscal: error del guardado diferido"],
+  ["zoneless-mutation-notifications.no-write.spec.ts", "COMM-RECOVERY-2 configuración fiscal: el aviso y el menú siguen la capacidad y configurar nunca se presenta como emitir"],
   ["zoneless-mutation-notifications.no-write.spec.ts", "administración: success diferido de purga completamente interceptada"],
   ["zoneless-mutation-notifications.no-write.spec.ts", "administración: error diferido de purga completamente interceptada"],
   ["zoneless-mutation-notifications.no-write.spec.ts", "formulario categoría: el rechazo HTTP desbloquea y muestra el aviso"],
@@ -234,7 +235,7 @@ export const FOCAL_SCENARIOS = Object.freeze([
   ["pos-cart-revalidation.no-write.spec.ts", "T-03 transient fix: held verification, accessible status and stable results 320"],
   ["pos-cart-revalidation.no-write.spec.ts", "T-04 transient fix: visible 503 error and safe retry, no duplicated warning or checkout"],
   ["pos-cart-revalidation.no-write.spec.ts", "T-difference transient fix: preserves the legitimate commercial review"],
-  // pos-workspace.no-write.spec.ts (14)
+  // pos-workspace.no-write.spec.ts (15)
   ["pos-workspace.no-write.spec.ts", "no-write workspace keyboard, cart, mixed payments and confirmation 1440"],
   ["pos-workspace.no-write.spec.ts", "no-write workspace keyboard, cart, mixed payments and confirmation 1024"],
   ["pos-workspace.no-write.spec.ts", "no-write workspace keyboard, cart, mixed payments and confirmation 768"],
@@ -248,6 +249,7 @@ export const FOCAL_SCENARIOS = Object.freeze([
   ["pos-workspace.no-write.spec.ts", "UM-01 user menu receives clicks above POS while checkout covers the header 1440"],
   ["pos-workspace.no-write.spec.ts", "UM-01 user menu receives clicks above POS while checkout covers the header 390"],
   ["pos-workspace.no-write.spec.ts", "UM-01 user menu receives clicks above POS while checkout covers the header 320"],
+  ["pos-workspace.no-write.spec.ts", "COMM-RECOVERY-2 a failed fiscal capability read withdraws the POS like any unverified read, keeps cart and prepared operation and leaves only the sales note until the next entry"],
   ["pos-workspace.no-write.spec.ts", "SEC-SESSION-UX-1 POS withdrawn by an unverified read keeps the cart and prepared operation and returns with focus in the shell"],
   // sales-consultation.no-write.spec.ts (34)
   ["sales-consultation.no-write.spec.ts", "compact sales documents 1440 light"],

@@ -22,6 +22,7 @@ for(const zone of ['UTC','America/Lima','Asia/Tokyo']) test.describe(zone,()=>{
       if(request.method()!=='GET'){writes.push(request.method()+' '+url.pathname);return route.abort('blockedbyclient');}
       expect(request.headers()['x-inktoy-session']).toBe(token);expect(request.headers()['authorization']).toBeUndefined();
       if(url.pathname.endsWith('/auth/me'))return route.fulfill({headers:ME_HEADERS,json:{id:'f3-admin',username:'qa',email:'qa@example.invalid',roles:['ADMIN']}});
+      if(url.pathname==='/api/v1/billing/issuance-status')return route.fulfill({json:{mode:'SIMULATION'}}); // COMM-RECOVERY-2: capability read of the sale detail / POS / billing routes (local/qa profile simulates)
       if(url.pathname==='/api/v2/sales'){
         expect(url.searchParams.get('from')).toBe('2026-10-31');expect(url.searchParams.get('to')).toBe('2026-10-31');
         return route.fulfill({json:{items:[row],page:0,size:20,totalItems:1,totalPages:1}});

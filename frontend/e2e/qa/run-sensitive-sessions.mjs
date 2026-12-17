@@ -61,6 +61,8 @@ export async function runSensitiveSessions(origin) {
         if(method==='GET'){
           if(path==='/auth/me'&&revoked)return respond({code:'SESSION_INVALID'},401);
           if(path==='/auth/me')return respond({...user,roles:scenario==='permissions'?['SUPERVISOR']:['ADMIN']},200,{'x-inktoy-csrf':activeCsrf});
+          // COMM-RECOVERY-2: the shell reads the fiscal capability once per verified session; a productive-like profile answers DISABLED.
+          if(path==='/billing/issuance-status')return respond({mode:'DISABLED'});
           if(['sessions','selection'].includes(scenario)&&path===sessionPath)return respond({currentSession:current,otherSessions:others,complete:true,hasMore:false});
           if(scenario==='profileUnavailable'&&path===profilePath)return respond({},404);
           if(['profile','profileUnavailable'].includes(scenario)&&path==='/billing/series')return respond([]);
