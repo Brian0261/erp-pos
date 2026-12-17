@@ -47,6 +47,14 @@ class E2eQaSafetyTest {
                 {"POST", "/api/v1/auth/credential/discard"}, {"GET", "/api/v1/auth/credential/discard"}})
             assertFalse(E2eQaReadOnlyFilter.allowed(denied[0], denied[1]), denied[0] + " " + denied[1]);
     }
+    /** COMM-RECOVERY-2: the no-write gate accepts the fiscal capability read (the shell issues it on every session) and no write near it. */
+    @Test void fiscalCapabilityIsAnExactReadAndNeverAWrite() {
+        assertTrue(E2eQaReadOnlyFilter.allowed("GET", "/api/v1/billing/issuance-status"));
+        for (String[] denied : new String[][]{{"POST", "/api/v1/billing/issuance-status"}, {"PUT", "/api/v1/billing/issuance-status"},
+                {"DELETE", "/api/v1/billing/issuance-status"}, {"GET", "/api/v1/billing/issuance-status/"}, {"GET", "/api/v1/billing/issuance-statuses"},
+                {"GET", "/api/v1/cash-registers"}, {"POST", "/api/v1/cash-registers/1/administrative-close"}})
+            assertFalse(E2eQaReadOnlyFilter.allowed(denied[0], denied[1]), denied[0] + " " + denied[1]);
+    }
     @Test void missingIdentityCannotStart() {
         var env = environment(); env.remove("QA_MARKER");
         assertThrows(IllegalStateException.class, () -> E2eQaConfiguration.Identity.from(env));

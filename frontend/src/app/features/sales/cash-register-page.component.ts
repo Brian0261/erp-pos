@@ -9,12 +9,13 @@ import { AuthService } from "../../core/auth/auth.service";
 import { BOUND_AUTH_CREDENTIALS, BoundAuthSessionError, createBoundAuthContext } from "../../core/auth/bound-auth-context";
 import { ConfirmDialogService } from "../../shared/dialogs/confirm-dialog.service";
 import { toHttpErrorMessage } from "./data/http-error-message";
+import { CashSupervisionComponent } from "./cash-supervision.component";
 import { CashRegisterService } from "./data/cash-register.service";
 import { CashRegisterResponse } from "./data/sales.models";
 
 @Component({
     selector: "app-cash-register-page",
-    imports: [CommonModule, ReactiveFormsModule],
+    imports: [CommonModule, ReactiveFormsModule, CashSupervisionComponent],
     template: `
     <section class="ui-card cash-page">
       <header class="ui-page-head">
@@ -73,6 +74,11 @@ import { CashRegisterResponse } from "./data/sales.models";
         }
 
         @if (currentSession && !loadingCurrent) {
+          @if (currentSession.status === 'CLOSED' && currentSession.closeMode === 'ADMINISTRATIVE') {
+            <p class="ui-alert ui-alert--info" role="status">
+              Esta caja fue cerrada administrativamente el {{ formatDateTime(currentSession.closedAt) }}. Consulta con administración si necesitas el detalle.
+            </p>
+          }
           <div class="session-grid session-grid--summary">
             <article class="session-kv">
               <span class="session-kv__label">Estado</span>
@@ -146,6 +152,9 @@ import { CashRegisterResponse } from "./data/sales.models";
 
           <p class="ui-page-description close-note">
             La diferencia final se calculara al cerrar la caja.
+          </p>
+          <p class="ui-page-description close-note">
+            Antes de cerrar, finaliza o cancela las ventas preparadas desde el POS: al cerrar la caja dejan de ser ejecutables.
           </p>
 
           <form
@@ -235,6 +244,8 @@ import { CashRegisterResponse } from "./data/sales.models";
           </form>
         </article>
       }
+
+      <app-cash-supervision />
 
       <details class="panel panel--secondary lookup-panel">
         <summary class="lookup-panel__summary">

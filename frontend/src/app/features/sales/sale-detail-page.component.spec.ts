@@ -13,6 +13,8 @@ import { SaleResponse } from "./data/sales.models";
 import { noteSale } from "./internal-note/note-test-data";
 import { SaleDetailPageComponent } from "./sale-detail-page.component";
 import { SaleVoidAttempts, saleVoidAttemptKey } from "./sale-void-attempts";
+import { FiscalIssuanceService } from "../billing/data/fiscal-issuance.service";
+import { createFiscalIssuanceDouble, fiscalIssuanceProvider } from "../billing/testing/fiscal-issuance-double";
 describe("Sale detail consultation and conservative actions", () => {
   let sales: Mocked<Pick<SalesService, "getById" | "create" | "voidSale">>;
   let documents: Mocked<Pick<ElectronicDocumentService, "listBySaleId" | "createFromSale" | "sign" | "send">>;
@@ -37,7 +39,7 @@ describe("Sale detail consultation and conservative actions", () => {
     };
     documents.listBySaleId.mockReturnValue(pending);
     await TestBed.configureTestingModule({ providers: [provideZonelessChangeDetection(), provideRouter([{path:"ventas/:id",component:SaleDetailPageComponent}]),
-      {provide:SalesService,useValue:sales},{provide:ElectronicDocumentService,useValue:documents},
+      {provide:SalesService,useValue:sales},{provide:ElectronicDocumentService,useValue:documents},fiscalIssuanceProvider(),
       {provide:AuthService,useValue:createAuthDouble({credentialChanges$:EMPTY,getSessionId:()=>token,me:()=>of({id:"qa",username:"synthetic",email:"qa@example.invalid",roles})})}] }).compileComponents();
     harness=await RouterTestingHarness.create(); page=await harness.navigateByUrl("/ventas/81?salesStatus=COMPLETED",SaleDetailPageComponent); harness.detectChanges();
   });
@@ -66,6 +68,14 @@ describe("Sale detail consultation and conservative actions", () => {
     expect(text()).toContain("documento interno no fiscal"); expect(hasLink("Ver nota de venta")).toBe(true);
     expect(harness.routeNativeElement!.querySelector<HTMLAnchorElement>('a[href^="/ventas?"]')!.href).toContain("salesStatus=COMPLETED");
     expect(harness.routeNativeElement!.querySelector<HTMLAnchorElement>('a[href^="/ventas/81/nota"]')!.href).toContain("salesStatus=COMPLETED");
+  });
+  it("never offers integrated issuance when the capability is disabled, keeps commercial actions and points to SUNAT", () => {
+    (TestBed.inject(FiscalIssuanceService) as unknown as ReturnType<typeof createFiscalIssuanceDouble>).set("DISABLED");
+    pending.next([]); harness.detectChanges();
+    expect(page.canIssue()).toBe(false); expect(hasLink("Crear documento electrónico")).toBe(false);
+    expect(text()).toContain("La emisión electrónica integrada está deshabilitada"); expect(text()).toContain("SUNAT Operaciones en Línea");
+    expect(text()).not.toContain("El flujo existente crea un borrador");
+    expect(page.canVoidSale()).toBe(true); expect(hasLink("Ver nota de venta")).toBe(true);
   });
   it("offers verification instead of another annulment while a local attempt is uncertain", () => {
     pending.next([]);

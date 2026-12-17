@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ConfirmDialogService } from "../../shared/dialogs/confirm-dialog.service";
 import { BillingDocumentDetailPageComponent } from "./billing-document-detail-page.component";
 import { BillingXmlResponse, ElectronicDocumentHistoryResponse, ElectronicDocumentResponse } from "./data/billing.models";
+import { fiscalIssuanceProvider } from "./testing/fiscal-issuance-double";
 
 const endpoint = "/api/v1/billing/documents/71";
 const timestamp = "2026-01-01T12:00:00Z";
@@ -45,6 +46,7 @@ describe("BillingDocumentDetailPageComponent en Zoneless", () => {
         provideRouter([]),
         provideHttpClient(),
         provideHttpClientTesting(),
+        fiscalIssuanceProvider(),
         { provide: ActivatedRoute, useValue: { snapshot: {
           paramMap: convertToParamMap({ id: "71" }), queryParamMap: convertToParamMap({}),
         } } },

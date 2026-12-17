@@ -14,6 +14,7 @@ import { routes } from '../../app.routes';
 import { AuthService } from '../../core/auth/auth.service';
 import { BOUND_AUTH_CREDENTIALS, createBoundAuthContext } from '../../core/auth/bound-auth-context';
 import { jwtInterceptor } from '../../core/interceptors/jwt.interceptor';
+import { FiscalIssuanceService } from '../../features/billing/data/fiscal-issuance.service';
 import { PosStateService } from '../../features/sales/data/pos-state.service';
 import { ConfirmDialogService } from '../dialogs/confirm-dialog.service';
 import { LayoutComponent } from './layout.component';
@@ -154,11 +155,38 @@ describe('Layout profile session ownership', () => {
     request(a).flush(profile(a, 'CAJERO'));
     await navigation;
     http.expectNone(me);
+    // COMM-RECOVERY-2: the real POS route now starts the integrated-issuance capability read (a GET that never blocks the navigation).
+    http.expectOne(request => request.method === 'GET' && request.url.endsWith('/billing/issuance-status')).flush({ mode: 'SIMULATION' });
     const heading = () => harness.routeNativeElement?.querySelector('h1')?.textContent?.trim();
     expect(heading()).toBe('Punto de venta');
     expect(harness.routeNativeElement?.textContent).toContain('Hijo sintético');
     await harness.navigateByUrl('/dashboard');
     expect(heading()).toBe('Inicio');
+  });
+
+  it('COMM-RECOVERY-2 offers the fiscal configuration entries only while integrated issuance is confirmed available', async () => {
+    const fiscal = TestBed.inject(FiscalIssuanceService);
+    await enter();
+    request(a).flush(profile(a, 'ADMIN'));
+    await harness.fixture.whenStable();
+    const billingEntries = () => (layout().sidebarNodesForView.find(node => node.id === 'facturacion') as { items: { id: string }[] } | undefined)
+      ?.items.map(item => item.id);
+    const answer = async (body: object) => {
+      fiscal.refresh();
+      http.expectOne(candidate => candidate.method === 'GET' && candidate.url.endsWith('/billing/issuance-status')).flush(body);
+      await harness.fixture.whenStable();
+    };
+    // Never read: fail closed. The historical documents stay reachable, the configuration that only prepares issuance is not offered.
+    expect(billingEntries()).toEqual(['comprobantes']);
+    await answer({ mode: 'DISABLED' });
+    expect(billingEntries()).toEqual(['comprobantes']);
+    await answer({ mode: 'EXPERIMENTAL' });
+    expect(fiscal.state()).toBe('UNKNOWN');
+    expect(billingEntries()).toEqual(['comprobantes']);
+    await answer({ mode: 'SIMULATION' });
+    expect(billingEntries()).toEqual(['comprobantes', 'configuracion-tributaria', 'series-correlativos']);
+    await answer({ mode: 'DISABLED' });
+    expect(billingEntries()).toEqual(['comprobantes']);
   });
 
   it('renders a newly permitted route and retires it when the verified role changes back', async () => {

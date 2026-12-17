@@ -5,8 +5,9 @@ import { browserSession, status as sessionStatus } from "./session-http";
 export const DIAG="/api/v1/health/recovery-e2e";
 export interface CaseFixture {username:string;actor_id:string;cash_id:number;product_id:number;product_name:string;warehouse_id:number;quote_id:number|null;}
 export interface QaIdentity {runId:string;database:string;dbUser:string;systemId:string;markerMatched:boolean;filter:string;ready:boolean;pid:number;proxyRunId:string;
-  cases:CaseFixture[];series:Array<{id:number;document_type:string;series:string;current_number:number}>;}
-export type Snapshot={runId:string;cash_id:number;cash_status:string;expected_cash_amount:number|null;sales:number;payments:number;paid:number;cash_change:number;
+  cases:CaseFixture[];adminCloseCase:CaseFixture;series:Array<{id:number;document_type:string;series:string;current_number:number}>;}
+export type Snapshot={runId:string;cash_id:number;cash_status:string;expected_cash_amount:number|null;counted_amount:number|null;difference_amount:number|null;
+  close_mode:string|null;close_reason:string|null;closed_by_username:string|null;sales:number;payments:number;paid:number;cash_change:number;
   movements:number;movement_quantity:number;stock:number;documents:number;quote_sale_id:number|null;operation?:Record<string,any>|null};
 // SEC-SESSION-1C revocation accounting. Two flows can emit the exact logout POST (the user menu and the replacement of a stored
 // session), so it is counted apart from commercial writes (`posts` excludes it and its exact assertions are untouched) and a
@@ -40,7 +41,8 @@ export async function guardContext(context:BrowserContext,violations:string[],pa
       ||/^\/api\/v1\/sales\/operations\/[0-9a-f-]{36}\/cancel$/i.test(url.pathname)
       ||/^\/api\/v1\/billing\/documents\/from-sale\/\d+$/.test(url.pathname)
       ||/^\/api\/v1\/quotes\/\d+\/convert-to-sale$/.test(url.pathname)
-      ||/^\/api\/v1\/cash-registers\/\d+\/close$/.test(url.pathname))){violations.push("UNAPPROVED_POST");return route.abort();}
+      ||/^\/api\/v1\/cash-registers\/\d+\/close$/.test(url.pathname)
+      ||(/^\/api\/v1\/cash-registers\/\d+\/administrative-close$/.test(url.pathname)&&!url.search))){violations.push("UNAPPROVED_POST");return route.abort();}
     return route.continue();
   });
   context.on("response",r=>{const entry=revocationLedger(context).observed.find(value=>value.request===r.request());if(entry)entry.status=r.status();

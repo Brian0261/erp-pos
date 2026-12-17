@@ -5,6 +5,8 @@ export const NOTE_CONFIG = {
   heading: "NOTA DE VENTA",
   contact: "",
   thanks: "Gracias por tu compra.",
+  // COMM-RECOVERY-2 (DP-3 A): fixed, visible legend on every printed format. The final wording is validated in PREPROD-GATE-1.
+  legend: "Documento interno. No es comprobante de pago.",
   logo: "assets/images/brand/logo-inktoy.png",
   // SEC-HEADERS-1: copy of `logo` flattened over white as RGB PNG WITHOUT alpha channel, used as is by the A4 PDF. pdfkit decodes the pixels of
   // a PNG with alpha (or transparency) in a Worker created from a Blob, which `worker-src 'none'` forbids; an opaque RGB PNG is embedded without decoding.

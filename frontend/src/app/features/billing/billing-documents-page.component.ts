@@ -14,6 +14,7 @@ import {
 } from "./data/billing.models";
 import { ElectronicDocumentService } from "./data/electronic-document.service";
 import { toHttpErrorMessage } from "./data/http-error-message";
+import { FISCAL_ISSUANCE_DISABLED_NOTICE, FiscalIssuanceService } from "./data/fiscal-issuance.service";
 import { SalesService } from "../sales/data/sales.service";
 
 @Component({
@@ -48,6 +49,13 @@ import { SalesService } from "../sales/data/sales.service";
         </p>
       }
 
+      @if (!fiscalIssuanceAvailable) {
+        <p class="ui-alert ui-alert--warning" role="note">
+          {{ fiscalDisabledNotice }} Los registros de esta pantalla son informativos y no constituyen comprobantes de pago oficiales.
+        </p>
+      }
+
+      @if (fiscalIssuanceAvailable) {
       <section class="issue-action-section" [formGroup]="filtersForm">
         <header class="section-head">
           <h2>Emitir comprobante pendiente</h2>
@@ -91,6 +99,7 @@ import { SalesService } from "../sales/data/sales.service";
           </div>
         }
       </section>
+      }
 
       <section class="filter-section">
         <header class="section-head">
@@ -619,7 +628,12 @@ export class BillingDocumentsPageComponent implements OnInit {
     this.loadDocuments();
   }
 
+  private readonly fiscalIssuance = inject(FiscalIssuanceService);
+  readonly fiscalDisabledNotice = FISCAL_ISSUANCE_DISABLED_NOTICE;
+  get fiscalIssuanceAvailable(): boolean { return this.fiscalIssuance.integratedIssuanceAvailable(); }
+
   goToIssue(): void {
+    if (!this.fiscalIssuanceAvailable) return;
     this.errorMessage = "";
     this.successMessage = "";
     this.existingDocumentId = null;

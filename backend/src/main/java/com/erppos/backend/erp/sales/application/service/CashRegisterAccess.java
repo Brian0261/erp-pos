@@ -32,6 +32,28 @@ public final class CashRegisterAccess {
         return actor;
     }
 
+    /**
+     * Administrative close (W1, DP-1 B): reserved to ADMIN without CAJERO. SUPERVISOR keeps read-only supervision and a
+     * user holding CAJERO is always an operator of their own cash, never an administrative closer.
+     */
+    public static ErpUserDetails requireAdministrativeCloser() {
+        ErpUserDetails actor = requireOperator();
+        Set<RoleName> roles = actor.getRoles();
+        if (!roles.contains(RoleName.ADMIN) || roles.contains(RoleName.CAJERO)) {
+            throw new AuthorizationDeniedException("Access denied");
+        }
+        return actor;
+    }
+
+    /** R0/R1: ADMIN or SUPERVISOR without CAJERO. */
+    public static ErpUserDetails requireSupervisionReader() {
+        ErpUserDetails actor = requireOperator();
+        if (!canReadAcrossOwners(actor)) {
+            throw new AuthorizationDeniedException("Access denied");
+        }
+        return actor;
+    }
+
     public static boolean canReadAcrossOwners(ErpUserDetails actor) {
         Set<RoleName> roles = actor.getRoles();
         return !roles.contains(RoleName.CAJERO) && hasSupervisoryRole(roles);

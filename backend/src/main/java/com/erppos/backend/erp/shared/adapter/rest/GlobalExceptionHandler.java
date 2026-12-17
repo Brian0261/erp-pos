@@ -95,6 +95,28 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.CONFLICT).header(HttpHeaders.CACHE_CONTROL, "no-store").body(body);
     }
 
+    /** COMM-RECOVERY-2 B1: rechazo determinista, previo a cualquier efecto, con codigo estable para la interfaz. */
+    @ExceptionHandler(com.erppos.backend.erp.billing.domain.exception.FiscalIssuanceDisabledException.class)
+    public ResponseEntity<java.util.Map<String, Object>> handleFiscalIssuanceDisabled(
+            com.erppos.backend.erp.billing.domain.exception.FiscalIssuanceDisabledException ex, HttpServletRequest request) {
+        ApiError base = errorResponseFactory.build(request, HttpStatus.CONFLICT, ex.getMessage());
+        java.util.Map<String, Object> body = new java.util.LinkedHashMap<>();
+        body.put("timestamp", base.timestamp()); body.put("status", base.status()); body.put("error", base.error());
+        body.put("message", base.message()); body.put("path", base.path()); body.put("traceId", base.traceId()); body.put("code", ex.code());
+        return ResponseEntity.status(HttpStatus.CONFLICT).header(HttpHeaders.CACHE_CONTROL, "no-store").body(body);
+    }
+
+    /** COMM-RECOVERY-2 B2: cierre de caja definitivamente no aplicado, con codigo estable. */
+    @ExceptionHandler(com.erppos.backend.erp.sales.domain.exception.CashCloseConflictException.class)
+    public ResponseEntity<java.util.Map<String, Object>> handleCashCloseConflict(
+            com.erppos.backend.erp.sales.domain.exception.CashCloseConflictException ex, HttpServletRequest request) {
+        ApiError base = errorResponseFactory.build(request, HttpStatus.CONFLICT, ex.getMessage());
+        java.util.Map<String, Object> body = new java.util.LinkedHashMap<>();
+        body.put("timestamp", base.timestamp()); body.put("status", base.status()); body.put("error", base.error());
+        body.put("message", base.message()); body.put("path", base.path()); body.put("traceId", base.traceId()); body.put("code", ex.code());
+        return ResponseEntity.status(HttpStatus.CONFLICT).header(HttpHeaders.CACHE_CONTROL, "no-store").body(body);
+    }
+
     @ExceptionHandler(org.springframework.http.converter.HttpMessageNotReadableException.class)
     public ResponseEntity<?> handleCheckoutPayload(org.springframework.http.converter.HttpMessageNotReadableException ex, HttpServletRequest request) {
         String path = request.getRequestURI();

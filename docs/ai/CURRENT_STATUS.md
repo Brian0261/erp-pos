@@ -2,6 +2,20 @@
 
 ## Estado actual
 
+### COMM-RECOVERY-2 · candidato en integración técnica · 2026-12-16
+
+Base `d2297bf043b07d8e62bf72e74f082d727f1c883c` (`master`), rama de trabajo `feat/comm-recovery-2`, publicada mediante un único PR técnico a `master` tras la revisión focal L0 del 2026-12-16. **No es CLOSED**: faltan la CI oficial con los cuatro required checks, la integración y el cierre documental, y PREPROD-GATE-1. No autoriza producción.
+
+Contexto del piloto: uso en la papelería del propietario, unas 5–6 personas, perímetro privado, usuario y contraseña, sin emisión electrónica desde InkToy (boletas y facturas manuales en SUNAT Operaciones en Línea). Decisiones del propietario DP-1 B (cierre administrativo W1 solo para ADMIN sin CAJERO), DP-2 A (registro manual controlado de comprobantes SOL) y DP-3 A (leyenda en la nota interna) en [DECISIONS_LOG](DECISIONS_LOG.md).
+
+Incorpora: aislamiento fiscal fail-closed (solo `local` y `qa` simulan; `GET /api/v1/billing/issuance-status`), supervisión de cajas R0/R1, cierre administrativo W1 con V34 aditiva (`closed_by_user_id`, `close_mode`, `close_reason`), estados y diálogo W1 en `/caja`, POS y facturación que no ofrecen emisión integrada sin capacidad confirmada (tras L0, el menú oculta series y configuración tributaria y ambas pantallas avisan que configurar no habilita la emisión), leyenda «Documento interno. No es comprobante de pago.» en los tres formatos de la nota interna y etiquetas de conciliación del reporte de caja. Contratos en la [adenda de la API](../api/SALE_OPERATION_RECOVERY_API.md); procedimientos, V34, arqueo, salidas de dinero y devoluciones en el [runbook](../deployment/SESSION_CUTOVER_RUNBOOK.md).
+
+Validación (detalle y límites en [COMM_RECOVERY_2_QA](../qa/COMM_RECOVERY_2_QA.md)): backend 1.354 pruebas sin fallos con PostgreSQL 16; Vitest 1.406; `tsc` y build de producción; foco crítico 52, foco completo 264, autopruebas 263, nota interna 6, series 6, Nginx 38; Auth oficial PASS del candidato del Build (5, setup 1, Safety 36, hipótesis 19); Commercial oficial PASS 12 de 12 con el escenario W1, repetido tras L0 sobre el candidato final; diez mutaciones focales detectadas.
+
+Riesgos residuales principales: sin contraseña contextual en W1 (evaluación en PREPROD-GATE-1), acoplamiento preexistente de Auth con el fallo de la lectura de capacidad (caracterizado en L0: conservador y recuperable), salidas de dinero y devoluciones fuera de InkToy (procedimiento del runbook), reporte por snapshot diferido, historial legado no exhaustivo en R1, leyenda DP-3 provisional, registro SOL manual, hallazgo H16 (BAJA, no aplicado) y todas las obligaciones de PREPROD-GATE-1 (V34 entra en el ensayo de corte y recuperación). C3-B sigue en `FAIL — ACCEPTED_RESIDUAL_FOR_INTEGRATION` y C3-A no se declara concluyente.
+
+Roadmap: SEC-HEADERS-1, SEC-SESSION-2 y SEC-CREDENTIAL-1 cerradas → **COMM-RECOVERY-2** (esta fase, en integración mediante el PR técnico) → PREPROD-GATE-1 → despliegue y piloto productivo controlado. Después del lanzamiento: FISCAL-RECOVERY-1 (obligatoria antes de habilitar emisión integrada), SEC-MFA-1 (condicional), MAINT-QUALITY-1 y mejoras avanzadas justificadas.
+
 ### SEC-CREDENTIAL-1 · CLOSED_WITH_ACCEPTED_RESIDUAL · 2026-12-16
 
 Base `9595cefdad97fcc72bdb423c43adab81c2ac17ef`, integrada en `master` mediante [PR #104](https://github.com/Brian0261/erp-pos/pull/104) (squash `d98b4204742f07a02ca75699940f6b31691aaac3`). El cambio incorpora V33, contraseñas nuevas Argon2id, lectura BCrypt de transición, racha durable, alta y recuperación administrativas controladas y rotación formal por cambio de contraseña o cierre efectivo de otras sesiones propias. La aceptación se limita a la integración técnica y al cierre; no autoriza producción.

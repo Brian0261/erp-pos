@@ -13,6 +13,63 @@ export interface CashRegisterResponse {
   differenceAmount: number | null;
   status: CashRegisterStatus;
   notes: string | null;
+  /** COMM-RECOVERY-2 (V34). Absent/null on a CLOSED cash means closed before attribution existed (authorship unknown). */
+  closeMode?: CashCloseMode | null;
+  closedByUserId?: string | null;
+  /** Only returned to supervision readers (ADMIN/SUPERVISOR without CAJERO). */
+  closeReason?: string | null;
+}
+
+export type CashCloseMode = "OWNER" | "ADMINISTRATIVE";
+
+/** R0 item of `GET /cash-registers`. `preparedOperations` and `expectedCashEstimate` are informational, never final. */
+export interface CashSupervisionSession {
+  id: number;
+  openedByUserId: string;
+  openedByUsername: string | null;
+  openedAt: string;
+  closedAt: string | null;
+  openingAmount: number;
+  countedAmount: number | null;
+  expectedCashAmount: number | null;
+  differenceAmount: number | null;
+  status: CashRegisterStatus;
+  closeMode: CashCloseMode | null;
+  closedByUserId: string | null;
+  closedByUsername: string | null;
+  preparedOperations: number;
+  expectedCashEstimate: number | null;
+}
+
+export type CashOperationState = "PREPARED" | "COMPLETED" | "CANCELLED";
+
+/** R1 item of `GET /cash-registers/{id}/operations`: presentation data only, no snapshots or customer data. */
+export interface CashSupervisionOperation {
+  operationId: string;
+  protocolVersion: number;
+  origin: string;
+  state: CashOperationState;
+  saleId: number | null;
+  saleNumber: string | null;
+  quoteId: number | null;
+  receiptType: string | null;
+  documentStatus: string | null;
+  preparedTotal: number | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CashSupervisionPage<T> {
+  items: T[];
+  page: number;
+  size: number;
+  totalItems: number;
+  totalPages: number;
+}
+
+export interface AdministrativeCloseCashRegisterRequest {
+  countedAmount: number;
+  reason: string;
 }
 
 export interface OpenCashRegisterRequest {

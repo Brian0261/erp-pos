@@ -20,7 +20,10 @@ public final class CashRegisterMapper {
                 entity.getStatus(),
                 entity.getNotes(),
                 entity.getCreatedAt(),
-                entity.getUpdatedAt()
+                entity.getUpdatedAt(),
+                entity.getClosedByUserId(),
+                entity.getCloseMode(),
+                entity.getCloseReason()
         );
     }
 
@@ -40,6 +43,9 @@ public final class CashRegisterMapper {
         entity.setDifferenceAmount(session.differenceAmount());
         entity.setStatus(session.status());
         entity.setNotes(session.notes());
+        entity.setClosedByUserId(session.closedByUserId());
+        entity.setCloseMode(session.closeMode());
+        entity.setCloseReason(session.closeReason());
     }
 }
 

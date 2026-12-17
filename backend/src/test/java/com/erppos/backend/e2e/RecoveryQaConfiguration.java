@@ -16,6 +16,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 @TestConfiguration(proxyBeanMethods=false)
 @org.springframework.context.annotation.Import(RecoverySessionQaPolicy.Targets.class)
 public class RecoveryQaConfiguration {
+    /** COMM-RECOVERY-2: cashier fixture whose open cash is closed administratively (W1) by the ADMIN-only account {user}_admin. */
+    static final int ADMIN_CLOSE_FIXTURE = RecoverySessionQaPolicy.FIXTURE + 1;
     @Bean E2eQaConfiguration.Identity recoveryIdentity(){return E2eQaConfiguration.Identity.from(System.getenv());}
     @Bean DataSource recoveryDataSource(E2eQaConfiguration.Identity id)throws Exception{
         id.verifyDatabase();var ds=new HikariDataSource();ds.setJdbcUrl(id.jdbcUrl());ds.setUsername(id.dbUser());
@@ -43,8 +45,8 @@ public class RecoveryQaConfiguration {
         long unit=jdbc.queryForObject("insert into units(code,name,quantity_policy) values('RAUNIT','Unidad QA','WHOLE') returning id",Long.class);
         long warehouse=jdbc.queryForObject("insert into warehouses(code,name,type) values(?,?,'STORE') returning id",Long.class,"RA-"+id.runId(),"Almacen recovery QA");
         String encoded=passwords.encode(id.password());
-        // 1..8 are commercial, 9..10 are UX and 11 is the isolated session journey.
-        for(int n=1;n<=RecoverySessionQaPolicy.FIXTURE;n++){
+        // 1..8 are commercial, 9..10 are UX, 11 is the isolated session journey and 12 is the administrative close (COMM-RECOVERY-2).
+        for(int n=1;n<=ADMIN_CLOSE_FIXTURE;n++){
             String username=id.username()+"_"+n;
             UUID actor=UUID.randomUUID();
             jdbc.update("insert into users(id,username,email,password_hash,active) values(?,?,?,?,true)",actor,username,username+"@qa.invalid",encoded);
@@ -65,6 +67,10 @@ public class RecoveryQaConfiguration {
         jdbc.update("insert into users(id,username,email,password_hash,active) values(?,?,?,?,true)",other,second,second+"@qa.invalid",encoded);
         jdbc.update("insert into user_roles(user_id,role_id) select ?,id from roles where name='CAJERO'",other);
         jdbc.update("insert into cash_register_sessions(opened_by_user_id,opened_at,opening_amount,status) values(?,now(),0,'OPEN')",other);
+        // COMM-RECOVERY-2 (DP-1 B): the administrator is a nominal ADMIN account WITHOUT the CAJERO role and without a cash of its own.
+        String admin=id.username()+"_admin";UUID adminId=UUID.randomUUID();
+        jdbc.update("insert into users(id,username,email,password_hash,active) values(?,?,?,?,true)",adminId,admin,admin+"@qa.invalid",encoded);
+        jdbc.update("insert into user_roles(user_id,role_id) select ?,id from roles where name='ADMIN'",adminId);
         if(jdbc.queryForObject("select count(*) from company_billing_profile where environment='LOCAL' and active",Integer.class)==0)
             jdbc.update("insert into company_billing_profile(ruc,legal_name,fiscal_address,environment,active,created_by,updated_by) values('20123456789','Emisor sintetico QA','Direccion sintetica','LOCAL',true,'qa','qa')");
         jdbc.update("insert into billing_series(document_type,series,current_number,environment,active,created_by,updated_by) values('RECEIPT','B990',1,'LOCAL',true,'qa','qa'),('INVOICE','F990',1,'LOCAL',true,'qa','qa')");

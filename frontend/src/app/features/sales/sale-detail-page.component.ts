@@ -8,6 +8,7 @@ import { UserProfile } from "../../core/auth/auth.models";
 import { createBoundAuthContext } from "../../core/auth/bound-auth-context";
 import { ElectronicDocumentResponse } from "../billing/data/billing.models";
 import { ElectronicDocumentService } from "../billing/data/electronic-document.service";
+import { FiscalIssuanceService } from "../billing/data/fiscal-issuance.service";
 import { SaleItemResponse, SaleResponse } from "./data/sales.models";
 import { SalesService } from "./data/sales.service";
 import { documentReadError, documentView, filtersFromContext, salesContext, saleStatusLabel } from "./sales-presentation";
@@ -191,7 +192,10 @@ export class SaleDetailPageComponent implements OnInit, OnDestroy, DoCheck {
   }
   get documentPresentation() { return this.billingDocument ? this.viewFor(this.billingDocument) : null; }
   private salesRole(): boolean { return this.current() && !!this.currentUser?.roles.some(role => ["ADMIN", "SUPERVISOR", "CAJERO"].includes(role)); }
-  canIssue(): boolean { return this.salesRole() && this.sale?.status === "COMPLETED" && this.documentPhase === "absent"; }
+  private readonly fiscalIssuance = inject(FiscalIssuanceService);
+  /** COMM-RECOVERY-2: integrated issuance is offered only while the backend reports the capability. */
+  get fiscalIssuanceAvailable(): boolean { return this.fiscalIssuance.integratedIssuanceAvailable(); }
+  canIssue(): boolean { return this.fiscalIssuanceAvailable && this.salesRole() && this.sale?.status === "COMPLETED" && this.documentPhase === "absent"; }
   voidRole(): boolean { return this.current() && !!this.currentUser?.roles.some(role => ["ADMIN", "SUPERVISOR"].includes(role)) && this.sale?.status === "COMPLETED"; }
   get pendingVoid(): boolean {
     return this.voidRole() && !!this.sale && !!this.currentUser

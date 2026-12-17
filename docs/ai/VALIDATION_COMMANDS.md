@@ -121,6 +121,15 @@ git diff --stat
 2. Ejecutar `git diff --stat`.
 3. Reportar exactamente que se modifico y que no se modifico.
 
+## COMM-RECOVERY-2 · notas de validación local
+
+- Los escenarios requeridos del gate Commercial son 12: los once históricos y «E2E 8 administrative cash close». El gate rechaza una ejecución sin él.
+- `pnpm run qa:selftest` necesita `backend/mvnw` y `backend/.mvn` junto a `frontend/` y finales de línea LF en los scripts de shell. En un árbol de trabajo con CRLF, ejecutarlo en la imagen Linux con esa superposición.
+- Los runners oficiales en Windows usan la copia de ruta corta con la cadena de herramientas fijada; verificar la copia archivo a archivo por SHA-256 antes de cada ejecución y no saturar la CPU durante el arranque del backend (el límite del runner es de 120 s).
+- Backend completo: `.\mvnw.cmd -o clean verify "-DargLine=-Dserver.address=127.0.0.1"` con Docker activo y sin `DB_USERNAME` ni `DB_PASSWORD`.
+- El inventario focal escrito a mano (`e2e/qa/focal-scenarios.mjs`) tiene 264 escenarios en el foco completo; los dos escenarios `COMM-RECOVERY-2` de L0 son nuevos. Un escenario que afirma la ausencia de un elemento debe exigir antes un elemento hermano visible: el grupo «Facturación» del menú vuelve a desmontar sus entradas al colapsarse y una aserción de ausencia sin ese control es vacua.
+- Dos pruebas de cancelación del envoltorio de Maven (`.github/scripts/maven-bootstrap.test.mjs`) fallaron una vez en la imagen Linux de este host y pasaron al repetir; si reaparecen, no atribuirlas al candidato sin revisar el árbol de procesos.
+
 ## SEC-SESSION-2 · validación local aislada
 
 En backend, Java 17 y Docker con Testcontainers de PostgreSQL 16. El comando completo sigue siendo `./mvnw -B clean verify` o `.\mvnw.cmd -B clean verify` en Windows. Para diagnóstico focal usar `./mvnw test "-Dtest=SensitiveActionMigrationIntegrationTest,SensitiveActionAuthorizationIntegrationTest,OwnSessionIntegrationTest,BillingProfileOptimisticConcurrencyIntegrationTest,ProductDeletionIntegrationTest,ProductCleanupPreviewIntegrationTest,PosRecoveryCoordinationIntegrationTest"`. No apuntar a bases externas.

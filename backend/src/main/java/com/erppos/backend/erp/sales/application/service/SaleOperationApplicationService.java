@@ -9,6 +9,7 @@ import com.erppos.backend.erp.quotes.domain.model.QuoteStatus;
 import com.erppos.backend.erp.quotes.application.service.QuoteSaleCommandFactory;
 import com.erppos.backend.erp.quotes.application.usecase.ConvertQuoteToSaleCommand;
 import com.erppos.backend.erp.billing.domain.port.BillingSeriesRepositoryPort;
+import com.erppos.backend.erp.billing.domain.port.FiscalIssuanceCapabilityPort;
 import com.erppos.backend.erp.shared.domain.policy.CommercialMoneyPolicy;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.stereotype.Service;
@@ -31,13 +32,15 @@ public class SaleOperationApplicationService implements SaleOperationUseCase {
     private final CatalogReadPort catalog;
     private final QuoteRepositoryPort quotes;
     private final BillingSeriesRepositoryPort series;
+    private final FiscalIssuanceCapabilityPort fiscal;
     private final AuditUserProvider actor;
     private final ObjectMapper json;
     public SaleOperationApplicationService(SaleOperationRecoveryPort recovery, SaleOperationPort operations,
             CashRegisterRepositoryPort cash, WarehouseReadPort warehouses, CatalogReadPort catalog,
-            QuoteRepositoryPort quotes, BillingSeriesRepositoryPort series, AuditUserProvider actor, ObjectMapper json) {
+            QuoteRepositoryPort quotes, BillingSeriesRepositoryPort series, FiscalIssuanceCapabilityPort fiscal,
+            AuditUserProvider actor, ObjectMapper json) {
         this.recovery=recovery; this.operations=operations; this.cash=cash; this.warehouses=warehouses;
-        this.catalog=catalog; this.quotes=quotes; this.series=series; this.actor=actor; this.json=json;
+        this.catalog=catalog; this.quotes=quotes; this.series=series; this.fiscal=fiscal; this.actor=actor; this.json=json;
     }
     @Override @Transactional(timeout=15)
     public SaleOperationPreparationResult prepare(PrepareSaleOperationCommand input) {
@@ -76,6 +79,9 @@ public class SaleOperationApplicationService implements SaleOperationUseCase {
         // Only application validation before any write is certifiably NOT_STORED. Persistence, lock,
         // authentication and unclassified failures still escape and can never produce this outcome.
         try {
+            // COMM-RECOVERY-2 B1: same certificate conditions as every other validation here. The identity lock is held, the prior
+            // operation was already compared (replay and conflicts keep their semantics) and nothing has been written.
+            assertReceiptIntentAllowed(intent);
             validateCommand(command);
             validateSeries(intent);
         } catch (SalesBusinessRuleException | SalesNotFoundException rejected) {
@@ -163,6 +169,10 @@ public class SaleOperationApplicationService implements SaleOperationUseCase {
         if("INVOICE".equals(intent.receiptType()) && (name==null || document==null || !document.matches("[0-9]{11}"))) throw invalid("Invoice customer identity is required");
         if("RECEIPT".equals(intent.receiptType()) && document!=null && !document.matches("[0-9]{8}")) throw invalid("Invalid receipt customer identity");
         return new ReceiptIntent(intent.receiptType(),new ReceiptIntent.Payload(p.documentType(),p.billingSeriesId(),name,document));
+    }
+    private void assertReceiptIntentAllowed(ReceiptIntent intent) {
+        if (intent != null && !"TICKET".equals(intent.receiptType()) && !fiscal.enabled())
+            throw invalid("Integrated electronic receipt issuance is disabled in this deployment");
     }
     private void validateSeries(ReceiptIntent intent) {
         if(intent==null || intent.payload()==null) return;

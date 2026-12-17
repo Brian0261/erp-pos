@@ -51,6 +51,10 @@ async function openSeriesPage(
       }),
     }),
   );
+  // COMM-RECOVERY-2: the series screen reads the fiscal capability (the route resolver); this suite exercises the simulated environment.
+  await page.route("**/api/v1/billing/issuance-status", (route) =>
+    route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ mode: "SIMULATION" }) }),
+  );
   await page.route("**/api/v1/billing/series**", async (route) => {
     const request = route.request();
     if (request.method() === "GET") {

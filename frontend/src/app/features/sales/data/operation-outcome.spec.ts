@@ -21,6 +21,16 @@ describe("COMM-RECOVERY-1 operation outcome classification", () => {
       expect(classifyOperationFailure(stage, "text")).toEqual({ kind: "UNCERTAIN", busy: false });
     }
   });
+  it("recognises the audited fiscal isolation refusal as not applied without releasing the durable preparation", () => {
+    for (const stage of ["checkout", "convert"] as const) {
+      const outcome = classifyOperationFailure(stage, http(409, { code: "FISCAL_ISSUANCE_DISABLED" }));
+      expect(outcome).toEqual({ kind: "NOT_APPLIED", code: "FISCAL_ISSUANCE_DISABLED" });
+      expect(operationFailureMessage(stage, outcome)).toContain("No ejecutable");
+      expect(operationFailureMessage(stage, outcome)).toContain("Nota de venta");
+    }
+    expect(classifyOperationFailure("cancel", http(409, { code: "FISCAL_ISSUANCE_DISABLED" }))).toEqual({ kind: "UNCERTAIN", busy: false });
+    expect(classifyOperationFailure("checkout", http(500, { code: "FISCAL_ISSUANCE_DISABLED" }))).toEqual({ kind: "UNCERTAIN", busy: false });
+  });
   it("flags OPERATION_BUSY as uncertain and possibly running", () => {
     expect(classifyOperationFailure("checkout", http(409, { code: "OPERATION_BUSY" }))).toEqual({ kind: "UNCERTAIN", busy: true });
     expect(classifyOperationFailure("cancel", http(409, { code: "OPERATION_BUSY" }))).toEqual({ kind: "UNCERTAIN", busy: true });

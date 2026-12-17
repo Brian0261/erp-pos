@@ -17,8 +17,39 @@ function document(count=2, format:'a4'|'ticket80'|'ticket58'='a4', voided=false)
 function expectClean(def: TDocumentDefinitions): void {
   const visible=texts(def.content).join('\n');
   expect(visible).toContain('NOTA DE VENTA'); expect(visible).toContain('V-SYN-0081'); expect(visible).toContain('27 oct. 2026');
-  for(const prohibited of ['SKU','INK-SYN-','CURRENT','cajero.sintetico','Cajero:','Caja #','Almacén','Documento interno','No es comprobante','NOTA DE VENTA INTERNA','NEVER_EXPORT']) expect(visible).not.toContain(prohibited);
+  // COMM-RECOVERY-2 (DP-3 A): 'Documento interno' / 'No es comprobante' used to be prohibited here. The owner now requires that exact legend
+  // on every printed format, so it moved from the prohibited list to the required one (see the legend test below).
+  for(const prohibited of ['SKU','INK-SYN-','CURRENT','cajero.sintetico','Cajero:','Caja #','Almacén','NOTA DE VENTA INTERNA','NEVER_EXPORT']) expect(visible).not.toContain(prohibited);
+  expect(visible).toContain('Documento interno. No es comprobante de pago.');
 }
+describe('COMM-RECOVERY-2 DP-3 legend on every printed format',()=>{
+  const legend='Documento interno. No es comprobante de pago.';
+  const occurrences=(value:unknown)=>JSON.stringify(value).split(legend).length-1;
+  it('keeps the approved wording as a single fixed constant',()=>{ expect(NOTE_CONFIG.legend).toBe(legend); });
+  it.each(['ticket58','ticket80'] as const)('prints it once in every %s section, regular black and never as a dynamic footer',format=>{
+    for(const voided of [false,true]) for(const count of [1,41]) {
+      const def=document(count,format,voided);
+      const sections=def.content as unknown as unknown[];
+      expect(sections.length).toBeGreaterThan(0);
+      for(const section of sections) expect(occurrences(section)).toBe(1);
+      expect(def.footer).toBeUndefined();
+    }
+  });
+  it('prints it once inside the A4 identity block and in the header of every continuation page',()=>{
+    for(const voided of [false,true]) for(const count of [1,41]) {
+      const def=document(count,'a4',voided);
+      expect(occurrences(def.content)).toBe(1);
+      const header=def.header as unknown as (page:number,pages:number)=>unknown;
+      expect(header(1,3)).toBeNull();
+      expect(occurrences(header(2,3))).toBe(1);
+      expect(occurrences(header(3,3))).toBe(1);
+    }
+  });
+  it('keeps the legend out of the totals, the line items and the file name',()=>{
+    const note=toInternalNote(noteSale(2));
+    expect(JSON.stringify(note)).not.toContain('Documento interno');
+  });
+});
 describe('Final note presentation (seven authorized adjustments)',()=>{
   it('keeps all document text regular black, including voided states, continuations, headers and footers',()=>{
     const inspect=(value:unknown):void=>{

@@ -274,11 +274,13 @@ for (const source of [
 const sale = { id: 71, status: "COMPLETED", createdAt: now, totalAmount: 100, items: [], payments: [] };
 const series = { id: 72, documentType: "RECEIPT", series: "B001", currentNumber: 7, environment: "LOCAL", active: true, version: 1 };
 const documents = "/billing/documents";
+// COMM-RECOVERY-2: the billing screens read the fiscal capability; local/qa profiles simulate.
+const issuance = { mode: "SIMULATION" };
 
 test("emisión: muestra un comprobante preexistente al terminar la carga", async ({ page, baseURL }) => {
   const lookup = paused(documents, "GET");
   await intercept(page, {
-    "/sales/71": sale, "/billing/series": [series], [documents]: lookup.intercept,
+    "/sales/71": sale, "/billing/series": [series], [documents]: lookup.intercept, "/billing/issuance-status": issuance,
   }, new URL(baseURL!).origin);
   await page.goto("/facturacion/emitir/71");
   await lookup.arrived();
@@ -292,7 +294,7 @@ test("emisión: revalidación diferida impide emitir si ya existe comprobante", 
   const lookup = paused(documents, "GET");
   let reads = 0;
   await intercept(page, {
-    "/sales/71": sale, "/billing/series": [series],
+    "/sales/71": sale, "/billing/series": [series], "/billing/issuance-status": issuance,
     [documents]: (route: Route) => ++reads === 1 ? route.fulfill({ json: [] }) : lookup.intercept(route),
   }, new URL(baseURL!).origin);
   await page.goto("/facturacion/emitir/71");
@@ -308,7 +310,7 @@ test("emisión: revalidación diferida impide emitir si ya existe comprobante", 
 test("listado fiscal: un comprobante existente se anuncia tras verificar una venta", async ({ page, baseURL }) => {
   const lookup = paused(documents, "GET");
   await intercept(page, {
-    "/sales/71": sale,
+    "/sales/71": sale, "/billing/issuance-status": issuance,
     [documents]: (route: Route) => new URL(route.request().url()).searchParams.has("saleId")
       ? lookup.intercept(route) : route.fulfill({ json: [] }),
   }, new URL(baseURL!).origin);
@@ -327,7 +329,7 @@ for (const outcome of ["success", "error"] as const) {
     const path = "/billing/company-profile";
     const response = paused(path);
     await intercept(page, {
-      "/billing/series": [],
+      "/billing/series": [], "/billing/issuance-status": issuance,
       [path]: (route: Route) => route.request().method() === "GET" ? route.fulfill({ status: 404, json: { code: "BILLING_PROFILE_NOT_FOUND", absenceRevision: (new URL(route.request().url())).searchParams.get("environment") + "-0" } }) : response.intercept(route),
     }, new URL(baseURL!).origin);
     await page.goto("/facturacion/configuracion");
@@ -352,6 +354,34 @@ for (const outcome of ["success", "error"] as const) {
     }
   });
 }
+
+// COMM-RECOVERY-2 (L0.1): configuring series or the tax profile never presents itself as issuing. With the capability disabled the screens say so
+// and the menu stops offering them; the historical documents stay reachable. Only a confirmed SIMULATION (local/qa) offers them again.
+test("COMM-RECOVERY-2 configuración fiscal: el aviso y el menú siguen la capacidad y configurar nunca se presenta como emitir", async ({ page, baseURL }) => {
+  let mode = "DISABLED";
+  await intercept(page, {
+    "/billing/series": [],
+    "/billing/company-profile": (route: Route) => route.fulfill({ status: 404, json: { code: "BILLING_PROFILE_NOT_FOUND", absenceRevision: (new URL(route.request().url())).searchParams.get("environment") + "-0" } }),
+    "/billing/issuance-status": (route: Route) => route.fulfill({ json: { mode } }),
+  }, new URL(baseURL!).origin);
+  const notice = page.getByRole("note").filter({ hasText: "no habilita la emisión de comprobantes oficiales" });
+  const seriesLink = page.locator('aside a[href="/facturacion/series"]'), configLink = page.locator('aside a[href="/facturacion/configuracion"]');
+  for (const screen of ["/facturacion/configuracion", "/facturacion/series"]) {
+    await page.goto(screen);
+    await expect(notice).toBeVisible();
+    await expect(notice).toContainText("SUNAT Operaciones en Línea");
+    // The billing group is expanded by default: the historical entry being rendered proves that "absent" below means absent from the menu, not a collapsed group.
+    await expect(page.locator('aside a[href="/facturacion/comprobantes"]')).toBeVisible();
+    await expect(seriesLink).toHaveCount(0);
+    await expect(configLink).toHaveCount(0);
+  }
+  mode = "SIMULATION";
+  await page.goto("/facturacion/configuracion");
+  await expect(page.locator("app-billing-config-page")).toBeVisible();
+  await expect(notice).toHaveCount(0);
+  await expect(seriesLink).toBeVisible();
+  await expect(configLink).toBeVisible();
+});
 
 for (const outcome of ["success", "error"] as const) {
   test(`administración: ${outcome} diferido de purga completamente interceptada`, async ({ page, baseURL }) => {

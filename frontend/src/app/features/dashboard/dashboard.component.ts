@@ -728,7 +728,7 @@ export class DashboardComponent implements OnInit, OnDestroy, DoCheck {
     },
     {
       label: "Ventas",
-      description: "Consulta y gestion de comprobantes de venta.",
+      description: "Consulta de ventas registradas.",
       route: "/ventas",
       roles: ["ADMIN", "SUPERVISOR", "CAJERO"],
     },
@@ -752,7 +752,7 @@ export class DashboardComponent implements OnInit, OnDestroy, DoCheck {
     },
     {
       label: "Comprobantes",
-      description: "Estado de emision electronica.",
+      description: "Consulta de comprobantes registrados.",
       route: "/facturacion/comprobantes",
       roles: ["ADMIN", "SUPERVISOR", "CAJERO"],
     },

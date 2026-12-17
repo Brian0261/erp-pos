@@ -18,6 +18,7 @@ import {
 import { BillingSeriesService } from "./data/billing-series.service";
 import { ElectronicDocumentService } from "./data/electronic-document.service";
 import { toHttpErrorMessage } from "./data/http-error-message";
+import { FISCAL_ISSUANCE_DISABLED_NOTICE, FiscalIssuanceService } from "./data/fiscal-issuance.service";
 import { ConfirmDialogService } from "../../shared/dialogs/confirm-dialog.service";
 
 @Component({
@@ -47,6 +48,11 @@ import { ConfirmDialogService } from "../../shared/dialogs/confirm-dialog.servic
           </a>
         </header>
 
+        @if (!fiscalIssuanceAvailable) {
+          <p class="ui-alert ui-alert--warning" role="note">
+            {{ fiscalDisabledNotice }}
+          </p>
+        }
         @if (permissionMessage) {
           <p class="ui-alert ui-alert--error">
             {{ permissionMessage }}
@@ -218,7 +224,7 @@ import { ConfirmDialogService } from "../../shared/dialogs/confirm-dialog.servic
               <button
                 type="submit"
                 class="ui-button ui-button--primary"
-                [disabled]="submitting || !canIssue"
+                [disabled]="submitting || !canIssue || !fiscalIssuanceAvailable"
               >
                 {{ submitting ? "Emitiendo..." : "Emitir comprobante" }}
               </button>
@@ -472,6 +478,10 @@ export class BillingIssueFromSalePageComponent implements OnInit {
   sale: SaleResponse | null = null;
   saleId = 0;
   canIssue = false;
+  private readonly fiscalIssuance = inject(FiscalIssuanceService);
+  readonly fiscalDisabledNotice = FISCAL_ISSUANCE_DISABLED_NOTICE;
+  /** The backend refuses the issuance anyway; the screen does not offer it unless the capability is explicit. */
+  get fiscalIssuanceAvailable(): boolean { return this.fiscalIssuance.integratedIssuanceAvailable(); }
 
   seriesRows: BillingSeriesResponse[] = [];
   filteredSeries: BillingSeriesResponse[] = [];
@@ -609,7 +619,7 @@ export class BillingIssueFromSalePageComponent implements OnInit {
   }
 
   async submit(): Promise<void> {
-    if (!this.canIssue || !this.sale) {
+    if (!this.canIssue || !this.sale || !this.fiscalIssuanceAvailable) {
       return;
     }
 

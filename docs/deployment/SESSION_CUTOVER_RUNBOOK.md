@@ -183,3 +183,83 @@ Después de escribir Argon2id, conservar un lector compatible con ambos formatos
 - Verificar C3-A con resultado concluyente, C3-B y capacidad con una topología representativa. Ensayar TLS, HSTS, acceso remoto con perímetro privado o equivalente, aislamiento del Storefront, Firefox, Safari e impresoras físicas.
 - C3-B definitivo (`FAIL — ACCEPTED_RESIDUAL_FOR_INTEGRATION`, ver [Decisiones](../ai/DECISIONS_LOG.md)). El criterio original, p95 ≤ 200 ms y delta ≤ 30 ms, sigue como referencia hasta acreditar su cumplimiento o hasta que el propietario apruebe un presupuesto revisado, sustentado en evidencia representativa y objetivos operativos. Acreditar con la infraestructura y los recursos reales del despliegue, PostgreSQL durable y el perfil Argon2id exigido para producción: login individual y concurrente, cuentas distintas y misma cuenta, carga sostenida y ráfagas como escenarios diferenciados, latencia p50, p95 y p99, throughput, CPU, memoria, GC, pool, locks, disponibilidad bajo carga comercial concurrente, y comportamiento ante saturación e intentos maliciosos. No autorizar tráfico productivo con una limitación material de capacidad o disponibilidad sin resolver. C3-A sigue como obligación independiente.
 - Confirmar las obligaciones legales y contractuales, incluido PCI DSS cuando corresponda. Evaluar MFA independiente de infraestructura, el diferimiento de SEC-MFA-1 y la diferencia de ASVS 7.2.4 para comprobaciones contextuales y rechazos sin rotación. El lanzamiento con un único factor exige decisión explícita en el gate. El ERP del piloto requiere un perímetro que evite su exposición directa a internet.
+
+## COMM-RECOVERY-2 · V34, aislamiento fiscal, supervisión de caja y procedimientos del piloto
+
+Alcance: piloto en la papelería del propietario, unas 5–6 personas, perímetro privado, usuario y contraseña (MFA de infraestructura obligatorio; SEC-MFA-1 diferida). InkToy **no emite comprobantes electrónicos**: las boletas y facturas se emiten manualmente en SUNAT Operaciones en Línea (SOL). La nota de venta de InkToy es un documento interno. Detalle del contrato en la [adenda de la API](../api/SALE_OPERATION_RECOVERY_API.md) y de la validación en [COMM_RECOVERY_2_QA](../qa/COMM_RECOVERY_2_QA.md).
+
+### V34 · corte, recuperación y vuelta atrás
+
+1. V34 es aditiva (`closed_by_user_id`, `close_mode`, `close_reason`, clave foránea, CHECK y disparador de inmutabilidad) y compatible con V1–V33. Sin relleno: las cajas cerradas antes de V34 conservan atribución nula y la interfaz las muestra como «autoría no registrada». El código anterior ignora las columnas y sus cierres (atribución nula) cumplen el CHECK. La restricción se evalúa con `IS TRUE`: solo se admiten los tres formatos completos (tres campos nulos, cierre propio y cierre administrativo) y cualquier atribución parcial se rechaza con SQLSTATE 23514. **Antes del piloto es obligatorio excluir los escritores antiguos** (instancias de la versión anterior) para que ningún cierre posterior a V34 quede sin atribución.
+2. Incluir V34 en el ensayo de corte y recuperación de PREPROD-GATE-1: respaldo previo, migración con la identidad del migrador, comprobación de una caja abierta durante el corte, cierre ordinario y administrativo posteriores y restauración de la copia.
+3. Vuelta atrás manual (solo bajo autorización, tras detener las escrituras de caja y exportar el contenido de las tres columnas, porque su borrado elimina la atribución de los cierres administrativos):
+
+```sql
+DROP TRIGGER trg_cash_register_close_attribution_guard ON cash_register_sessions;
+DROP FUNCTION cash_register_close_attribution_guard();
+ALTER TABLE cash_register_sessions DROP CONSTRAINT chk_cash_register_close_attribution;
+ALTER TABLE cash_register_sessions DROP CONSTRAINT fk_cash_register_sessions_closed_by;
+ALTER TABLE cash_register_sessions DROP COLUMN closed_by_user_id, DROP COLUMN close_mode, DROP COLUMN close_reason;
+```
+
+   Después alinear `flyway_schema_history` con el procedimiento de reparación aprobado. El respaldo previo a V34 es la vía preferente.
+
+### Aislamiento fiscal (PREPROD-GATE-1)
+
+- Solo los perfiles `local` y `qa` conservan la simulación. `preprod`, `production`, un perfil ausente, desconocido o inválido deshabilitan la emisión integrada; ninguna serie, perfil tributario, acción de ADMIN ni configuración la reactiva. Verificar el perfil efectivo del despliegue y que `GET /api/v1/billing/issuance-status` responde `DISABLED`.
+- Diagnóstico de solo lectura, sin borrado automático, antes del arranque: (a) operaciones PREPARED con intención RECEIPT o INVOICE (no ejecutables; el cajero las cancela y registra una nota de venta); (b) `electronic_documents` de ambientes simulados, series y perfiles tributarios activos; (c) comprobar que no existen series ni perfiles activos heredados de QA o desarrollo. Presentar el resultado al propietario y decidir caso por caso.
+- Con la capacidad `DISABLED` el menú no ofrece «Configuración tributaria» ni «Series y correlativos», ambas pantallas avisan que configurar no habilita la emisión de comprobantes oficiales y «Comprobantes» solo ofrece lectura histórica. Comprobarlo en el despliegue.
+- FISCAL-RECOVERY-1 es obligatoria antes de habilitar cualquier emisión integrada.
+
+### Cierre administrativo de caja (W1) · procedimiento
+
+Reservado a una cuenta nominal ADMIN **sin** CAJERO (DP-1 B). SUPERVISOR sin CAJERO consulta, no cierra cajas ajenas. Nunca sobre la propia caja (se usa el cierre ordinario). No hay cuentas compartidas ni suplantación.
+
+1. Detener la atención en esa caja y esperar a que terminen las operaciones en curso. El recuento de preparaciones pendientes y el efectivo esperado de la pantalla son **informativos** y pueden haber cambiado.
+2. Contar físicamente el efectivo (arqueo) con una segunda persona cuando sea posible y anotar el importe.
+3. En `/caja` → Supervisión de cajas → «Cierre administrativo»: importe contado, motivo (10–400 caracteres) y confirmación explícita. Un único envío; no repetirlo.
+4. Si la respuesta se pierde, el sistema solo consulta el estado. Ningún 409, tiempo de espera, 5xx, pérdida de sesión o cambio de actor autoriza repetir el cierre. Solo la lectura de la caja (`CLOSED` + `ADMINISTRATIVE` + identidad verificada) lo confirma.
+5. Las preparaciones pendientes no se completan ni se cancelan solas: dejan de ser ejecutables. El cajero las cancela desde el POS y registra la venta de nuevo en una caja abierta. La diferencia entre contado y esperado queda registrada y no se oculta ni se corrige desde la pantalla.
+6. Anotar en el registro del turno: caja, fecha, administrador, importe contado, diferencia y motivo.
+
+### Registro manual de comprobantes SOL (DP-2 A)
+
+Sin campos, tablas ni endpoints nuevos durante el piloto. Un registro controlado (hoja o cuaderno con copia) mantenido por una persona designada, con respaldo y revisión diaria contra las ventas del día. Campos: identificador inequívoco de la venta de InkToy, fecha, importe, tipo de documento, serie y número, estado de emisión o incidencia y referencia de las notas electrónicas relacionadas. Acceso restringido, sin credenciales ni datos innecesarios. Reevaluar tras 2–4 semanas de piloto si hace falta un módulo de conciliación (FISCAL-RECOVERY-1).
+
+### Arqueo y cierre ordinario · qué calcula InkToy y qué no
+
+1. Antes del recuento físico, detener la atención en esa caja (sin ventas nuevas ni preparaciones en curso): una operación en vuelo cambia el efectivo esperado mientras se cuenta.
+2. El efectivo esperado se calcula en el servidor **al cerrar**, dentro del bloqueo de la fila de la caja: apertura + efectivo recibido − vuelto de las ventas `COMPLETED` de esa caja. La cifra que muestra la pantalla antes del cierre es informativa. Contado, esperado y diferencia quedan fijados en el cierre; no existe reapertura ni corrección del recuento.
+3. Si hay diferencia, **repetir el conteo antes de confirmar** (con una segunda persona cuando sea posible) y revisar las salidas del turno anotadas en el cuaderno (devoluciones, retiros). Después del cierre la diferencia no se corrige en InkToy: se explica en las notas del cierre (ordinario, hasta 400 caracteres) o en el motivo del cierre administrativo (10–400), citando la entrada del cuaderno.
+4. InkToy **no registra salidas de dinero de caja**: no existe un movimiento de caja. Todo efectivo devuelto desde ese cajón aparece como diferencia negativa mientras no se concilie contra el cuaderno. El informe de una caja cerrada muestra contado, esperado y diferencia fijados al cierre; el total de ventas y los pagos por método se leen en vivo, pero no pueden cambiar después del cierre por ninguna vía de la aplicación (el alta y la anulación de ventas exigen caja `OPEN` y toman el mismo bloqueo). **No reflejan devoluciones externas**: no son cifras finales de conciliación.
+5. La inmutabilidad posterior al cierre es una invariante de la aplicación, no una restricción de base de datos (V34 protege solo la atribución del cierre). El snapshot transaccional de los totales del informe en el momento del cierre se difiere: requeriría una migración adicional no autorizada y, con las rutas actuales, no cambia ninguna cifra. Reevaluar en MAINT-QUALITY-1 o ante un reporte contable formal.
+
+### Devoluciones · procedimiento provisional
+
+No existe un módulo de devoluciones. No se reabre la caja, no se modifican ventas históricas, no se registran ventas ficticias ni ajustes para «cuadrar» una caja, y un ajuste de stock **no es** un reembolso: cambia existencias, no dinero.
+
+- **Caja todavía abierta**: la anulación de la venta (ADMIN o SUPERVISOR, con motivo) restaura el stock y la excluye del efectivo esperado y de los totales. Un documento electrónico de InkToy en un estado distinto de rechazado, con error o cancelado la bloquea (en el piloto InkToy no emite, así que normalmente no aplica). Si el comprobante ya se emitió en SOL, hace falta además la nota de crédito en SOL.
+- **Caja ya cerrada**: la anulación se rechaza. Usar el cuaderno y, si la mercadería vuelve a existencias, un ajuste de entrada de inventario cuyo motivo cite el número de la venta original.
+
+| Dato | Dónde queda |
+| --- | --- |
+| Venta original (inmutable) | InkToy |
+| Reingreso físico de mercadería | InkToy: ajuste de entrada con motivo que cita la venta (solo existencias, sin importe) |
+| Diferencia de caja del turno y su explicación | InkToy: contado, esperado, diferencia y nota o motivo del cierre |
+| Dinero devuelto, medio de pago y salida de caja del turno | Cuaderno |
+| Responsable, autorización y evidencia (foto, firma del cliente, ticket) | Cuaderno |
+| Comprobante SOL original y nota de crédito o débito electrónica | Registro SOL (DP-2 A) y cuaderno |
+| Mercadería devuelta sin reingreso (merma o defecto) | Cuaderno, con la decisión sobre el stock |
+
+**Conciliación posterior**: revisión diaria por una persona designada, distinta de quien devolvió cuando sea posible, que cruza el cuaderno de devoluciones, los ajustes de entrada que citan ventas, las diferencias de caja del día y el registro SOL. Una devolución sin pareja en alguno de ellos queda abierta hasta explicarse. Los reportes de ventas y caja siguen en bruto respecto de las devoluciones posteriores al cierre y no se presentan como cifras finales.
+
+### Condiciones adicionales de PREPROD-GATE-1
+
+- V34 en el ensayo de corte y recuperación, con la vuelta atrás anterior ensayada.
+- Evaluar una comprobación contextual de contraseña para W1 (no existe hoy y no se modificó V32).
+- Ensayar la pérdida de red con el POS en uso real: si la lectura de capacidad falla, el POS se retira a «reconectando», conserva carrito y operación y se recupera con «Verificar sesión»; mientras la capacidad sea desconocida solo se ofrece nota de venta.
+- Ensayar con el propietario el arqueo con diferencia y una devolución antes y después del cierre (cuaderno, ajuste de entrada, nota de cierre, registro SOL y conciliación diaria) y decidir si el piloto necesita un registro de salidas de caja.
+- Validar la redacción definitiva de la leyenda de la nota interna (provisional: «Documento interno. No es comprobante de pago.») en A4, ticket 80 mm y ticket 58 mm con las impresoras reales.
+- Confirmar con el contador o asesor: régimen y obligación de emitir, plazos, condiciones y contingencia de SOL, notas de crédito por anulaciones y devoluciones, que la nota interna no sustituye el comprobante, y conservación de libros y registros.
+- Cuentas nominales separadas para ADMIN y CAJERO; nadie combina ADMIN o SUPERVISOR con CAJERO si debe supervisar cajas.
+- Mantener las demás obligaciones de este runbook. C3-B sigue `FAIL — ACCEPTED_RESIDUAL_FOR_INTEGRATION`; C3-A no se declara concluyente.

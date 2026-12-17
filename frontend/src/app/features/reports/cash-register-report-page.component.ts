@@ -80,6 +80,11 @@ import { SESSION_MARKER_KEY } from '../../core/auth/session-marker';
       @if (report) {
         <p class="ui-kpi-label">Resultado de caja #{{ queriedId }}</p>
       }
+      @if (report && report.status === 'OPEN') {
+        <p class="ui-alert ui-alert--info" role="note">
+          Caja abierta: los importes son informativos. El efectivo esperado, el contado y la diferencia se determinan al cerrar la caja.
+        </p>
+      }
       @if (report) {
         <section class="ui-kpi-grid">
           <article class="ui-kpi-card">
@@ -91,22 +96,22 @@ import { SESSION_MARKER_KEY } from '../../core/auth/session-marker';
           <article class="ui-kpi-card">
             <p class="ui-kpi-label">Esperado</p>
             <p class="ui-kpi-value">
-              {{ numberOf(report.expectedCashAmount) | number: "1.2-2" }}
+              {{ report.status === 'OPEN' ? 'Pendiente al cierre' : (numberOf(report.expectedCashAmount) | number: "1.2-2") }}
             </p>
           </article>
           <article class="ui-kpi-card">
             <p class="ui-kpi-label">Contado</p>
             <p class="ui-kpi-value">
-              {{ numberOf(report.countedAmount) | number: "1.2-2" }}
+              {{ report.status === 'OPEN' ? 'Pendiente al cierre' : (numberOf(report.countedAmount) | number: "1.2-2") }}
             </p>
           </article>
           <article class="ui-kpi-card">
             <p class="ui-kpi-label">Diferencia</p>
             <p
               class="ui-kpi-value"
-              [ngClass]="differenceClass(report.differenceAmount)"
+              [ngClass]="report.status === 'OPEN' ? '' : differenceClass(report.differenceAmount)"
             >
-              {{ numberOf(report.differenceAmount) | number: "1.2-2" }}
+              {{ report.status === 'OPEN' ? 'Pendiente al cierre' : (numberOf(report.differenceAmount) | number: "1.2-2") }}
             </p>
             <p class="ui-kpi-note">Contado - Esperado</p>
           </article>
@@ -130,15 +135,19 @@ import { SESSION_MARKER_KEY } from '../../core/auth/session-marker';
       @if (report) {
         <section class="ui-module-section">
           <header class="ui-module-section__head">
-            <h2 class="ui-module-section__title">Ventas por metodo de pago</h2>
+            <h2 class="ui-module-section__title">Pagos recibidos por método de pago</h2>
+            <p class="ui-kpi-note">
+              Son importes recibidos del cliente: el efectivo incluye el vuelto entregado. El efectivo neto de la caja es
+              apertura + efectivo recibido − vuelto, y se calcula al cerrarla.
+            </p>
           </header>
 
           <div class="ui-table-wrapper">
             <table class="ui-table cash-table">
               <thead>
                 <tr>
-                  <th>Metodo</th>
-                  <th>Monto</th>
+                  <th>Método</th>
+                  <th>Importe recibido</th>
                 </tr>
               </thead>
               <tbody>

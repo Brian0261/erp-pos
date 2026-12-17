@@ -21,7 +21,7 @@ public final class RecoveryQaFilter extends OncePerRequestFilter {
     private static final int MAX_DENIAL_RECORDS=32;
     private static final Set<String> ROUTE_LITERALS=Set.of("api","v1","auth","login","logout","me","warehouses",
             "billing","series","documents","from-sale","send","sign","generate-xml","sales","operations","cancel",
-            "quotes","convert-to-sale","cash-registers","current","open","close","pos","products","search","lookup",
+            "quotes","convert-to-sale","cash-registers","current","open","close","administrative-close","issuance-status","pos","products","search","lookup",
             "snapshot","session","inventory","stock","categories","units","customers","users","settings","dashboard","summary","payments","reports",
             "adjustments","admin","approve","binary-import","brands","catalog","company-profile","confirm","confirm-file","db",
             "ecommerce-admin","electronic-documents","evidence-readiness","execute","health","history","import","initial-stock",
@@ -58,14 +58,19 @@ public final class RecoveryQaFilter extends OncePerRequestFilter {
                     String username=id.username()+"_"+RecoverySessionQaPolicy.FIXTURE;
                     data.put("sessionCase",cases.stream().filter(c -> username.equals(c.get("username"))).findFirst().orElseThrow());
                     data.put("sessionPolicyDenials",sessionPolicyDenials.get());
-                    data.put("cases",cases.stream().filter(c -> !username.equals(c.get("username"))).toList());
+                    // COMM-RECOVERY-2: the administrative-close fixture is exposed apart (like the session case) so the runner's exact
+                    // ten-case precondition and its resource-reuse check keep their meaning.
+                    String adminCloseUser=id.username()+"_"+RecoveryQaConfiguration.ADMIN_CLOSE_FIXTURE;
+                    data.put("adminCloseCase",cases.stream().filter(c -> adminCloseUser.equals(c.get("username"))).findFirst().orElseThrow());
+                    data.put("cases",cases.stream().filter(c -> !username.equals(c.get("username")) && !adminCloseUser.equals(c.get("username"))).toList());
                     data.put("series",jdbc.queryForList("select id,document_type,series,current_number from billing_series where active and environment='LOCAL' order by id"));
                     json.writeValue(response.getOutputStream(),data);
                 }else{
-                    int fixture=Integer.parseInt(request.getParameter("case"));if(fixture<1||fixture>RecoverySessionQaPolicy.FIXTURE)throw new IllegalArgumentException();
+                    int fixture=Integer.parseInt(request.getParameter("case"));if(fixture<1||fixture>RecoveryQaConfiguration.ADMIN_CLOSE_FIXTURE)throw new IllegalArgumentException();
                     String user=id.username()+"_"+fixture;
                     var data=new LinkedHashMap<String,Object>(jdbc.queryForMap("""
-                        select c.id as cash_id,c.status as cash_status,c.expected_cash_amount,
+                        select c.id as cash_id,c.status as cash_status,c.expected_cash_amount,c.counted_amount,c.difference_amount,
+                        c.close_mode,c.close_reason,(select cu.username from users cu where cu.id=c.closed_by_user_id) as closed_by_username,
                         (select count(*) from sales s where s.cash_register_session_id=c.id) as sales,
                         (select count(*) from sale_payments sp join sales s on s.id=sp.sale_id where s.cash_register_session_id=c.id) as payments,
                         (select coalesce(sum(sp.amount),0) from sale_payments sp join sales s on s.id=sp.sale_id where s.cash_register_session_id=c.id) as paid,
@@ -135,11 +140,16 @@ public final class RecoveryQaFilter extends OncePerRequestFilter {
         if("POST".equals(method))return Set.of("/api/v1/auth/login","/api/v1/sales","/api/v1/sales/operations").contains(path)
                 ||path.matches("/api/v1/sales/operations/[0-9a-fA-F-]{36}/cancel")
                 ||path.matches("/api/v1/billing/documents/from-sale/[0-9]+")
-                ||path.matches("/api/v1/quotes/[0-9]+/convert-to-sale")||path.matches("/api/v1/cash-registers/[0-9]+/close");
+                ||path.matches("/api/v1/quotes/[0-9]+/convert-to-sale")||path.matches("/api/v1/cash-registers/[0-9]+/close")
+                // COMM-RECOVERY-2: the only new write is the administrative close of one numbered cash (no query string).
+                ||(query==null&&path.matches("/api/v1/cash-registers/[0-9]+/administrative-close"));
         if(!"GET".equals(method))return false;
         return Set.of("/api/v1/auth/me","/api/v1/auth/session","/api/v1/warehouses","/api/v1/billing/series","/api/v1/cash-registers/current",
                 "/api/v1/pos/products/search","/api/v1/pos/products/lookup","/api/v1/pos/products/snapshot","/api/v1/products",
-                "/api/v1/sales","/api/v1/sales/today","/api/v1/sales/operations","/api/v1/quotes","/api/v1/billing/documents","/api/v1/inventory/stocks").contains(path)
+                "/api/v1/sales","/api/v1/sales/today","/api/v1/sales/operations","/api/v1/quotes","/api/v1/billing/documents","/api/v1/inventory/stocks",
+                // COMM-RECOVERY-2: fiscal capability read (no data) and the supervision list R0 of all cash sessions.
+                "/api/v1/billing/issuance-status","/api/v1/cash-registers").contains(path)
+                ||path.matches("/api/v1/cash-registers/[0-9]+/operations")
                 ||path.matches("/api/v1/(quotes|sales|cash-registers)/[0-9]+")
                 ||path.matches("/api/v1/sales/operations/[0-9a-fA-F-]{36}");
     }

@@ -11,6 +11,7 @@ import { filter, Subscription } from "rxjs";
 
 import { AuthService } from "../../core/auth/auth.service";
 import { UserProfile } from "../../core/auth/auth.models";
+import { FiscalIssuanceService } from "../../features/billing/data/fiscal-issuance.service";
 import { ConfirmDialogComponent } from "../dialogs/confirm-dialog.component";
 import { ConfirmDialogService } from "../dialogs/confirm-dialog.service";
 
@@ -37,6 +38,8 @@ interface SidebarLinkNode {
   route: string;
   icon: string;
   allowedRoles: AppRole[];
+  /** COMM-RECOVERY-2: offered only while integrated issuance is confirmed available (never when disabled, unknown or invalid). */
+  requiresIntegratedIssuance?: boolean;
 }
 
 interface SidebarGroupNode {
@@ -1719,6 +1722,7 @@ export class LayoutComponent implements OnInit, OnDestroy, DoCheck {
           route: "/facturacion/configuracion",
           icon: "FT",
           allowedRoles: ROLES_ADMIN,
+          requiresIntegratedIssuance: true,
         },
         {
           kind: "link",
@@ -1727,6 +1731,7 @@ export class LayoutComponent implements OnInit, OnDestroy, DoCheck {
           route: "/facturacion/series",
           icon: "SC",
           allowedRoles: ROLES_ADMIN,
+          requiresIntegratedIssuance: true,
         },
       ],
     },
@@ -1767,6 +1772,14 @@ export class LayoutComponent implements OnInit, OnDestroy, DoCheck {
       const { phase, reason } = this.authService.session();
       if (phase === 'reconnecting' && reason === 'uncertain') untracked(() => this.authService.resumeAfterUncertainWrite());
     });
+    // The fiscal-configuration entries follow the capability (it is read by the screens that need it, never by the shell).
+    effect(() => {
+      this.fiscalIssuance.integratedIssuanceAvailable();
+      untracked(() => {
+        this.refreshSidebarNodesForView();
+        this.changeDetector.markForCheck();
+      });
+    });
     effect(() => {
       const profile = this.currentUser;
       this.refreshSidebarNodesForView();
@@ -1779,6 +1792,7 @@ export class LayoutComponent implements OnInit, OnDestroy, DoCheck {
 
   session() { return this.authService.session(); }
   private readonly confirmation = inject(ConfirmDialogService);
+  private readonly fiscalIssuance = inject(FiscalIssuanceService);
   private loginRedirectPending = false;
   private priorResource = false;
   get currentSectionLabel(): string {
@@ -2200,7 +2214,8 @@ export class LayoutComponent implements OnInit, OnDestroy, DoCheck {
       }
 
       const visibleItems = node.items.filter((item) =>
-        this.hasAnyRole(item.allowedRoles),
+        this.hasAnyRole(item.allowedRoles) &&
+        (!item.requiresIntegratedIssuance || this.fiscalIssuance.integratedIssuanceAvailable()),
       );
       if (visibleItems.length === 0) {
         continue;

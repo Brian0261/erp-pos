@@ -6,6 +6,7 @@ import { RouterLink } from "@angular/router";
 import { defer, Observable, Subscription, switchMap, map } from "rxjs";
 import { AuthService } from "../../../core/auth/auth.service";
 import { BoundAuthSessionError, createBoundAuthContext } from "../../../core/auth/bound-auth-context";
+import { FiscalIssuanceService } from "../../billing/data/fiscal-issuance.service";
 import { SaleOperation, SaleOperationPage, SaleOperationsService } from "../data/sale-operations.service";
 import { toHttpErrorMessage } from "../data/http-error-message";
 import { documentStatusLabel } from "../data/operation-outcome";
@@ -136,6 +137,9 @@ import { SESSION_MARKER_KEY } from '../../../core/auth/session-marker';
           @if (selected.state === 'PREPARED') {
             <p>La venta aún no está confirmada. Reanudar requiere una acción explícita y conserva los importes originales.</p>
           }
+          @if (fiscalBlocked(selected)) {
+            <p role="note"><strong>No ejecutable:</strong> la emisión fiscal integrada está deshabilitada. Cancela esta preparación y registra una nueva venta como Nota de venta; emite el comprobante en SUNAT Operaciones en Línea.</p>
+          }
           @if (selected.state === 'CANCELLED') {
             <p>Esta identidad fue cancelada y no puede reutilizarse.</p>
           }
@@ -145,7 +149,7 @@ import { SESSION_MARKER_KEY } from '../../../core/auth/session-marker';
           @if (contextual && selected.state === 'RESULT_UNAVAILABLE') {
             <button type="button" class="ui-button ui-button--secondary" (click)="select(selected.operationId)" [disabled]="loading">Consultar de nuevo</button>
           }
-          @if (selected.state === 'PREPARED' && applicable(selected)) {
+          @if (selected.state === 'PREPARED' && applicable(selected) && !fiscalBlocked(selected)) {
             <button type="button" class="ui-button ui-button--primary" (click)="resume.emit(selected)" [disabled]="loading">{{ contextual ? 'Revisar preparación' : 'Revisar y reanudar esta operación' }}</button>
           }
           @if (selected.state === 'COMPLETED' && applicable(selected) && (!contextual || needsDocumentRecovery(selected))) {
@@ -198,6 +202,7 @@ export class SaleOperationRecoveryComponent implements OnInit, OnDestroy, DoChec
   private readonly changeDetector = inject(ChangeDetectorRef);
   private readonly host = inject<ElementRef<HTMLElement>>(ElementRef);
   private readonly injector = inject(Injector);
+  private readonly fiscalIssuance = inject(FiscalIssuanceService);
   private readonly sessionChanges = new Subscription();
   constructor(private readonly auth: AuthService, private readonly operations: SaleOperationsService) {}
   ngOnInit(): void {
@@ -258,6 +263,14 @@ export class SaleOperationRecoveryComponent implements OnInit, OnDestroy, DoChec
   get pendingLabel(): string {
     return this.error ? 'Pendientes: no se pudo comprobar el estado' : this.attentionCount === null ? 'Pendientes: estado no verificado'
       : 'Pendientes: ' + this.attentionCount + ' en la última consulta';
+  }
+  /**
+   * A prepared RECEIPT/INVOICE cannot be executed while the backend reports the integrated issuance as disabled. Only an explicit
+   * DISABLED hides the resume action: the backend remains the authority and answers `FISCAL_ISSUANCE_DISABLED` otherwise.
+   */
+  fiscalBlocked(row: SaleOperation): boolean {
+    const type = row.receiptIntent?.receiptType;
+    return row.state === "PREPARED" && (type === "RECEIPT" || type === "INVOICE") && this.fiscalIssuance.state() === "DISABLED";
   }
   applicable(row: SaleOperation): boolean { return row.origin === this.origin && (this.origin === "POS" || row.quoteId === this.quoteId); }
   stateLabel(row: SaleOperation): string {

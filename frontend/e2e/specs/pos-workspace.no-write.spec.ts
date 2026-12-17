@@ -24,6 +24,7 @@ async function setup(page:Page,theme="dark") {
     if(req.method()!=="GET"){writes.push(req.method()+" "+p);await route.abort();return;}
     expect(req.headers()["x-inktoy-session"]).toBe("synthetic-ux-pos");expect(req.headers()["authorization"]).toBeUndefined();
     if(p.endsWith("/auth/me"))return route.fulfill({headers:ME_HEADERS,json:{id:"synthetic-owner",username:"qa.pos",email:"qa@example.invalid",roles:["CAJERO"]}});
+    if(p.endsWith("/billing/issuance-status"))return route.fulfill({json:{mode:"SIMULATION"}}); // COMM-RECOVERY-2: capability read of the POS route (local/qa profile)
     if(p.endsWith("/warehouses"))return route.fulfill({json:[{id:1,code:"SYN",name:"Tienda sintética",active:true,type:"STORE"},{id:2,code:"SYN-2",name:"Depósito sintético",active:true,type:"WAREHOUSE"}]});
     if(p.endsWith("/cash-registers/current"))return route.fulfill(state.cash==="open"?{json:{id:7,status:"OPEN",openedAt:"2026-10-31T13:00:00Z",openedByUserId:"synthetic-owner"}}:state.cash==="closed"?{status:404,json:{message:"No OPEN cash register session for current user"}}:{status:503,json:{message:"Synthetic offline"}});
     if(p.endsWith("/billing/series"))return route.fulfill({json:[]});
@@ -180,6 +181,59 @@ for(const viewport of [{width:1440,height:900,theme:'light'},{width:390,height:8
   await writeFile(path.join(directory,'menu-'+viewport.width+'.json'),JSON.stringify({viewport,hit,writes:s.writes,unexpected:s.unexpected,errors:s.errors,logoutRoute:page.url(),logouts:s.logouts},null,2));
  });
 }
+
+// COMM-RECOVERY-2 (L0.2): the fiscal capability read is an ordinary read for the session shell. When it cannot be verified the POS is withdrawn exactly as for any
+// other unverified read: nothing is sent, the durable cart and the prepared operation are kept, the verified POS returns, integrated issuance stays unavailable
+// (the sales note, i.e. TICKET, remains registrable) and the next entry reads the capability again. The failure never schedules a commercial request.
+test("COMM-RECOVERY-2 a failed fiscal capability read withdraws the POS like any unverified read, keeps cart and prepared operation and leaves only the sales note until the next entry",async({page})=>{
+ const s=await setup(page);s.state.operationState="PREPARED";
+ let capability:"ok"|"unavailable"="ok";
+ await page.context().route("**/billing/issuance-status",route=>capability==="unavailable"?route.fulfill({status:503,json:{message:"Synthetic offline"}}):route.fallback());
+ const draft=()=>page.evaluate(()=>{const d=JSON.parse(sessionStorage.getItem("erp_pos_sales_draft_v1")!);return {userId:d.userId,cashRegisterSessionId:d.cashRegisterSessionId,warehouseId:d.warehouseId,
+  cart:d.cart.map((line:any)=>({productId:line.productId,quantity:line.quantity,salePrice:line.salePrice,discountAmount:line.discountAmount})),pendingOperationId:d.pendingSaleRequest?.operationId??null,lastSaleId:d.lastSaleId};});
+ const cartItems=page.locator("app-pos-cart-panel app-pos-cart-item");
+ const openCheckout=async()=>{const pay=page.getByRole("button",{name:"COBRAR",exact:true});await expect(pay).toBeEnabled();await pay.click();
+  const checkout=page.getByRole("dialog",{name:"Cobrar venta",exact:true});await expect(checkout).toBeVisible();return checkout;};
+ await page.goto("/pos");
+ const search=page.getByLabel("Buscar producto por nombre, SKU o código",{exact:true});await search.fill("sintético");await search.press("Enter");
+ await page.locator("app-pos-search-results").getByRole("button",{name:"Agregar",exact:true}).first().click();
+ await expect(cartItems).toHaveCount(1);
+ const before=await draft();
+ expect(before).toMatchObject({userId:"synthetic-owner",cashRegisterSessionId:7,cart:[{productId:1,quantity:"1",salePrice:"6",discountAmount:"0"}],pendingOperationId:null,lastSaleId:null});
+ // Entering the POS again reads the capability; this time it cannot be verified.
+ capability="unavailable";
+ await page.goto("/pos");
+ await expectUnverified(page);
+ await expect(page.locator("app-pos-page")).toHaveCount(0);await expect(page.locator('[aria-modal="true"], [role="dialog"]')).toHaveCount(0);
+ await verifyAgain(page);
+ await expect(page.locator("app-pos-page")).toHaveCount(1);
+ await expect(cartItems).toHaveCount(1);
+ expect(await draft()).toEqual(before);
+ // The prepared operation is intact and still only resumable by an explicit action.
+ await page.getByRole("button",{name:/^Pendientes/}).click();
+ const panel=page.getByRole("dialog",{name:"Operaciones",exact:true});
+ await panel.getByRole("button",{name:"Actualizar",exact:true}).click();
+ await expect(panel.getByRole("button",{name:"Revisar preparación",exact:true})).toBeVisible();
+ await page.keyboard.press("Escape");await expect(page.getByRole("dialog",{name:"Operaciones",exact:true})).toHaveCount(0);
+ // Capability unknown: no integrated issuance is offered, the sales note remains registrable.
+ let checkout=await openCheckout();
+ await expect(checkout.getByRole("button",{name:/^Nota de venta/})).toBeVisible();
+ await expect(checkout.getByRole("button",{name:"Boleta electrónica",exact:true})).toHaveCount(0);
+ await expect(checkout.getByRole("button",{name:"Factura electrónica",exact:true})).toHaveCount(0);
+ await expect(checkout.getByText("La emisión electrónica integrada está deshabilitada.")).toBeVisible();
+ await checkout.getByLabel("Monto *",{exact:true}).fill("6");
+ await expect(checkout.getByRole("button",{name:"Confirmar venta",exact:true})).toBeEnabled();
+ await checkout.getByRole("button",{name:"Cerrar",exact:true}).click();await expect(page.getByRole("dialog",{name:"Cobrar venta",exact:true})).toHaveCount(0);
+ // The next entry reads the capability again (now answered): the same cart, the same identity, nothing lost.
+ capability="ok";
+ await page.goto("/pos");
+ await expect(cartItems).toHaveCount(1);
+ expect(await draft()).toEqual(before);
+ checkout=await openCheckout();
+ await expect(checkout.getByRole("button",{name:"Boleta electrónica",exact:true})).toBeVisible();
+ await expect(checkout.getByRole("button",{name:"Factura electrónica",exact:true})).toBeVisible();
+ clean(s);
+});
 
 // SEC-SESSION-UX-1: an unverifiable read withdraws the POS. The durable cart and the prepared operation are kept for the same owner, focus rests on the
 // shell's status instead of <body>, and the verified POS returns without any commercial write.
