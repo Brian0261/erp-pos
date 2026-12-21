@@ -12,6 +12,10 @@ const frontend=resolve(dirname(fileURLToPath(import.meta.url)),'../..');
 const root=resolve(frontend,'..');
 const HISTORICAL_NPM_VERSION='10.9.9';
 const LABEL='inktoy.qa.run',DIAG='/api/v1/health/recovery-e2e';
+// B-23: auxiliary images pinned by index digest (identities credited in B5a): postgres:16-alpine (PostgreSQL 16.16,
+// Alpine 3.25.1) and eclipse-temurin:17-jdk-jammy. Same PostgreSQL reference as backend TestImages.POSTGRES.
+const POSTGRES_IMAGE='postgres@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93';
+const JAVA_IMAGE='eclipse-temurin@sha256:beabb759e6f9653c843958d1d1f5cecb881dfb85aa6081e2bef099ab1260344e';
 const assert=(ok,code)=>{if(!ok)throw Error(code);};
 const log=value=>console.log('[RECOVERY_QA] '+value);
 const resources=[],children=new Set();let interrupted=false,cleaning=false;
@@ -279,9 +283,9 @@ async function main(){
     await docker(['build','--platform','linux/amd64','--label',`${LABEL}=${runId}`,'-t',image,'-f',join(stage,'e2e/qa/Dockerfile'),stage],{timeout:900000});
     const tools=await docker(['image','inspect',image,'--format','{{.Id}}']);
     toolsImageId=tools;
-    for(const name of ['postgres:16-alpine','eclipse-temurin:17-jdk-jammy'])if((await command('docker',['image','inspect',name])).code!==0)await docker(['pull',name],{timeout:600000});
-    const pgImage=await docker(['image','inspect','postgres:16-alpine','--format','{{.Id}}']);
-    const javaImage=await docker(['image','inspect','eclipse-temurin:17-jdk-jammy','--format','{{.Id}}']);
+    for(const name of [POSTGRES_IMAGE,JAVA_IMAGE])if((await command('docker',['image','inspect',name])).code!==0)await docker(['pull',name],{timeout:600000});
+    const pgImage=await docker(['image','inspect',POSTGRES_IMAGE,'--format','{{.Id}}']);
+    const javaImage=await docker(['image','inspect',JAVA_IMAGE,'--format','{{.Id}}']);
     summary.versions.images={tools,postgres:pgImage,java:javaImage};
     await phase('backend-package');
     const jarPath=join(root,'backend/target/backend-0.0.1-SNAPSHOT.jar');await noLinks(jarPath);

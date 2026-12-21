@@ -1,0 +1,130 @@
+# Runbook de preproducción en VPS — arquitectura portable (PREPROD-GATE-1)
+
+Estado (2026-12-17): **documento operativo preparado en P0–P1. Ningún paso se ha ejecutado contra un entorno real**; no se contrató ningún VPS ni se creó ninguna cuenta, túnel o bucket. Complementa [deploy/production/README.md](../../deploy/production/README.md), [PREPROD_GATE_1_OBLIGATIONS.md](PREPROD_GATE_1_OBLIGATIONS.md) y [SESSION_CUTOVER_RUNBOOK.md](SESSION_CUTOVER_RUNBOOK.md). No declara producción lista.
+
+## 1. Alcance y candidatos
+
+- Dos locales, 3–4 usuarios simultáneos, hasta 14 h/día. Un solo escritor comercial.
+- Candidato inicial: **OVHcloud VPS-1** (2 vCores, 4 GB, 40 GB NVMe); alternativa **VPS-2** (4 vCores, 8 GB, 75 GB NVMe). VPS-2 **no** se asume que elimine los riesgos de rendimiento: se mide con el mismo protocolo (P3). La PC física del propietario solo sirve como entorno de **ensayo aislado**.
+- **Antes de contratar, verificar con el proveedor** (no se verificó): precio final, impuestos, región, renovación, compromiso mínimo, copia incluida (y si es restaurable por el cliente), ampliación y cancelación. Si la ampliación implica una migración, aplica la sección 7.
+- Portabilidad: Ubuntu Server LTS x86_64, Docker Engine + Compose, PostgreSQL 16 autogestionado; configuración y datos independientes del proveedor, sin SDK ni servicios exclusivos. Servicios de copias externos solo por protocolo S3 estándar.
+
+## 2. Instalación limpia (orden)
+
+Ver el resumen del [README](../../deploy/production/README.md). Puntos que no se pueden omitir:
+
+1. La compilación se hace **fuera** del VPS (`build-release.sh`). Se fija cada imagen por su id `sha256:…` del manifiesto; el SHA-256 del JAR acredita que el código es el mismo entre compilaciones.
+2. Los secretos se generan en el propio VPS o en el gestor del propietario; se aplican con `apply-secret-permissions.sh`. Nunca en el repositorio, en tickets ni en registros. Los archivos de `configtree` se llaman como la **propiedad de Spring**.
+3. `pgbackrest stanza-create` y `check` **antes** de migrar, para que el WAL de las migraciones ya esté protegido.
+4. La instalación productiva es **limpia** (V1→V34 sobre una base vacía) con catálogo y stock inicial controlados por el propietario. **No** se importa la base de desarrollo ni se inventan datos comerciales.
+5. Usuarios semilla inactivos y cuentas nominales con doble control y titulares independientes (`provision-nominal-role.sh`, V33). Pérdida de todos los ADMIN: ensayar R6 antes del piloto.
+
+## 3. Acceso privado y MFA de infraestructura
+
+**WireGuard autogestionado es el candidato preferente, condicionado. WireGuard no es MFA:** autentica un dispositivo con una clave; no demuestra quién lo usa.
+
+| Plano | Red | Alcance |
+| --- | --- | --- |
+| Cajas | 10.77.1.0/24 | Solo HTTPS (y 80 para el 308) hacia 10.77.0.1. Sin SSH, PostgreSQL ni Docker |
+| Administración | 10.77.2.0/24 | Lo anterior y SSH |
+| Servidor | 10.77.0.1 | Único punto |
+
+Diseño obligatorio:
+
+- **Un par de claves por dispositivo** (más clave previa compartida), IP `/32` propia, sin tráfico entre pares y sin NAT hacia la red de contenedores. Alta/baja con `wireguard/wg-device.sh` (`add`, `revoke` en caliente con archivo del motivo, `list`).
+- **MFA efectivo para la infraestructura:** SSH solo en `wg0`, con llave FIDO2 (`sk-ssh-ed25519`, `verify-required`) y `ssh.socket` desactivado en Ubuntu 24.04; MFA en la cuenta del proveedor.
+- **Camino administrativo alternativo:** la consola o el modo de rescate del proveedor **no pasa por WireGuard ni por FIDO2**. Debe protegerse con el MFA de la cuenta del proveedor, restringirse a quien la titule y registrarse su uso. Verificar con el proveedor qué caminos existen **antes** de afirmar que no hay uno que eluda el MFA (pendiente).
+- Los cajeros no tienen acceso directo a PostgreSQL, SSH ni Docker. El origen confiable para el *throttle* y la auditoría es la IP de Nginx (`TRUSTED_PROXIES` con su `/32` exacto) y `X-Forwarded-For` sobrescrito por Nginx; el cliente nunca lo fija.
+- **SEC-MFA-1 (MFA de la aplicación), ASVS 7.2.4, R-15 y W1 no se asumen aprobados** y no se inicia SEC-MFA-1. El MFA de infraestructura no sustituye al MFA de los usuarios del ERP.
+- **Alternativa evaluada, no elegida:** Cloudflare Zero Trust (identidad y MFA de proveedor externo, a cambio de dependencia y de enrutar tráfico por un tercero). Decisión del propietario. En ningún caso se publica el ERP directamente en internet.
+
+### Pérdida o compromiso de un dispositivo
+
+1. Registrar la hora y el titular. 2. `wg-device.sh revoke --id <ID> --reason <motivo>` (elimina el par **en caliente**). 3. Si era de administración: revocar su llave FIDO2 (`authorized_keys`) y, si la llave física se perdió, rotar la clave previa compartida del plano. 4. Revisar `auth_security_events` y los registros de SSH desde el último uso conocido. 5. Si hubo sesión de ERP en el equipo: revocación global o individual (SESSION_CUTOVER_RUNBOOK §5). 6. Entregar un dispositivo nuevo con **claves nuevas** (nunca reutilizar las del dispositivo comprometido). Objetivo propuesto: baja efectiva en ≤ 15 min.
+
+## 4. Firewall (un solo mecanismo)
+
+Docker publica puertos por iptables y **elude** reglas de INPUT/UFW. Decisión: **iptables sobre nf_tables (`iptables-nft`)**, con cadenas propias `INKTOY-INPUT`, `INKTOY-INPUT6` e `INKTOY-FORWARD` enganchada en `DOCKER-USER` (las reglas usan `--ctorigdst/--ctorigdstport`, el destino anterior al DNAT). `daemon.json` mantiene el mecanismo iptables de Docker (sin `ip6tables` ni IPv6) y desactiva `userland-proxy`; **no** se habilita el *backend* nftables de Docker. Prohibido: ufw, firewalld y `nft flush ruleset`.
+
+**Orden de arranque y reinicios (H-16/H-17).** `inktoy-firewall.service` se aplica `Before=docker.service` y **no** está ligado a Docker (sin `Requires=`/`After=` sobre él): reiniciar Docker no retira ni reaplica el firewall. El *drop-in* de Docker lo pone en `After=`/`Wants=` y ejecuta `inktoy-firewall.sh check` como `ExecStartPre` **sin** prefijo `-`: si las tres cadenas propias no están enganchadas en primera posición y cerradas con `DROP`, Docker no arranca. `monitor.sh` repite la comprobación cada minuto (`firewall_hooked`, CRIT: suprime el latido externo). Consecuencias operativas: (a) el firewall debe estar instalado y habilitado **antes** del primer arranque de Docker; (b) un VPS cuyo firewall no se pueda aplicar (p. ej. `iptables` en modo *legacy*) queda **sin ERP** hasta corregirlo, con acceso administrativo intacto (sshd no depende de Docker): es la decisión conservadora deliberada; (c) cambiar `firewall.env` o reaplicar con `systemctl restart inktoy-firewall` ejecuta `remove` + `apply` y deja una ventana breve sin filtrado (H-21): hacerlo en mantenimiento.
+
+**No acreditado (P3):** que Docker conserve una `DOCKER-USER` preexistente al arrancar y al reiniciar (la documentación oficial consultada no lo declara; la página «Docker with iptables» solo dice que Docker salta incondicionalmente a `DOCKER-USER` y que se evalúa antes que sus cadenas). Si no la conserva, el ensayo lo mostrará (`check` en CRIT tras el arranque) y la corrección es reaplicar tras el arranque de Docker (`ExecStartPost`), no revertir la puerta. Ensayo obligatorio en el VPS: arranque en frío, `systemctl restart docker`, desenganchar `INKTOY-FORWARD` a mano y comprobar que Docker se niega a arrancar y que el monitor marca CRIT.
+
+Validación en el VPS (P1_ENTORNO_REAL_PENDIENTE): `verify-exposure.sh --local` (escuchas, puertos publicados por Docker, reglas IPv4/IPv6 y `sshd -T`) y `--remote <IP> [IPv6]` **desde un equipo externo**: solo debe responder UDP 51820; el ERP solo por la interfaz privada. Comprobar por separado IPv4 e IPv6. La comprobación estática de las reglas (`qa/firewall-static-check.sh`) es local y no sustituye a la exposición efectiva.
+
+## 5. Copias, PITR y recuperación
+
+| Objetivo | Valor | Cómo se mide |
+| --- | --- | --- |
+| RPO | ≤ 5 min | Antigüedad del **WAL protegido fuera del VPS** (`repo_wal_gap` de `monitor.sh`), no `pg_stat_archiver` |
+| RTO | ≤ 4 h | Restauración cronometrada (R8) |
+| PITR | 14 días | Retención full×3 semanales (≈ 21 d) + diff×7 |
+
+- **pgBackRest 2.60.1** (candidato) con repositorio cifrado `aes-256-cbc`, destino S3 compatible (**R2** o **B2** por evaluar; **no se contrató ni creó ningún bucket**). Criterios para elegir: retención y bloqueo de objetos/protección contra borrado, credenciales **separadas** de las del servidor (una credencial que solo escribe y otra solo del restaurador), región, costo de salida de datos, y cifrado con clave fuera del proveedor.
+- **Dos temporizadores distintos:** `archive_timeout` de PostgreSQL (60 s: fuerza un segmento) y `archive-timeout` de pgBackRest (espera del archivado). `archive-async=n` y **sin** `archive-push-queue-max`: una cola con tope **descarta** WAL notificando éxito.
+- **Fallos a contemplar** (probados con un fallo de archivado provocado): red caída, destino indisponible, WAL acumulado en `pg_wal` (puede llenar el disco: vigilar `df` y `max_wal_size`), segmentos perdidos, retraso. PostgreSQL conserva los segmentos hasta que se archivan; el monitor alarma por `repo_wal_gap`; tras reparar, `pgbackrest verify` debe terminar en 0.
+- **Copia lógica independiente** cifrada (`backup-logical.sh`, `age` + `rclone`, dependencias aisladas del VPS; **no** se instalaron en la estación del propietario). `verify-backup.sh --logical-dump` la comprueba.
+- La copia del proveedor (OVH) es **solo complementaria**.
+- Una restauración acreditada exige: PITR a un instante, roles `inktoy*` y propiedad de funciones V33 intactos, privilegios del rol web y `auth_sessions` coherente. Tras restaurar, **revocación global** (SESSION_CUTOVER_RUNBOOK §5).
+
+## 6. Observabilidad mínima (P6)
+
+`monitor.sh` (temporizador) emite OK/WARN/CRIT para: `repo_wal_gap` (CRIT con ≥ 2 segmentos, o 1 durante más de 240 s, sin proteger fuera del VPS), `pg_archiver_failing` (solo referencia), tamaño de `pg_wal`, antigüedad de la última copia y de la última completa, disco, memoria disponible y *swap* (colchón, no RAM), salud de cada contenedor, días de vigencia del certificado y sincronización NTP; con ausencia de CRIT llama a un *heartbeat* externo (`--heartbeat-url-file`, *dead-man switch*: la falta de latidos avisa aunque el VPS esté caído). Sin Prometheus ni Grafana. Las líneas `security.audit` en stdout rotan (10 MB × 5): el registro **durable** es `auth_security_events` en PostgreSQL (copiado por PITR); el envío de registros fuera del VPS queda `DIFERIR_CON_CONDICIONES` (A-11).
+
+## 7. Migración a otro host y rollback
+
+Principio: **nunca dos escritores comerciales**. El origen se *aísla* (contenedores detenidos y par WireGuard/firewall cerrado) antes de que el destino reciba una sola escritura.
+
+**GO** (todas): origen en mantenimiento y drenado; último WAL archivado y `pgbackrest verify` rc 0; destino restaurado y `validate-config.sh` PASS; historial Flyway idéntico (34 aplicadas, 0 fallidas) y matriz de roles/privilegios idéntica; revocación global ejecutada en el destino; sin operaciones `PREPARED` ni comerciales pendientes de conciliar (SESSION_CUTOVER_RUNBOOK §7.2); plan de DNS y de reconexión de cajas; responsable y ventana del rollback definidos. **NO-GO**: cualquier hueco de WAL, hallazgo HIGH/CRITICAL sin aceptar, secretos reutilizados del origen o dos escritores posibles.
+
+- **Restauración física** (PITR/pgBackRest, misma versión mayor de PostgreSQL) y **lógica** (`pg_dump -Fc` + `pg_restore`; recrear roles, propiedad y privilegios con `10-provision-identities.sh`, `migrate.sh` y `harden-after-migration.sql`). La lógica no arrastra roles ni configuración: hay que recrearlos y verificarlos.
+- **DNS y WireGuard:** el cambio de DNS **no** llega a los clientes con túnel activo porque el `Endpoint` se resuelve solo al levantar el túnel. Reiniciar el túnel en cada dispositivo (o publicar la IP nueva) y medir la reconexión (umbral propuesto: ≤ 5 min). Bajar el TTL del DNS con antelación.
+- **Rollback antes de que el destino reciba escrituras:** reabrir el origen **solo** tras comprobar que no cambió desde el corte y volver a abrir el DNS/túnel. **Rollback después de escrituras en el destino:** no se vuelve al origen (perdería ventas, pagos, caja y stock); se hace **recuperación hacia adelante**, o bien se preserva primero un volcado verificado del destino y se reconcilia según §7.2.C del runbook de sesiones. Sin reconciliación verificable, el tráfico permanece cerrado y la operación queda BLOCKED.
+- **No se declara la portabilidad acreditada** hasta ensayar la restauración en otra máquina (R9).
+
+### 7.1 Cambio de familia de imagen de PostgreSQL (Debian 12 ↔ Debian 13)
+
+La imagen productiva es `postgres:16-trixie` fijada por digest (Debian 13, glibc 2.41); la anterior era `postgres:16-bookworm` (Debian 12, glibc 2.36). La base se crea con `--locale=C.UTF-8` (proveedor libc). **Medido en B2/B3 (datos sintéticos):** el *orden* por punto de código es estable entre ambas, pero `lower()`, `upper()` y las clases de caracteres salen de las tablas de glibc: 10 346 puntos de código con tablas distintas y 27 cuyo `lower()`/`upper()` cambia (Unicode 16; p. ej. U+A7DC pasa a tener minúscula U+019B), con **0 diferencias** en ASCII, Latin-1, alfabeto español, dígitos y signos. Los 12 índices `LOWER(...)` del esquema (V3, V8, V10, V17) quedan expuestos solo a caracteres fuera de ese conjunto. PostgreSQL **no avisa** de este cambio para `C.UTF-8` (no tiene `collversion`): ni la ausencia de advertencias ni `ALTER COLLATION … REFRESH VERSION` prueban integridad.
+
+| Situación | Procedimiento | Estado |
+| --- | --- | --- |
+| Instalación limpia (sin datos reales) | Destruir la pila y volver a instalar con la imagen anterior **por digest** (`initdb`, `10-provision-identities.sh`, `migrate.sh`) | Ensayado (B3): identidad, V1→V34 con checksums y matriz de privilegios idéntica a la imagen nueva |
+| Recuperación ordinaria (PITR, `pgbackrest restore`) | **Misma familia de imagen** (mismo digest o su sucesora de Debian 13 con glibc 2.41) | Ensayado (B3, sobre la imagen final): PITR y recuperación tras fallo de archivado PASS |
+| Migración o rollback **entre** familias (con datos reales) | **Restauración lógica** (preferente), con ventana de mantenimiento y escrituras bloqueadas | Ensayada en ambos sentidos (B3, datos sintéticos) |
+| Restauración **física** entre familias | **Solo excepcional**, bajo las condiciones de abajo | Ensayada en ambos sentidos (B3): requiere `REINDEX` y verificación; no es el camino previsto |
+| Copiar el directorio de datos de una imagen a la otra con datos reales | **No autorizado** | En B2 dejó índices inconsistentes según `amcheck` |
+
+**Restauración lógica entre familias** (orden obligatorio; cada paso falla en seco):
+
+1. **Preflight, antes de la ventana.** Con la imagen de *destino* y una base desechable: `pg_restore --exit-on-error --section=pre-data --section=data`, luego `--section=post-data` **sin** abortar. Cada índice único que no pueda crearse nombra la clave duplicada (p. ej. `Key (lower(name::text))=(ƛx) is duplicated`); eso se corrige **en el origen**, con decisión del propietario (qué fila se renombra o se fusiona). Una base que pasa el preflight puede igualmente fallar si cambian los datos después: el paso 4 vuelve a comprobarlo.
+2. **Ventana de mantenimiento.** Detener `frontend` y `backend`; `REVOKE CONNECT ON DATABASE inktoy FROM inktoy_web`; `ALTER DATABASE inktoy SET default_transaction_read_only = on`; terminar las sesiones del rol web; comprobar que el rol web ya no tiene `CONNECT` y que un `INSERT` en una sesión nueva falla (`cannot execute INSERT in a read-only transaction`). **La barrera real es detener los escritores y retirar `CONNECT`**: `default_transaction_read_only` es un valor por defecto que un rol privilegiado puede desactivar en su sesión. Registrar las firmas por tabla (recuento + hash del contenido) antes y después: deben coincidir.
+3. **Volcado** con el `pg_dump` de la imagen de origen: `pg_dump -Fc -U inktoy_bootstrap -d inktoy` (socket local); guardar el SHA-256 del volcado y cifrarlo como la copia lógica (`backup-logical.sh`). Es material sensible (hashes de contraseña y sesiones).
+4. **Destino recién aprovisionado** (`initdb` + `10-provision-identities.sh`; base `inktoy` vacía): `pg_restore --exit-on-error -U inktoy_bootstrap -d inktoy`. **Nunca sin `--exit-on-error`**: sin él, un índice único que no se pueda crear solo emite `errors ignored on restore: 1`, el resto de la restauración continúa y la base queda con filas duplicadas y **sin** esa garantía de unicidad (comprobado en B3). Con éxito la salida está vacía y el código es 0.
+5. `scripts/migrate.sh --no-start`: Flyway valida los checksums y responde `Schema "public" is up to date. No migration necessary.`; `harden-after-migration.sql` termina en `HARDEN_OK` (fija los privilegios del rol web y cierra la ventana del migrador).
+6. **Verificación** (todas deben cumplirse): firmas por tabla idénticas a las del origen; secuencias, restricciones (todas validadas), índices (todos válidos) y rutinas V33 con su propietario y ACL idénticos; matriz de privilegios idéntica; historial Flyway 34 aplicadas / 0 fallidas con checksums V1, V33 y V34; `amcheck` (`bt_index_check` con `heapallindexed`) sobre todos los btree sin errores; las operaciones confirmadas antes de la ventana están presentes; el destino no hereda ajustes por base de datos (`pg_db_role_setting`) del origen.
+7. **Sesiones y cuentas.** Revocación global (SESSION_CUTOVER_RUNBOOK §5). Las cuentas nominales de mantenimiento/aprobación (`provision-nominal-role.sh`) son roles **globales** que el volcado de una base no arrastra: se vuelven a crear en el destino (no se ejercitó en el ensayo sintético) y se reasigna la titularidad según C-04.
+8. **Rollback antes de escrituras en el destino:** reabrir el origen (`ALTER DATABASE inktoy RESET default_transaction_read_only`; `GRANT CONNECT ON DATABASE inktoy TO inktoy_web`) y comprobar que su estado coincide con el previo a la ventana (ensayado: privilegios y estructura idénticos, escritura restablecida). Después de escrituras en el destino se aplica lo de §7: recuperación hacia adelante o volcado verificado del destino.
+
+**Restauración física entre familias (excepcional).** Solo si no es posible la lógica, y **sin** abrir el servicio al tráfico hasta cumplir todo: (a) abrir el clúster aislado (sin `listen_addresses`, sin archivado); (b) `REINDEX DATABASE` (y `REFRESH VERSION` solo para colaciones con versión registrada: la base productiva usa `C.UTF-8`, que no la tiene); (c) comprobar unicidad: `REINDEX` **falla** si dos filas colisionan con las reglas de la libc nueva (ensayado con un canario: `could not create unique index "uq_categories_name"`), y eso exige corregir los datos como en el paso 1; (d) `amcheck` sin errores en todos los btree, restricciones validadas y firmas por tabla; (e) validación comercial (recuentos y conciliación de caja, stock y comprobantes) por el propietario. Una restauración física **hereda** los ajustes por base de datos del origen (p. ej. la ventana de solo lectura): restablecerlos. **El `REINDEX` de B2/B3 reparó los índices de datos sintéticos; no es una garantía universal para datos futuros.**
+
+**Objetivos y mediciones.** RPO ≤ 5 min, RTO ≤ 4 h y PITR 14 días se conservan como objetivos; **siguen pendientes de medición real** (A-12, C-01). Los ensayos de B3 usan datos sintéticos de unos pocos megabytes y no miden tiempos de recuperación del VPS.
+
+### Amazon RDS (alternativa futura, no evaluada en el entorno real)
+
+No es un reemplazo directo. `rds_superuser` **no** es superusuario. V33 exige crear roles (`CREATEROLE`, y en PostgreSQL 16 `createrole_self_grant`), conceder membresías y cambiar la propiedad de funciones; el TLS debe ser `verify-full` con el certificado del servicio; el doble control debe seguir funcionando. **No se adaptan migraciones para RDS.** Antes de usarlo: ensayo propio de V1→V34, de la matriz de privilegios y de la recuperación.
+
+## 8. TLS público
+
+El certificado de Nginx depende del dominio (pendiente de decisión): Let's Encrypt con **DNS-01** (no requiere abrir el puerto 80 a internet) o CA privada (`make-internal-pki.sh`; la clave de la CA fuera del servidor, y la CA instalada en cada dispositivo). Ni el nombre del dominio ni el certificado están decididos. Los certificados sintéticos solo se usan en ensayos aislados. **Desde B4 Nginx corre como `101:101`, sin capacidades y con puertos internos 8080/8443** (los publicados siguen siendo 80/443): tras cada emisión o renovación, `nginx-tls/privkey.pem` debe quedar `101:101` modo `0400` y `fullchain.pem` `root:root 0644` (`apply-secret-permissions.sh`; `validate-config.sh` exige el contrato exacto, UID `101`, GID `101` y modo `0400`, y falla con `NGINX_KEY_OWNER`/`NGINX_KEY_GROUP`/`NGINX_KEY_MODE` si no). El gancho de renovación instala los archivos con esa propiedad y recarga con `docker compose exec frontend nginx -s reload` (se ejecuta como 101; `nginx -t` antes). Un certificado renovado con otro propietario impide que Nginx lea la clave: no relajar el modo (`0640`/`0644`) ni añadir capacidades para «arreglarlo». **Alcance de la evidencia local (B4, cierre focal):** se probó la recarga con un segundo par sintético (el certificado servido cambia solo tras `nginx -t` + `nginx -s reload`; un par incoherente lo rechaza `nginx -t`) y el rechazo de SNI desconocido sin entregar certificado; **no** se probó una renovación real por una CA ni el gancho de renovación en el VPS: sigue pendiente (obligación B-17).
+
+## 9. Sesiones, restauración y regímenes
+
+El régimen vigente es la **cookie opaca** (SEC-SESSION-1D/SEC-CREDENTIAL-1): no hay `JWT_SECRET` que rotar. Tras restaurar o migrar se aplica la **revocación global** (`users.security_version`) y, para el régimen C, la reconciliación o neutralización de los cambios de seguridad posteriores a la copia (SESSION_CUTOVER_RUNBOOK §4, §5 y §7.2).
+
+## 9 bis. Puerta de seguridad previa al despliegue
+
+Antes de cargar un release en el VPS: escanear **ese** release (`deploy/production/security/trivy-scan.sh scan`, sin red), evaluarlo y ejecutar `evaluate-scan.mjs check-evidence --scan … --release …`; solo con `EVIDENCE_VALID_FOR_DEPLOY` (PASS vigente, mismo `.tar` y manifiesto, árbol limpio) se aprueba el despliegue. Detalle, política y excepciones: [SECURITY_SCAN](SECURITY_SCAN.md). Tras `docker load`, comprobar que `docker image inspect` resuelve el id del manifiesto (QA H-15). Hoy el candidato **no** pasa esta puerta (A-14).
+
+## 10. Pendientes que bloquean la habilitación real (no el trabajo local)
+
+Proveedor y datos contractuales (sección 1) · dominio y certificado · dispositivos, titulares y llaves FIDO2 · destino de copias (R2/B2) · destino de los registros · herramienta de escaneo de vulnerabilidades · renovación real de certificados con reaplicación de permisos, clave y certificado finales, exposición efectiva y mecanismos de despliegue en el VPS (B-17) y orden de arranque de PostgreSQL ante `migrate.sh` (B-18) · medición P3 (VPS-1 frente a VPS-2) · decisión nominal de cada riesgo residual. Ver la matriz.

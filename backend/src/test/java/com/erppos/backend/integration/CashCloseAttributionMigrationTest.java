@@ -4,6 +4,7 @@ import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.testcontainers.containers.PostgreSQLContainer;
+import com.erppos.backend.testcontainers.TestImages;
 
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -30,7 +31,7 @@ class CashCloseAttributionMigrationTest {
     private static final String REASON = "Cajero ausente; cierre excepcional sintetico";
 
     @Test void v34KeepsHistoricalRowsUnattributedAndEnforcesAttributionAndImmutability() throws Exception {
-        try (var postgres = new PostgreSQLContainer<>("postgres:16-alpine")) {
+        try (var postgres = new PostgreSQLContainer<>(TestImages.POSTGRES)) {
             postgres.start(); migrate(postgres, "33");
             try (Connection connection = connect(postgres); Statement s = connection.createStatement()) {
                 UUID owner = user(s, "mig_owner"), admin = user(s, "mig_admin"), third = user(s, "mig_third");
@@ -96,7 +97,7 @@ class CashCloseAttributionMigrationTest {
      * three legitimate shapes may be stored. A rejection must come from the CHECK itself and leave the previous row untouched.
      */
     @Test void onlyTheThreeLegitimateAttributionShapesSatisfyTheCheckForEveryNullCombination() throws Exception {
-        try (var postgres = new PostgreSQLContainer<>("postgres:16-alpine")) {
+        try (var postgres = new PostgreSQLContainer<>(TestImages.POSTGRES)) {
             postgres.start(); migrate(postgres, "34");
             try (Connection connection = connect(postgres); Statement s = connection.createStatement()) {
                 UUID other = user(s, "mx_other");
@@ -163,7 +164,7 @@ class CashCloseAttributionMigrationTest {
     }
 
     @Test void rollbackScriptIsRehearsableAndTheMigrationCanBeAppliedAgain() throws Exception {
-        try (var postgres = new PostgreSQLContainer<>("postgres:16-alpine")) {
+        try (var postgres = new PostgreSQLContainer<>(TestImages.POSTGRES)) {
             postgres.start(); migrate(postgres, "34");
             try (Connection connection = connect(postgres); Statement s = connection.createStatement()) {
                 UUID owner = user(s, "mig_owner"), admin = user(s, "mig_admin");
