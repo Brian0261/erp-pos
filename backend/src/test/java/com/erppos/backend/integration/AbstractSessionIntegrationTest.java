@@ -25,6 +25,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.testcontainers.containers.PostgreSQLContainer;
+import com.erppos.backend.testcontainers.TestImages;
 
 import com.erppos.backend.erp.security.application.port.AuthSessionStore;
 import com.erppos.backend.erp.security.domain.session.SessionSecurityPolicy;
@@ -45,7 +46,7 @@ import com.erppos.backend.erp.security.domain.session.SessionSecurityPolicy;
 })
 abstract class AbstractSessionIntegrationTest {
 
-    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine");
+    static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>(TestImages.POSTGRES);
 
     static {
         POSTGRES.start();

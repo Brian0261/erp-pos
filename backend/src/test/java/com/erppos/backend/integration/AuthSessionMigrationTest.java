@@ -10,6 +10,7 @@ import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.testcontainers.containers.PostgreSQLContainer;
+import com.erppos.backend.testcontainers.TestImages;
 
 /** V30 es aditiva: conserva usuarios existentes (version 0), agrega tablas y el trigger sin tocar datos historicos. */
 class AuthSessionMigrationTest {
@@ -17,7 +18,7 @@ class AuthSessionMigrationTest {
     @Test
     @Timeout(120)
     void v30IsAdditivePreservesExistingUsersAndActivatesTheTrigger() throws Exception {
-        try (var postgres = new PostgreSQLContainer<>("postgres:16-alpine")) {
+        try (var postgres = new PostgreSQLContainer<>(TestImages.POSTGRES)) {
             postgres.start();
             var placeholders = Map.of("harden_default_seed_users", "false", "harden_default_seed_users_include_admin", "false");
             Flyway.configure().dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())

@@ -4,6 +4,7 @@ import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.testcontainers.containers.PostgreSQLContainer;
+import com.erppos.backend.testcontainers.TestImages;
 
 import java.math.BigDecimal;
 import java.sql.Connection;
@@ -24,7 +25,7 @@ class SaleItemIdentitySnapshotMigrationTest {
 
     @Test
     void v29PreservesV28HistoryWithoutBackfillAndAcceptsExistingCatalogIdentityValues() throws Exception {
-        try (var postgres = new PostgreSQLContainer<>("postgres:16-alpine")
+        try (var postgres = new PostgreSQLContainer<>(TestImages.POSTGRES)
                 .withLabel("inktoy.qa.scope", "pos-internal-note-1a").withReuse(false)) {
             postgres.start();
             migrate(postgres, "28");

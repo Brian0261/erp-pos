@@ -5,6 +5,7 @@ import org.flywaydb.core.api.FlywayException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.testcontainers.containers.PostgreSQLContainer;
+import com.erppos.backend.testcontainers.TestImages;
 
 import java.sql.Connection;
 import java.sql.DriverManager;
@@ -21,7 +22,7 @@ class SaleOperationRecoveryMigrationTest {
             "harden_default_seed_users", "false", "harden_default_seed_users_include_admin", "false");
 
     @Test void v28PreservesCompletedIdentitiesAndPurgedResultsWithoutCreatingPreparations() throws Exception {
-        try (var postgres = new PostgreSQLContainer<>("postgres:16-alpine")) {
+        try (var postgres = new PostgreSQLContainer<>(TestImages.POSTGRES)) {
             postgres.start(); migrate(postgres, "27");
             try (Connection connection = connect(postgres); Statement statement = connection.createStatement()) {
                 long sale = seedSale(statement);
@@ -57,7 +58,7 @@ class SaleOperationRecoveryMigrationTest {
     }
 
     @Test void incompatibleImportedActiveDocumentsStopV28WithoutRemovingOrRepairingHistory() throws Exception {
-        try (var postgres = new PostgreSQLContainer<>("postgres:16-alpine")) {
+        try (var postgres = new PostgreSQLContainer<>(TestImages.POSTGRES)) {
             postgres.start(); migrate(postgres, "27");
             try (Connection connection = connect(postgres); Statement statement = connection.createStatement()) {
                 long sale = seedSale(statement);

@@ -1,0 +1,6 @@
+[Unit]
+Description=InkToy respaldo logico cifrado (segundo proveedor)
+After=docker.service
+[Service]
+Type=oneshot
+ExecStart=/opt/inktoy/scripts/backup-logical.sh --env-file /etc/inktoy/inktoy.env --profile-file /etc/inktoy/profile.env --recipient-file /etc/inktoy/age-recipient.txt --rclone-remote inktoy-b2:BUCKET/logical

@@ -1,0 +1,9 @@
+[Unit]
+Description=InkToy pgBackRest (backup-diff)
+[Timer]
+# Hora UTC (Lima = UTC-5): 03:30 UTC = 22:30 hora de Lima, fuera del horario comercial. Persistent recupera un disparo perdido.
+OnCalendar=Mon..Sat *-*-* 03:30:00
+Persistent=true
+RandomizedDelaySec=300
+[Install]
+WantedBy=timers.target
