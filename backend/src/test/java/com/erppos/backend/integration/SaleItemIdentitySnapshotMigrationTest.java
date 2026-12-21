@@ -3,7 +3,7 @@ package com.erppos.backend.integration;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 import com.erppos.backend.testcontainers.TestImages;
 
 import java.math.BigDecimal;
@@ -25,7 +25,7 @@ class SaleItemIdentitySnapshotMigrationTest {
 
     @Test
     void v29PreservesV28HistoryWithoutBackfillAndAcceptsExistingCatalogIdentityValues() throws Exception {
-        try (var postgres = new PostgreSQLContainer<>(TestImages.POSTGRES)
+        try (var postgres = new PostgreSQLContainer(TestImages.POSTGRES)
                 .withLabel("inktoy.qa.scope", "pos-internal-note-1a").withReuse(false)) {
             postgres.start();
             migrate(postgres, "28");
@@ -97,11 +97,11 @@ class SaleItemIdentitySnapshotMigrationTest {
         }
     }
 
-    private org.flywaydb.core.api.output.MigrateResult migrate(PostgreSQLContainer<?> postgres, String target) {
+    private org.flywaydb.core.api.output.MigrateResult migrate(PostgreSQLContainer postgres, String target) {
         return flyway(postgres, target).migrate();
     }
 
-    private Flyway flyway(PostgreSQLContainer<?> postgres, String target) {
+    private Flyway flyway(PostgreSQLContainer postgres, String target) {
         return Flyway.configure().dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())
                 .placeholders(PLACEHOLDERS).target(target).load();
     }

@@ -5,16 +5,16 @@ import com.erppos.backend.erp.sales.domain.exception.SalesBusinessRuleException;
 import com.erppos.backend.erp.sales.domain.port.CheckoutReadPort;
 import com.erppos.backend.erp.sales.domain.port.InventorySalesPort;
 import com.erppos.backend.erp.sales.domain.port.SaleOperationPort;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
-import org.springframework.boot.test.autoconfigure.web.servlet.MockMvcPrint;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.MockMvcPrint;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -109,12 +109,12 @@ class SaleOperationRecoveryIntegrationTest extends AbstractHttpIntegrationTest {
         MvcResult response = prepare(f.token(), pos(command));
         assertEquals(422, response.getResponse().getStatus()); assertNoStore(response);
         JsonNode proof = readJson(response);
-        assertEquals("OPERATION_PREPARATION_REJECTED", proof.path("code").asText());
-        assertEquals("NOT_STORED", proof.path("outcome").asText());
-        assertEquals("COMMAND_INVALID", proof.path("reasonCode").asText());
-        assertEquals(command.path("operationId").asText(), proof.path("operationId").asText());
-        assertEquals(actor(f.cash()).toString(), proof.path("actorUserId").asText());
-        assertEquals(1, proof.path("protocolVersion").asInt()); assertEquals("POS", proof.path("origin").asText());
+        assertEquals("OPERATION_PREPARATION_REJECTED", proof.path("code").asString());
+        assertEquals("NOT_STORED", proof.path("outcome").asString());
+        assertEquals("COMMAND_INVALID", proof.path("reasonCode").asString());
+        assertEquals(command.path("operationId").asString(), proof.path("operationId").asString());
+        assertEquals(actor(f.cash()).toString(), proof.path("actorUserId").asString());
+        assertEquals(1, proof.path("protocolVersion").asInt()); assertEquals("POS", proof.path("origin").asString());
         assertTrue(committed.get(), "A rejection certificate must not leave the transaction before commit succeeds");
         assertFalse(TransactionSynchronizationManager.isActualTransactionActive());
         assertEquals(0, countOperation(command)); assertEquals(before, effects(f));
@@ -143,7 +143,7 @@ class SaleOperationRecoveryIntegrationTest extends AbstractHttpIntegrationTest {
         jdbc.update("update products set active=false where id=?", f.products().get(0));
         MvcResult response = prepare(f.token(), pos(command));
         assertEquals(201, response.getResponse().getStatus());
-        assertEquals("PREPARED", readJson(response).path("state").asText());
+        assertEquals("PREPARED", readJson(response).path("state").asString());
         assertFalse(response.getResponse().getContentAsString().contains("NOT_STORED"));
         assertEquals(1, countOperation(command)); assertEquals(0, ((Number)effects(f).get("sales")).intValue());
     }
@@ -172,7 +172,7 @@ class SaleOperationRecoveryIntegrationTest extends AbstractHttpIntegrationTest {
             assertEquals(readJson(a).path("convertedSaleId"), readJson(b).path("convertedSaleId"));
             assertEquals(1, ((Number)effects(converter).get("sales")).intValue());
             assertEquals(1, jdbc.queryForObject("select count(*) from quote_status_history where quote_id=?", Integer.class, quote));
-            assertEquals("COMPLETED", detail(cashier, command).path("state").asText());
+            assertEquals("COMPLETED", detail(cashier, command).path("state").asString());
             assertEquals(404, rawDetail(creator.token(), command).getResponse().getStatus());
         } finally { finish(pool, gate); }
     }
@@ -184,13 +184,13 @@ class SaleOperationRecoveryIntegrationTest extends AbstractHttpIntegrationTest {
         assertEquals(before, effects(f), "Preparation cannot charge, create a sale or move stock");
         // Intentionally discard the response: a fresh authenticated GET is the only recovery input.
         JsonNode recovered = detail(f.token(), command);
-        assertEquals("PREPARED", recovered.path("state").asText());
+        assertEquals("PREPARED", recovered.path("state").asString());
         assertEquals(f.cash(), recovered.path("cashRegisterSessionId").asLong());
         assertCapturedCommand(command, recovered.path("command"), false);
-        assertEquals("TICKET", recovered.path("receiptIntent").path("receiptType").asText());
+        assertEquals("TICKET", recovered.path("receiptIntent").path("receiptType").asString());
         MvcResult list = list(f.token(), "PREPARED", 0, 20);
         assertEquals(200, list.getResponse().getStatus()); assertNoStore(list);
-        assertTrue(containsOperation(readJson(list).path("items"), command.path("operationId").asText()));
+        assertTrue(containsOperation(readJson(list).path("items"), command.path("operationId").asString()));
         assertEquals(before, effects(f));
     }
 
@@ -230,14 +230,14 @@ class SaleOperationRecoveryIntegrationTest extends AbstractHttpIntegrationTest {
         assertEquals(201, execute(f, second).getResponse().getStatus());
         assertEquals(2, ((Number) effects(f).get("sales")).intValue(), "Identical legitimate purchases must not be deduplicated");
         assertNotEquals(detail(f.token(), first).path("saleId"), detail(f.token(), second).path("saleId"));
-        assertEquals("PREPARED", detail(f.token(), third).path("state").asText());
+        assertEquals("PREPARED", detail(f.token(), third).path("state").asString());
     }
 
     @Test void newConsumerWithoutPreparationIsRejectedWithoutAnyWrite() throws Exception {
         Fixture f = fixture(1); ObjectNode command = sale(f); var before = effects(f);
         MvcResult response = execute(f, command);
         assertEquals(409, response.getResponse().getStatus());
-        assertEquals("OPERATION_PREPARATION_REQUIRED", readJson(response).path("code").asText());
+        assertEquals("OPERATION_PREPARATION_REQUIRED", readJson(response).path("code").asString());
         assertEquals(before, effects(f)); assertEquals(0, countOperation(command));
     }
 
@@ -248,7 +248,7 @@ class SaleOperationRecoveryIntegrationTest extends AbstractHttpIntegrationTest {
         long saleId = readJson(completed).path("id").asLong(); var committed = effects(f);
         closeCash(f.token(), f.cash(), BigDecimal.TEN, "Synthetic completed recovery");
         JsonNode recovered = detail(f.token(), command);
-        assertEquals("COMPLETED", recovered.path("state").asText()); assertEquals(saleId, recovered.path("saleId").asLong());
+        assertEquals("COMPLETED", recovered.path("state").asString()); assertEquals(saleId, recovered.path("saleId").asLong());
         assertTrue(recovered.path("command").isNull() || recovered.path("command").isMissingNode(), "Resolved commands should be minimized");
         assertEquals(saleId, readJson(execute(f, command)).path("id").asLong());
         assertEquals(committed, effects(f), "Reading and legacy replay must not duplicate any commercial effect");
@@ -262,18 +262,18 @@ class SaleOperationRecoveryIntegrationTest extends AbstractHttpIntegrationTest {
         var before = effects(f);
         assertEquals(409, execute(f, command).getResponse().getStatus()); assertEquals(before, effects(f));
         assertEquals(f.cash(), detail(f.token(), command).path("cashRegisterSessionId").asLong());
-        assertEquals("PREPARED", detail(f.token(), command).path("state").asText());
+        assertEquals("PREPARED", detail(f.token(), command).path("state").asString());
     }
 
     @Test void cancellationIsTerminalAndCannotBeUsedToReuseTheCommercialIdentity() throws Exception {
         Fixture f = fixture(1); ObjectNode command = sale(f);
         assertEquals(201, prepare(f.token(), pos(command)).getResponse().getStatus()); var before = effects(f);
         MvcResult cancelled = cancel(f.token(), command); assertEquals(200, cancelled.getResponse().getStatus()); assertNoStore(cancelled);
-        assertEquals("CANCELLED", readJson(cancelled).path("state").asText());
+        assertEquals("CANCELLED", readJson(cancelled).path("state").asString());
         assertEquals(409, execute(f, command).getResponse().getStatus());
         MvcResult repeated = prepare(f.token(), pos(command));
-        assertTrue(repeated.getResponse().getStatus() == 409 || readJson(repeated).path("state").asText().equals("CANCELLED"));
-        assertEquals("CANCELLED", detail(f.token(), command).path("state").asText());
+        assertTrue(repeated.getResponse().getStatus() == 409 || readJson(repeated).path("state").asString().equals("CANCELLED"));
+        assertEquals("CANCELLED", detail(f.token(), command).path("state").asString());
         assertEquals(before, effects(f)); assertEquals(1, countOperation(command));
     }
 
@@ -282,7 +282,7 @@ class SaleOperationRecoveryIntegrationTest extends AbstractHttpIntegrationTest {
         assertEquals(201, prepare(f.token(), pos(command)).getResponse().getStatus()); var before = effects(f);
         jdbc.update("update products set sale_price=12 where id=?", f.products().get(0));
         MvcResult response = execute(f, command); assertEquals(409, response.getResponse().getStatus());
-        assertEquals("PRICE_CONFIRMATION_REQUIRED", readJson(response).path("code").asText());
+        assertEquals("PRICE_CONFIRMATION_REQUIRED", readJson(response).path("code").asString());
         assertCapturedCommand(command, detail(f.token(), command).path("command"), false); assertEquals(before, effects(f));
     }
 
@@ -307,15 +307,15 @@ class SaleOperationRecoveryIntegrationTest extends AbstractHttpIntegrationTest {
         assertReceiptIntent(intent, detail(f.token(), command).path("receiptIntent"));
         assertEquals(201, execute(f, command).getResponse().getStatus());
         JsonNode recovered = detail(f.token(), command);
-        assertEquals("COMPLETED", recovered.path("state").asText());
-        assertEquals("PENDING", recovered.path("receiptState").asText());
+        assertEquals("COMPLETED", recovered.path("state").asString());
+        assertEquals("PENDING", recovered.path("receiptState").asString());
         assertReceiptIntent(intent, recovered.path("receiptIntent"));
         assertTrue(recovered.path("command").isNull() || recovered.path("command").isMissingNode());
         assertEquals(0, jdbc.queryForObject("select count(*) from electronic_documents where sale_id=?", Integer.class, recovered.path("saleId").asLong()),
                 "Recovering intent never automatically issues an electronic document");
         JsonNode listing = readJson(list(f.token(), "COMPLETED", 0, 100)).path("items");
         JsonNode summary = null;
-        for (JsonNode row : listing) if (row.path("operationId").asText().equals(command.path("operationId").asText())) summary = row;
+        for (JsonNode row : listing) if (row.path("operationId").asString().equals(command.path("operationId").asString())) summary = row;
         assertNotNull(summary); assertTrue(summary.path("receiptIntent").path("payload").isNull(), "List summaries must not reveal customer identifiers");
     }
 
@@ -350,7 +350,7 @@ class SaleOperationRecoveryIntegrationTest extends AbstractHttpIntegrationTest {
         assertEquals("CANCELLED", stored.get("state")); assertNull(stored.get("command_snapshot")); assertNull(stored.get("quote_snapshot"));
         assertEquals(fingerprint, stored.get("intent_hash"));
         JsonNode intent = objectMapper.readTree(stored.get("receipt_intent").toString());
-        assertEquals("RECEIPT", intent.path("receiptType").asText()); assertTrue(intent.path("payload").isNull());
+        assertEquals("RECEIPT", intent.path("receiptType").asString()); assertTrue(intent.path("payload").isNull());
         assertEquals(409, execute(f, command).getResponse().getStatus());
     }
 
@@ -360,9 +360,9 @@ class SaleOperationRecoveryIntegrationTest extends AbstractHttpIntegrationTest {
         assertEquals(201, prepare(cashier, pos(command)).getResponse().getStatus());
         assertEquals(404, rawDetail(f.token(), command).getResponse().getStatus());
         assertEquals(404, cancel(f.token(), command).getResponse().getStatus());
-        assertFalse(containsOperation(readJson(list(f.token(), null, 0, 100)).path("items"), command.path("operationId").asText()));
+        assertFalse(containsOperation(readJson(list(f.token(), null, 0, 100)).path("items"), command.path("operationId").asString()));
         String freshLogin = login(CAJERO_EMAIL, CAJERO_PASSWORD);
-        assertEquals("PREPARED", detail(freshLogin, command).path("state").asText());
+        assertEquals("PREPARED", detail(freshLogin, command).path("state").asString());
         ObjectNode nonexistent = command.deepCopy().put("operationId", UUID.randomUUID().toString());
         assertEquals(404, rawDetail(freshLogin, nonexistent).getResponse().getStatus());
     }
@@ -391,7 +391,7 @@ class SaleOperationRecoveryIntegrationTest extends AbstractHttpIntegrationTest {
         doThrow(new SalesBusinessRuleException("Synthetic durable checkout rollback")).when(inventory)
                 .registerSaleOut(eq(f.products().get(1)), anyLong(), any(), anyString(), anyString(), anyString());
         assertEquals(422, execute(f, command).getResponse().getStatus()); assertEquals(before, effects(f));
-        assertEquals("PREPARED", detail(f.token(), command).path("state").asText());
+        assertEquals("PREPARED", detail(f.token(), command).path("state").asString());
         reset(inventory);
         assertEquals(201, execute(f, command).getResponse().getStatus()); assertEquals(1, countOperation(command));
     }
@@ -401,7 +401,7 @@ class SaleOperationRecoveryIntegrationTest extends AbstractHttpIntegrationTest {
         assertEquals(201, prepare(f.token(), pos(command)).getResponse().getStatus());
         long saleId = readJson(execute(f, command)).path("id").asLong(); jdbc.update("delete from sales where id=?", saleId);
         var afterPurge = effects(f);
-        assertEquals("RESULT_UNAVAILABLE", detail(f.token(), command).path("state").asText());
+        assertEquals("RESULT_UNAVAILABLE", detail(f.token(), command).path("state").asString());
         assertEquals(409, execute(f, command).getResponse().getStatus());
         assertEquals(afterPurge, effects(f)); assertEquals(1, countOperation(command));
     }
@@ -411,7 +411,7 @@ class SaleOperationRecoveryIntegrationTest extends AbstractHttpIntegrationTest {
         jdbc.update("insert into sale_operations(actor_user_id,operation_id,request_hash,sale_id) values (?,?,?,null)",
                 actor, uuid(command), "a".repeat(64));
         JsonNode result = detail(f.token(), command);
-        assertEquals("RESULT_UNAVAILABLE", result.path("state").asText());
+        assertEquals("RESULT_UNAVAILABLE", result.path("state").asString());
         assertTrue(result.path("command").isNull() || result.path("command").isMissingNode());
         assertEquals(409, execute(f, command).getResponse().getStatus()); assertEquals(1, countOperation(command));
     }
@@ -440,7 +440,7 @@ class SaleOperationRecoveryIntegrationTest extends AbstractHttpIntegrationTest {
             awaitBlockedBy(gate.pid().get()); gate.release().countDown();
             assertEquals(201, checkoutResult.get(15, TimeUnit.SECONDS).getResponse().getStatus());
             assertEquals(409, cancellation.get(15, TimeUnit.SECONDS).getResponse().getStatus());
-            assertEquals("COMPLETED", detail(f.token(), command).path("state").asText());
+            assertEquals("COMPLETED", detail(f.token(), command).path("state").asString());
             assertEquals(1, ((Number)effects(f).get("sales")).intValue());
         } finally { finish(pool, gate); }
     }
@@ -467,7 +467,7 @@ class SaleOperationRecoveryIntegrationTest extends AbstractHttpIntegrationTest {
             awaitBlockedBy(gate.pid().get()); gate.release().countDown();
             assertEquals(200, cancellation.get(15, TimeUnit.SECONDS).getResponse().getStatus());
             assertEquals(409, execution.get(15, TimeUnit.SECONDS).getResponse().getStatus());
-            assertEquals("CANCELLED", detail(f.token(), command).path("state").asText()); assertEquals(before, effects(f));
+            assertEquals("CANCELLED", detail(f.token(), command).path("state").asString()); assertEquals(before, effects(f));
         } finally { finish(pool, gate); }
     }
 
@@ -484,7 +484,7 @@ class SaleOperationRecoveryIntegrationTest extends AbstractHttpIntegrationTest {
             assertEquals(409, execute(f, command).getResponse().getStatus());
             assertTrue(System.nanoTime() - start < TimeUnit.SECONDS.toNanos(10), "Contention must have a bounded wait");
             gate.release().countDown(); holder.get(10, TimeUnit.SECONDS);
-            assertEquals("PREPARED", detail(f.token(), command).path("state").asText()); assertEquals(before, effects(f));
+            assertEquals("PREPARED", detail(f.token(), command).path("state").asString()); assertEquals(before, effects(f));
         } finally { finish(pool, gate); }
     }
 
@@ -492,13 +492,13 @@ class SaleOperationRecoveryIntegrationTest extends AbstractHttpIntegrationTest {
         Fixture f = fixture(1); long quote = quote(f); ObjectNode command = conversion(f, quote); var before = effects(f);
         assertEquals(201, prepare(f.token(), quotePreparation(quote, command)).getResponse().getStatus());
         JsonNode recovered = detail(f.token(), command);
-        assertEquals("QUOTE", recovered.path("origin").asText()); assertEquals(quote, recovered.path("quoteId").asLong());
+        assertEquals("QUOTE", recovered.path("origin").asString()); assertEquals(quote, recovered.path("quoteId").asLong());
         assertCapturedCommand(command, recovered.path("quoteCommand"), true); assertTrue(recovered.path("receiptIntent").isNull());
         assertEquals(before, effects(f));
         assertEquals(200, convert(f, quote, command).getResponse().getStatus());
         var committed = effects(f);
         assertEquals(200, convert(f, quote, command).getResponse().getStatus());
-        assertEquals(committed, effects(f)); assertEquals("COMPLETED", detail(f.token(), command).path("state").asText());
+        assertEquals(committed, effects(f)); assertEquals("COMPLETED", detail(f.token(), command).path("state").asString());
         assertEquals(1, jdbc.queryForObject("select count(*) from quote_status_history where quote_id=?", Integer.class, quote));
     }
 
@@ -506,7 +506,7 @@ class SaleOperationRecoveryIntegrationTest extends AbstractHttpIntegrationTest {
         Fixture f = fixture(1); long quote = quote(f); ObjectNode command = conversion(f, quote); var before = effects(f);
         MvcResult response = convert(f, quote, command);
         assertEquals(409, response.getResponse().getStatus());
-        assertEquals("OPERATION_PREPARATION_REQUIRED", readJson(response).path("code").asText());
+        assertEquals("OPERATION_PREPARATION_REQUIRED", readJson(response).path("code").asString());
         assertEquals(before, effects(f));
         assertEquals("DRAFT", jdbc.queryForObject("select status from quotes where id=?", String.class, quote));
         assertEquals(0, jdbc.queryForObject("select count(*) from quote_status_history where quote_id=?", Integer.class, quote));
@@ -518,7 +518,7 @@ class SaleOperationRecoveryIntegrationTest extends AbstractHttpIntegrationTest {
         JsonNode canonical = detail(f.token(), command).path("command"); var before = effects(f);
         MvcResult response = execute(f, (ObjectNode) canonical);
         assertEquals(409, response.getResponse().getStatus()); assertEquals(before, effects(f));
-        assertEquals("PREPARED", detail(f.token(), command).path("state").asText());
+        assertEquals("PREPARED", detail(f.token(), command).path("state").asString());
         assertEquals("DRAFT", jdbc.queryForObject("select status from quotes where id=?", String.class, quote));
     }
 
@@ -553,7 +553,7 @@ class SaleOperationRecoveryIntegrationTest extends AbstractHttpIntegrationTest {
         confirmSalePayload(command); return command;
     }
     private ObjectNode pos(ObjectNode command) {
-        ObjectNode request = objectMapper.createObjectNode().put("protocolVersion", 1).put("origin", "POS").put("operationId", command.path("operationId").asText());
+        ObjectNode request = objectMapper.createObjectNode().put("protocolVersion", 1).put("origin", "POS").put("operationId", command.path("operationId").asString());
         request.set("command", command.deepCopy()); request.putObject("receiptIntent").put("receiptType", "TICKET").putNull("payload"); return request;
     }
     private MvcResult prepare(String token, ObjectNode request) throws Exception {
@@ -568,7 +568,7 @@ class SaleOperationRecoveryIntegrationTest extends AbstractHttpIntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON).content(command.toString())).andReturn();
     }
     private MvcResult rawDetail(String token, ObjectNode command) throws Exception {
-        return mockMvc.perform(get("/api/v1/sales/operations/{id}", command.path("operationId").asText())
+        return mockMvc.perform(get("/api/v1/sales/operations/{id}", command.path("operationId").asString())
                 .with(session(token))).andReturn();
     }
     private JsonNode detail(String token, ObjectNode command) throws Exception {
@@ -581,10 +581,10 @@ class SaleOperationRecoveryIntegrationTest extends AbstractHttpIntegrationTest {
         return mockMvc.perform(request).andReturn();
     }
     private MvcResult cancel(String token, ObjectNode command) throws Exception {
-        return mockMvc.perform(post("/api/v1/sales/operations/{id}/cancel", command.path("operationId").asText())
+        return mockMvc.perform(post("/api/v1/sales/operations/{id}/cancel", command.path("operationId").asString())
                 .with(session(token))).andReturn();
     }
-    private UUID uuid(ObjectNode command) { return UUID.fromString(command.path("operationId").asText()); }
+    private UUID uuid(ObjectNode command) { return UUID.fromString(command.path("operationId").asString()); }
     private long receiptSeries() {
         return jdbc.query("select id from billing_series where document_type='RECEIPT' and active=true and environment='LOCAL' order by id limit 1",
                 (rs, row) -> rs.getLong(1)).stream().findFirst().orElseGet(() -> {
@@ -610,7 +610,7 @@ class SaleOperationRecoveryIntegrationTest extends AbstractHttpIntegrationTest {
     }
     private UUID actor(long cash) { return jdbc.queryForObject("select opened_by_user_id from cash_register_sessions where id=?", UUID.class, cash); }
     private int countOperation(ObjectNode command) { return jdbc.queryForObject("select count(*) from sale_operations where operation_id=?", Integer.class, uuid(command)); }
-    private boolean containsOperation(JsonNode array, String id) { for (JsonNode item : array) if (id.equals(item.path("operationId").asText())) return true; return false; }
+    private boolean containsOperation(JsonNode array, String id) { for (JsonNode item : array) if (id.equals(item.path("operationId").asString())) return true; return false; }
     private void assertNoStore(MvcResult response) { assertEquals("no-store", response.getResponse().getHeader(HttpHeaders.CACHE_CONTROL)); }
     private void assertCapturedCommand(JsonNode expected, JsonNode actual, boolean quote) {
         assertTrue(actual.isObject(), "The original executable command must be available only for a preparation");
@@ -631,18 +631,18 @@ class SaleOperationRecoveryIntegrationTest extends AbstractHttpIntegrationTest {
             JsonNode a = expected.path("payments").get(i), b = actual.path("payments").get(i);
             assertEquals(a.path("paymentMethod"), b.path("paymentMethod"));
             assertEquals(0, a.path("amount").decimalValue().compareTo(b.path("amount").decimalValue()));
-            assertEquals(a.path("reference").asText(""), b.path("reference").asText(""));
+            assertEquals(a.path("reference").asString(""), b.path("reference").asString(""));
         }
-        if (quote) assertEquals(expected.path("comment").asText(""), actual.path("comment").asText(""));
+        if (quote) assertEquals(expected.path("comment").asString(""), actual.path("comment").asString(""));
     }
     private void assertReceiptIntent(JsonNode expected, JsonNode actual) {
-        assertEquals(expected.path("receiptType").asText(), actual.path("receiptType").asText());
+        assertEquals(expected.path("receiptType").asString(), actual.path("receiptType").asString());
         JsonNode a = expected.path("payload"), b = actual.path("payload");
-        assertEquals(a.path("documentType").asText(), b.path("documentType").asText());
+        assertEquals(a.path("documentType").asString(), b.path("documentType").asString());
         assertTrue(b.path("billingSeriesId").isIntegralNumber());
         assertEquals(a.path("billingSeriesId").asLong(), b.path("billingSeriesId").asLong());
-        assertEquals(a.path("customerName").asText(), b.path("customerName").asText());
-        assertEquals(a.path("customerDocument").asText(), b.path("customerDocument").asText());
+        assertEquals(a.path("customerName").asString(), b.path("customerName").asString());
+        assertEquals(a.path("customerDocument").asString(), b.path("customerDocument").asString());
     }
     private Map<String, Object> effects(Fixture f) {
         return jdbc.queryForMap("""
@@ -669,7 +669,7 @@ class SaleOperationRecoveryIntegrationTest extends AbstractHttpIntegrationTest {
     }
     private ObjectNode quotePreparation(long quote, ObjectNode command) {
         ObjectNode request = objectMapper.createObjectNode().put("protocolVersion", 1).put("origin", "QUOTE")
-                .put("operationId", command.path("operationId").asText()).put("quoteId", quote);
+                .put("operationId", command.path("operationId").asString()).put("quoteId", quote);
         request.set("quoteCommand", command.deepCopy()); request.putNull("receiptIntent"); return request;
     }
     private MvcResult convert(Fixture f, long quote, ObjectNode command) throws Exception {

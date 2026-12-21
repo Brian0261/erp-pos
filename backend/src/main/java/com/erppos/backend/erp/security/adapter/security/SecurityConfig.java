@@ -11,7 +11,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.config.annotation.method.configuration.EnableMethodSecurity;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
-import org.springframework.security.config.web.PathPatternRequestMatcherBuilderFactoryBean;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.intercept.AuthorizationFilter;
 import org.springframework.security.web.context.RequestAttributeSecurityContextRepository;
@@ -88,18 +87,6 @@ public class SecurityConfig {
                 .addFilterAfter(activityFilter, AuthorizationFilter.class);
 
         return http.build();
-    }
-
-    /**
-     * B5b-0 (preparacion para Spring Security 7): los {@code requestMatchers(String...)} de esta cadena se construyen con
-     * {@code PathPatternRequestMatcher}, el comportamiento por defecto de Security 7, en lugar de los deprecados
-     * {@code MvcRequestMatcher}/{@code AntPathRequestMatcher} que Security 6.5 elige sin este bean. Mismos patrones y mismas
-     * decisiones (acreditado por {@code PublicRouteParityIntegrationTest} y {@code RoleAuthorizationMatrixIntegrationTest}).
-     * No afecta a {@link AuthHttp}, que conserva su propio comparador sobre la URI cruda.
-     */
-    @Bean
-    PathPatternRequestMatcherBuilderFactoryBean pathPatternRequestMatcherBuilder() {
-        return new PathPatternRequestMatcherBuilderFactoryBean();
     }
 
     /** CSRF exigido en todo metodo no seguro de una sesion admitida. Login y descarte no tienen sesion admitida (ver guard de origen). */

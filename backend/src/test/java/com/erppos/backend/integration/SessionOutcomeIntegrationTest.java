@@ -44,9 +44,9 @@ import org.springframework.transaction.TransactionSystemException;
 
 import com.erppos.backend.erp.security.application.login.LoginThrottleService;
 import com.erppos.backend.erp.security.application.port.AuthSessionStore;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 import jakarta.servlet.http.Cookie;
 
@@ -212,7 +212,7 @@ class SessionOutcomeIntegrationTest extends AbstractSessionIntegrationTest {
         assertNull(jdbc.queryForMap("select revoked_at from auth_sessions where id=?", s1).get("revoked_at"));
         MvcResult bootstrap = bootstrap(h1);
         assertEquals(200, bootstrap.getResponse().getStatus());
-        assertEquals(bindingOf(h1).toString(), json.readTree(bootstrap.getResponse().getContentAsString()).path("bindingId").asText());
+        assertEquals(bindingOf(h1).toString(), json.readTree(bootstrap.getResponse().getContentAsString()).path("bindingId").asString());
         assertNull(bootstrap.getResponse().getHeader(HttpHeaders.SET_COOKIE));
     }
 
@@ -302,7 +302,7 @@ class SessionOutcomeIntegrationTest extends AbstractSessionIntegrationTest {
 
         MvcResult result = loginWith(identifier, "synthetic-" + authenticated);
         assertEquals(401, result.getResponse().getStatus(), "a different principal is a generic credential failure");
-        assertEquals("INVALID_CREDENTIALS", json.readTree(result.getResponse().getContentAsString()).path("code").asText());
+        assertEquals("INVALID_CREDENTIALS", json.readTree(result.getResponse().getContentAsString()).path("code").asString());
         assertNull(result.getResponse().getHeader(HttpHeaders.SET_COOKIE));
         assertEquals("not-applied", result.getResponse().getHeader("X-Inktoy-Auth-Outcome"));
         assertEquals(0, count(authenticated), "the authenticated principal got no session");
@@ -334,7 +334,7 @@ class SessionOutcomeIntegrationTest extends AbstractSessionIntegrationTest {
 
         MvcResult tooLong = loginWith("s1c-" + ascii, "x".repeat(1025));
         assertEquals(400, tooLong.getResponse().getStatus());
-        assertEquals("INVALID_REQUEST", json.readTree(tooLong.getResponse().getContentAsString()).path("code").asText());
+        assertEquals("INVALID_REQUEST", json.readTree(tooLong.getResponse().getContentAsString()).path("code").asString());
     }
 
     private UUID userWithPassword(String password) {
@@ -348,7 +348,7 @@ class SessionOutcomeIntegrationTest extends AbstractSessionIntegrationTest {
 
     private void assertGeneric401(MvcResult result) throws Exception {
         assertEquals(401, result.getResponse().getStatus());
-        assertEquals("INVALID_CREDENTIALS", json.readTree(result.getResponse().getContentAsString()).path("code").asText());
+        assertEquals("INVALID_CREDENTIALS", json.readTree(result.getResponse().getContentAsString()).path("code").asString());
         assertNull(result.getResponse().getHeader(HttpHeaders.SET_COOKIE));
         assertEquals("not-applied", result.getResponse().getHeader("X-Inktoy-Auth-Outcome"));
     }
@@ -366,8 +366,8 @@ class SessionOutcomeIntegrationTest extends AbstractSessionIntegrationTest {
                 .header("X-Inktoy-Session", bindingOf(hb).toString())).andReturn();
         assertEquals(200, mixed.getResponse().getStatus());
         JsonNode body = json.readTree(mixed.getResponse().getContentAsString());
-        assertEquals(a.toString(), body.path("user").path("id").asText(), "the identity is the cookie's, never the declared binding's");
-        assertEquals(bindingOf(ha).toString(), body.path("bindingId").asText());
+        assertEquals(a.toString(), body.path("user").path("id").asString(), "the identity is the cookie's, never the declared binding's");
+        assertEquals(bindingOf(ha).toString(), body.path("bindingId").asString());
         assertNull(mixed.getResponse().getHeader(HttpHeaders.SET_COOKIE));
         assertEquals("no-store", mixed.getResponse().getHeader(HttpHeaders.CACHE_CONTROL));
 
@@ -375,7 +375,7 @@ class SessionOutcomeIntegrationTest extends AbstractSessionIntegrationTest {
         MvcResult other = mockMvc.perform(get("/api/v1/auth/me").with(cookieOnly(ha))
                 .header("X-Inktoy-Session", bindingOf(hb).toString())).andReturn();
         assertEquals(409, other.getResponse().getStatus());
-        assertEquals("AUTH_SESSION_MISMATCH", json.readTree(other.getResponse().getContentAsString()).path("code").asText());
+        assertEquals("AUTH_SESSION_MISMATCH", json.readTree(other.getResponse().getContentAsString()).path("code").asString());
     }
 
     @Test
@@ -466,7 +466,7 @@ class SessionOutcomeIntegrationTest extends AbstractSessionIntegrationTest {
 
     private void assertFailure(MvcResult result, String code) throws Exception {
         assertEquals(401, result.getResponse().getStatus(), result.getResponse().getContentAsString());
-        assertEquals(code, json.readTree(result.getResponse().getContentAsString()).path("code").asText());
+        assertEquals(code, json.readTree(result.getResponse().getContentAsString()).path("code").asString());
         assertEquals("not-applied", result.getResponse().getHeader("X-Inktoy-Auth-Outcome"));
         assertNull(result.getResponse().getHeader(HttpHeaders.SET_COOKIE), "a rejection never sets a cookie (I-1)");
     }

@@ -8,8 +8,8 @@ import java.util.List;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
-import org.springframework.boot.test.autoconfigure.web.servlet.MockMvcPrint;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.MockMvcPrint;
 import org.springframework.security.web.FilterChainProxy;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.access.intercept.AuthorizationFilter;
@@ -30,6 +30,9 @@ import org.springframework.test.annotation.DirtiesContext;
  * denegacion por defecto ({@code anyRequest().authenticated()}) al final. Se lee por reflexion el campo privado
  * {@code mappings} de {@link RequestMatcherDelegatingAuthorizationManager}: si su forma cambia en una version futura, esta
  * prueba debe revisarse, no relajarse.
+ *
+ * <p>B5b-1 (Spring Security 7.2.1): el bean preparatorio de B5b-0 se retiro; la lista no cambia porque {@code PathPatternRequestMatcher}
+ * es ya el comportamiento por defecto de Security 7 (la lista es identica, sin cambios de expectativa).
  */
 @AutoConfigureMockMvc(print = MockMvcPrint.NONE)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)

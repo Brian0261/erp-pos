@@ -5,7 +5,7 @@
 	<parent>
 		<groupId>org.springframework.boot</groupId>
 		<artifactId>spring-boot-starter-parent</artifactId>
-		<version>3.5.16</version>
+		<version>4.2.1</version>
 		<relativePath/> <!-- lookup parent from repository -->
 	</parent>
 	<groupId>com.erppos</groupId>
@@ -29,13 +29,13 @@
 	<properties>
 		<java.version>17</java.version>
 		<aws.sdk.version>2.25.70</aws.sdk.version>
-		<!-- PREPROD-GATE-1 P1 (A-14): el BOM de Spring Boot 3.5.16 (ultimo parche de la linea 3.5) aun gestiona versiones con
-		     avisos HIGH/CRITICAL. Estas propiedades son el mecanismo documentado de Spring Boot para adelantar solo estas
-		     bibliotecas dentro de su MISMA linea (parches, sin cambio de version menor). Retirarlas cuando el BOM las alcance. -->
-		<tomcat.version>10.1.63</tomcat.version>
-		<jackson-bom.version>2.21.10</jackson-bom.version>
-		<netty.version>4.1.142.Final</netty.version>
-		<postgresql.version>42.7.15</postgresql.version>
+		<!-- PREPROD-GATE-1 P1 (A-14, B-28): Spring Boot 4.2.1 gestiona Jackson 3.1.9 y jackson-2-bom 2.21.9, ambos anteriores a la
+		     correccion de CVE-2026-142547 (jackson-core, ByteQuadsCanonicalizer; corregido en 3.1.10 y 2.21.10). Estas propiedades son el
+		     mecanismo documentado de Spring Boot para adelantar solo estos BOM dentro de su MISMA linea (parche). Retirarlas cuando el BOM de
+		     Spring Boot las alcance. Los pines de Tomcat, Netty y PostgreSQL de Spring Boot 3.5 se retiraron en B5b-1: el BOM 4.2.1 ya
+		     gestiona la ultima version publicada de cada una de sus lineas (Tomcat 11.0.30, Netty 4.2.22.Final) y PostgreSQL JDBC 42.7.15. -->
+		<jackson-bom.version>3.1.10</jackson-bom.version>
+		<jackson-2-bom.version>2.21.10</jackson-2-bom.version>
 	</properties>
 	<dependencies>
 		<dependency>
@@ -57,11 +57,11 @@
 		</dependency>
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
-			<artifactId>spring-boot-starter-web</artifactId>
+			<artifactId>spring-boot-starter-webmvc</artifactId>
 		</dependency>
 		<dependency>
-			<groupId>org.flywaydb</groupId>
-			<artifactId>flyway-core</artifactId>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-flyway</artifactId>
 		</dependency>
 		<dependency>
 			<groupId>org.flywaydb</groupId>
@@ -107,7 +107,7 @@
 		</dependency>
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
-			<artifactId>spring-boot-starter-test</artifactId>
+			<artifactId>spring-boot-starter-webmvc-test</artifactId>
 			<scope>test</scope>
 		</dependency>
 		<dependency>
@@ -116,18 +116,25 @@
 			<scope>test</scope>
 		</dependency>
 		<dependency>
-			<groupId>org.springframework.security</groupId>
-			<artifactId>spring-security-test</artifactId>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-security-test</artifactId>
 			<scope>test</scope>
 		</dependency>
 		<dependency>
 			<groupId>org.testcontainers</groupId>
-			<artifactId>junit-jupiter</artifactId>
+			<artifactId>testcontainers-junit-jupiter</artifactId>
 			<scope>test</scope>
 		</dependency>
 		<dependency>
 			<groupId>org.testcontainers</groupId>
-			<artifactId>postgresql</artifactId>
+			<artifactId>testcontainers-postgresql</artifactId>
+			<scope>test</scope>
+		</dependency>
+		<!-- B5b-1: Testcontainers 2.0.5 ya no incorpora commons-lang3 y su cliente Docker falla sin el (NoClassDefFoundError
+		     org/apache/commons/lang3/BooleanUtils; issue testcontainers-java#11771). Solo prueba: no entra en el JAR; version del BOM. -->
+		<dependency>
+			<groupId>org.apache.commons</groupId>
+			<artifactId>commons-lang3</artifactId>
 			<scope>test</scope>
 		</dependency>
 	</dependencies>

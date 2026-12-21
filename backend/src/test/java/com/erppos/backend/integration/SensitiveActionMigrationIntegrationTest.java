@@ -7,7 +7,7 @@ import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.FlywayException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 import com.erppos.backend.testcontainers.TestImages;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -15,7 +15,7 @@ import static org.junit.jupiter.api.Assertions.*;
 class SensitiveActionMigrationIntegrationTest {
     @Test @Timeout(150)
     void preservesHistoryAndRollsBackOnContentionAndLateFailure() throws Exception {
-        try (var pg = new PostgreSQLContainer<>(TestImages.POSTGRES)) {
+        try (var pg = new PostgreSQLContainer(TestImages.POSTGRES)) {
             pg.start();
             var config = Flyway.configure().dataSource(pg.getJdbcUrl(), pg.getUsername(), pg.getPassword())
                     .placeholders(Map.of("harden_default_seed_users","false","harden_default_seed_users_include_admin","false"));

@@ -1,12 +1,12 @@
 package com.erppos.backend.integration;
 
 import static com.erppos.backend.integration.SessionTestSupport.session;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
-import org.springframework.boot.test.autoconfigure.web.servlet.MockMvcPrint;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.MockMvcPrint;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -43,7 +43,7 @@ class UnitQuantityPolicyIntegrationTest extends AbstractHttpIntegrationTest {
         MvcResult result = mockMvc.perform(post("/api/v1/units").with(session(token))
                 .contentType(MediaType.APPLICATION_JSON).content(payload.toString())).andExpect(status().isCreated()).andReturn();
         long id = readJson(result).path("id").asLong();
-        assertEquals("DECIMAL_2", readJson(result).path("quantityPolicy").asText());
+        assertEquals("DECIMAL_2", readJson(result).path("quantityPolicy").asString());
         for (boolean explicitNull : new boolean[]{false, true}) {
             payload.remove("quantityPolicy");
             if (explicitNull) payload.putNull("quantityPolicy");

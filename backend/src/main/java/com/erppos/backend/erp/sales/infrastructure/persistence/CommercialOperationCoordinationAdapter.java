@@ -3,7 +3,7 @@ package com.erppos.backend.erp.sales.infrastructure.persistence;
 import com.erppos.backend.erp.sales.domain.port.CommercialOperationCoordinationPort;
 import com.erppos.backend.erp.sales.domain.port.SaleOperationPort;
 import com.erppos.backend.erp.sales.domain.exception.SaleOperationConflictException;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Propagation;
@@ -31,14 +31,14 @@ public class CommercialOperationCoordinationAdapter implements CommercialOperati
             try{
                 var intent=rs.getString("receipt_intent");var tree=intent==null?null:json.readTree(intent);
                 var p=tree==null?null:tree.get("payload");boolean full=p!=null&&!p.isNull();
-                return new ReceiptIntent(rs.getObject("actor_user_id",UUID.class),tree==null?null:tree.path("receiptType").asText(),
+                return new ReceiptIntent(rs.getObject("actor_user_id",UUID.class),tree==null?null:tree.path("receiptType").asString(),
                         full?p.path("billingSeriesId").asLong():rs.getObject("billing_series_id",Long.class),
                         full?nullable(p.get("customerName")):rs.getString("customer_name"),
                         full?nullable(p.get("customerDocument")):rs.getString("customer_document"));
             }catch(Exception ex){throw new IllegalStateException("Invalid stored receipt intent",ex);}
         },saleId).stream().findFirst();
     }
-    private String nullable(com.fasterxml.jackson.databind.JsonNode n){return n==null||n.isNull()?null:n.asText();}
+    private String nullable(tools.jackson.databind.JsonNode n){return n==null||n.isNull()?null:n.asString();}
     @Override public void linkDocument(Long saleId,Long documentId,String type,Long series,String name,String number){
         int mismatch=jdbc.queryForObject("select count(*) from sale_operations where sale_id=? and document_id is not null and document_id<>?",Integer.class,saleId,documentId);
         if(mismatch>0)throw new SaleOperationConflictException("OPERATION_DOCUMENT_REVIEW_REQUIRED","Document association differs");

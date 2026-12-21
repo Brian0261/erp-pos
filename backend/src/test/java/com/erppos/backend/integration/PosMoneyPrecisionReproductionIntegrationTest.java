@@ -11,16 +11,16 @@ import static org.mockito.Mockito.doThrow;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import com.erppos.backend.erp.sales.domain.model.Sale;
 import com.erppos.backend.erp.sales.domain.port.SaleRepositoryPort;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
 import jakarta.validation.Validator;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
-import org.springframework.boot.test.autoconfigure.web.servlet.MockMvcPrint;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.MockMvcPrint;
 import org.springframework.core.env.Environment;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -172,7 +172,7 @@ class PosMoneyPrecisionReproductionIntegrationTest extends AbstractHttpIntegrati
                 "response", monetaryResponse(response), "persistedQuantity", storedQuantity,
                 "stock", Map.of("initial", initial, "afterSale", afterSale, "afterVoid", afterVoid,
                         "netDifference", afterVoid.subtract(initial)),
-                "movements", movements, "finalStatus", fetched.path("status").asText()));
+                "movements", movements, "finalStatus", fetched.path("status").asString()));
         assertEquals(2, movements.size(), "One SALE_OUT and one SALE_VOID_IN movement must exist");
         Map<String, Object> out = movements.get(0);
         Map<String, Object> in = movements.get(1);

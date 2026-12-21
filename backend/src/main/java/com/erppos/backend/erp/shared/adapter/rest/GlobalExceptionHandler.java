@@ -117,13 +117,30 @@ public class GlobalExceptionHandler {
         return ResponseEntity.status(HttpStatus.CONFLICT).header(HttpHeaders.CACHE_CONTROL, "no-store").body(body);
     }
 
+    /**
+     * Cuerpo de la solicitud ilegible o no interpretable (JSON malformado o truncado, contenido sobrante tras el documento,
+     * tipo incompatible, fecha invalida, anidamiento excesivo, cuerpo ausente): es un error atribuible al cliente y Spring
+     * lo clasifica como {@link org.springframework.http.converter.HttpMessageNotReadableException} (400), distinto de
+     * {@code HttpMessageConversionException}/{@code InvalidDefinitionException}, que son defectos del servidor y siguen en
+     * {@link #handleGeneric} (500). B5b-1: con Jackson 3 el contenido sobrante deja de tolerarse y este camino pasa a ser el
+     * habitual; antes solo el checkout devolvia 400 y el resto terminaba en 500 generico (H-B5a-1/H-B5a-2, B-24).
+     *
+     * <p>El mensaje es fijo: nunca se devuelve ni se registra el texto de la excepcion (los analizadores citan fragmentos del
+     * cuerpo), solo las clases. Las rutas sensibles de autenticacion y el Storefront conservan su tratamiento previo.
+     */
     @ExceptionHandler(org.springframework.http.converter.HttpMessageNotReadableException.class)
-    public ResponseEntity<?> handleCheckoutPayload(org.springframework.http.converter.HttpMessageNotReadableException ex, HttpServletRequest request) {
+    public ResponseEntity<?> handleUnreadableBody(org.springframework.http.converter.HttpMessageNotReadableException ex, HttpServletRequest request) {
         String path = request.getRequestURI();
         if (path.equals("/api/v1/sales") || path.startsWith("/api/v1/sales/operations") || path.matches("/api/v1/quotes/[^/]+/convert-to-sale")) {
             return ResponseEntity.badRequest().body(errorResponseFactory.build(request, HttpStatus.BAD_REQUEST, "Invalid checkout request format"));
         }
-        return handleGeneric(ex, request);
+        if (com.erppos.backend.erp.security.adapter.security.AuthHttp.sensitive(path) || isStorefrontRequest(request)) {
+            return handleGeneric(ex, request);
+        }
+        Throwable cause = ex.getCause();
+        LOGGER.warn("Unreadable request body on {} {}: {}{}", request.getMethod(), path, ex.getClass().getSimpleName(),
+                cause == null ? "" : " <- " + cause.getClass().getSimpleName());
+        return ResponseEntity.badRequest().body(errorResponseFactory.build(request, HttpStatus.BAD_REQUEST, "Invalid request body"));
     }
 
     @ExceptionHandler(ConstraintViolationException.class)

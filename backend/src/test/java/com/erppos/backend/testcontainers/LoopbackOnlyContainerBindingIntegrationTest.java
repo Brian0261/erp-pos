@@ -21,7 +21,7 @@ import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 import org.testcontainers.DockerClientFactory;
-import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import com.github.dockerjava.api.DockerClient;
 import com.github.dockerjava.api.command.InspectContainerResponse;
@@ -40,7 +40,7 @@ class LoopbackOnlyContainerBindingIntegrationTest {
 
     @Test
     void everyServiceOfThisRunPublishesOnlyOnLoopbackAndIsNotReachableFromAnyOtherInterface() throws Exception {
-        try (PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>(TestImages.POSTGRES)) {
+        try (PostgreSQLContainer postgres = new PostgreSQLContainer(TestImages.POSTGRES)) {
             postgres.start();
             DockerClient docker = DockerClientFactory.instance().client();
 

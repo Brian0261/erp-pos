@@ -19,8 +19,12 @@ public final class TestImages {
      */
     public static final String POSTGRES = "postgres@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93";
 
-    /** {@code testcontainers/ryuk:0.12.0} (version por defecto de Testcontainers 1.21.4), indice {@code sha256:dd3f023a...}. */
-    public static final String RYUK = "testcontainers/ryuk@sha256:dd3f023a6ed7015b3f95a49ccd65a2daf0c56e681422c12952b19a810dfa6298";
+    /**
+     * {@code testcontainers/ryuk:0.14.0}, indice {@code sha256:7c1a8a9a...} (linux/amd64 {@code sha256:f0456560...}), la version por
+     * defecto de Testcontainers 2.0.5 (decision del propietario en el cierre de B5b-1; la 0.13.0 acreditada antes era
+     * {@code sha256:31b31269...} y es el retorno).
+     */
+    public static final String RYUK = "testcontainers/ryuk@sha256:7c1a8a9a47c780ed0f983770a662f80deb115d95cce3e2daa3d12115b8cd28f0";
 
     private TestImages() {
     }

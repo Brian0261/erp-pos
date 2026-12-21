@@ -1,9 +1,9 @@
 package com.erppos.backend.integration;
 
-import com.fasterxml.jackson.databind.*;
+import tools.jackson.databind.*;
 import java.util.*;
 import org.junit.jupiter.api.*;
-import org.springframework.boot.test.autoconfigure.web.servlet.*;
+import org.springframework.boot.webmvc.test.autoconfigure.*;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import static com.erppos.backend.integration.SessionTestSupport.session;
@@ -62,7 +62,7 @@ class OwnSessionIntegrationTest extends AbstractSessionIntegrationTest {
                 .contentType("application/json").content(body.toString())).andReturn();
         assertEquals(status,result.getResponse().getStatus());
         var state = json.readTree(result.getResponse().getContentAsString());
-        if (status == 200 && state.path("result").asText().equals("APPLIED")) {
+        if (status == 200 && state.path("result").asString().equals("APPLIED")) {
             String predecessor = handle;
             handle = SessionTestSupport.handleOf(result, state.path("session"));
             assertFalse(SessionTestSupport.Handle.parse(predecessor).binding()
@@ -76,7 +76,7 @@ class OwnSessionIntegrationTest extends AbstractSessionIntegrationTest {
 
     private List<String> refs(JsonNode page) {
         List<String> refs = new ArrayList<>();
-        page.path("otherSessions").forEach(e -> refs.add(e.get("sessionRef").asText()));
+        page.path("otherSessions").forEach(e -> refs.add(e.get("sessionRef").asString()));
         return refs;
     }
 
@@ -89,7 +89,7 @@ class OwnSessionIntegrationTest extends AbstractSessionIntegrationTest {
         liveHistoric();
         var first = list("");
         assertFalse(first.get("complete").asBoolean());
-        var next = list("?cursor="+first.get("nextCursor").asText());
+        var next = list("?cursor="+first.get("nextCursor").asString());
         assertEquals(1,refs(next).size());
         assertFalse(next.get("complete").asBoolean());
         revoke(refs(hundred),true,409);
@@ -118,7 +118,7 @@ class OwnSessionIntegrationTest extends AbstractSessionIntegrationTest {
         var own = refs(page);
         assertEquals(1,own.size());
         revoke(List.of(ref),false,404);
-        revoke(List.of(page.at("/currentSession/sessionRef").asText()),false,409);
+        revoke(List.of(page.at("/currentSession/sessionRef").asString()),false,409);
         revoke(List.of(own.get(0),own.get(0)),false,400);
         revoke(own,false,200);
         assertTrue(revoke(own,false,200).getResponse().getContentAsString().contains("ALREADY_ENDED"));

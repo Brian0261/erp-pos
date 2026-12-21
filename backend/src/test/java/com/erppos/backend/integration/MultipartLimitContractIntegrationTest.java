@@ -23,8 +23,8 @@ import org.springframework.context.ConfigurableApplicationContext;
 
 import com.erppos.backend.BackendApplication;
 import com.erppos.backend.erp.catalog.application.usecase.ProductImportUseCase;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * B5a: limites y contrato de carga {@code multipart/form-data} sobre un servidor HTTP REAL (Tomcat; MockMvc no aplica los
@@ -105,7 +105,7 @@ class MultipartLimitContractIntegrationTest {
         String cookie = login.headers().firstValue("Set-Cookie").orElseThrow();
         JsonNode body = JSON.readTree(login.body());
         return new SessionTestSupport.Handle(cookie.substring(SessionTestSupport.COOKIE.length() + 1, cookie.indexOf(';')),
-                body.path("bindingId").asText(), body.path("csrfToken").asText()).value();
+                body.path("bindingId").asString(), body.path("csrfToken").asString()).value();
     }
 
     private static HttpResponse<String> upload(String handle, int bytes) throws Exception {

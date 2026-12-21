@@ -1,8 +1,8 @@
 package com.erppos.backend.integration;
 
 import static com.erppos.backend.integration.SessionTestSupport.session;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 import jakarta.persistence.EntityManagerFactory;
 import org.hibernate.SessionFactory;
 import org.junit.jupiter.api.BeforeAll;
@@ -12,7 +12,7 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -26,7 +26,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
-import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 import com.erppos.backend.testcontainers.TestImages;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -65,7 +65,7 @@ class SalesListV2IntegrationTest {
     private static final String NEXT_DAY = "2031-02-02T05:00:00Z";
 
     @Container
-    private static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>(TestImages.POSTGRES);
+    private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer(TestImages.POSTGRES);
 
     @DynamicPropertySource
     static void database(DynamicPropertyRegistry registry) {
@@ -174,7 +174,7 @@ class SalesListV2IntegrationTest {
         JsonNode day = page(admin, "from", "2031-02-01", "to", "2031-02-01",
                 "createdBy", cashierA.username(), "cashRegisterSessionId", "" + cashierA.cash());
         assertEquals(List.of(noDocument, literal, historical), ids(day));
-        assertEquals("2031-02-01T05:00:00Z", day.path("items").get(2).path("soldAt").asText());
+        assertEquals("2031-02-01T05:00:00Z", day.path("items").get(2).path("soldAt").asString());
         assertEquals(List.of(literal, historical), ids(page(cashierA, "from", "2031-02-01", "to", "2031-02-01",
                 "status", "COMPLETED")));
         assertEquals(List.of(beforeDay), ids(page(cashierA, "to", "2031-01-31")));
@@ -188,10 +188,10 @@ class SalesListV2IntegrationTest {
         JsonNode summary = cancelled.path("items").get(0).path("billingSummary");
         assertTrue(summary.path("hasElectronicDocument").asBoolean());
         assertEquals(latestCancelled, summary.path("documentId").asLong());
-        assertEquals("CANCELLED", summary.path("status").asText());
-        assertEquals("RECEIPT", summary.path("documentType").asText());
-        assertEquals("RD1-2", summary.path("fullNumber").asText());
-        assertEquals("LOCAL", summary.path("environment").asText());
+        assertEquals("CANCELLED", summary.path("status").asString());
+        assertEquals("RECEIPT", summary.path("documentType").asString());
+        assertEquals("RD1-2", summary.path("fullNumber").asString());
+        assertEquals("LOCAL", summary.path("environment").asString());
 
         assertPage(page(admin, "saleNumberPrefix", "S-12", "hasElectronicDocument", "true",
                 "documentStatus", "ACCEPTED"), 0, 20, 1, 1, List.of(literal));
@@ -259,7 +259,7 @@ class SalesListV2IntegrationTest {
         var response = http.perform(request(cashierA, URL).param(key, value)).andExpect(status().isBadRequest())
                 .andReturn().getResponse();
         JsonNode error = json.readTree(response.getContentAsString());
-        assertEquals("Invalid parameter: " + key, error.path("message").asText());
+        assertEquals("Invalid parameter: " + key, error.path("message").asString());
         assertEquals(400, error.path("status").asInt());
         assertTrue(listQueries().isEmpty());
     }
@@ -304,11 +304,11 @@ class SalesListV2IntegrationTest {
         assertEquals(page(cashierA, "from", "2031-02-01", "to", "2031-02-01").path("items"), list);
         JsonNode detail = body(http.perform(request(cashierA, path + "/" + historical))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
-        assertEquals("S-12", detail.path("saleNumber").asText());
+        assertEquals("S-12", detail.path("saleNumber").asString());
         assertTrue(detail.path("payments").isArray());
         JsonNode today = body(http.perform(request(cashierA, path + "/today"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
-        assertEquals("America/Lima", today.path("timeZone").asText());
+        assertEquals("America/Lima", today.path("timeZone").asString());
         assertTrue(today.path("sales").isArray());
     }
 
@@ -363,7 +363,7 @@ class SalesListV2IntegrationTest {
             }
             JsonNode next = page(cashierA, "saleNumberPrefix", BULK_PREFIX);
             assertEquals(106, next.path("totalItems").asLong());
-            assertEquals(newNumber, next.path("items").get(0).path("saleNumber").asText());
+            assertEquals(newNumber, next.path("items").get(0).path("saleNumber").asString());
             List<Long> previousSecondPage = orderedBulk.subList(20, 40);
             assertNotEquals(previousSecondPage,
                     ids(page(cashierA, "saleNumberPrefix", BULK_PREFIX, "page", "1")));
@@ -410,7 +410,7 @@ class SalesListV2IntegrationTest {
             System.out.printf("RD1 EXPLAIN %-17s %-5s %8.3f ms | rows=%d | shared hit/read=%d/%d | %s%n",
                     scenario, call.sql().startsWith(COUNT) ? "count" : "page", result.path("Execution Time").asDouble(),
                     root.path("Actual Rows").asInt(), root.path("Shared Hit Blocks").asInt(),
-                    root.path("Shared Read Blocks").asInt(), root.path("Node Type").asText());
+                    root.path("Shared Read Blocks").asInt(), root.path("Node Type").asString());
         }
     }
 

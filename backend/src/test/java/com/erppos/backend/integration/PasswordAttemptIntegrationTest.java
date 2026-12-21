@@ -19,7 +19,7 @@ import com.erppos.backend.erp.security.application.port.PasswordAttemptStore;
 import com.erppos.backend.erp.security.application.port.PasswordAttemptStore.Outcome;
 import com.erppos.backend.erp.security.application.port.PasswordAttemptStore.Owner;
 import com.erppos.backend.erp.security.application.port.PasswordAttemptStore.State;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 
 class PasswordAttemptIntegrationTest extends AbstractSessionIntegrationTest {
     @Autowired PasswordAttemptStore attempts;

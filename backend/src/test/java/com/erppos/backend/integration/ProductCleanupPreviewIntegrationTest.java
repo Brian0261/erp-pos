@@ -1,8 +1,8 @@
 package com.erppos.backend.integration;
 
 import static com.erppos.backend.integration.SessionTestSupport.session;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -608,7 +608,7 @@ class ProductCleanupPreviewIntegrationTest extends CleanupHarness {
                         guardedPort.deleteProductsByIds(java.util.Set.of(id))));
         String path="/api/v1/admin/test-data-cleanup/products/execute";
         var forged=payload.deepCopy();
-        String original=forged.get("revision").asText();
+        String original=forged.get("revision").asString();
         forged.put("revision",original.substring(0,original.length()-1)+(original.endsWith("a")?"b":"a"));
         mockMvc.perform(post(path).with(session(admin)).contentType(MediaType.APPLICATION_JSON).content(forged.toString()))
                 .andExpect(status().isConflict());
@@ -623,7 +623,7 @@ class ProductCleanupPreviewIntegrationTest extends CleanupHarness {
         } finally { jdbcTemplate.update("update guard.cleanup_origin set run_id=?",run); }
         assertEquals(1L,countById("products",id));
         assertEquals(0,jdbcTemplate.queryForObject("select count(*) from sensitive_action_events where action_id=?",
-                Integer.class,java.util.UUID.fromString(payload.get("actionId").asText())));
+                Integer.class,java.util.UUID.fromString(payload.get("actionId").asString())));
     }
 
     private ObjectNode previewPayload(long productId) {

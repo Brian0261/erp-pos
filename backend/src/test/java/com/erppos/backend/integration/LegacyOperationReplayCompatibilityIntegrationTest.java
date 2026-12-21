@@ -11,15 +11,15 @@ import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
-import org.springframework.boot.test.autoconfigure.web.servlet.MockMvcPrint;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.MockMvcPrint;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.web.servlet.MvcResult;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * B5b-0 (B-26): una preparacion electronica persistida por la linea anterior (Spring Boot 3.5.16 / Jackson 2.21.10) se
@@ -69,7 +69,7 @@ class LegacyOperationReplayCompatibilityIntegrationTest extends AbstractHttpInte
         Fixture f = fixture();
         for (Legacy legacy : LEGACY) {
             ObjectNode command = sale(f);
-            UUID id = UUID.fromString(command.path("operationId").asText());
+            UUID id = UUID.fromString(command.path("operationId").asString());
             assertEquals(201, prepare(f.token(), pos(command, TICKET)).getResponse().getStatus(), legacy.name());
             assertEquals(1, jdbc.update("update sale_operations set intent_hash=?, receipt_intent=?::jsonb where operation_id=? and state='PREPARED'",
                     legacy.intentHash(), legacy.storedJsonb(), id), legacy.name());
@@ -78,12 +78,12 @@ class LegacyOperationReplayCompatibilityIntegrationTest extends AbstractHttpInte
             assertEquals(201, replay.getResponse().getStatus(),
                     legacy.name() + ": same durable 201 detail, not a 409 mismatch: " + replay.getResponse().getContentAsString());
             JsonNode detail = readJson(replay);
-            assertEquals(id.toString(), detail.path("operationId").asText(), legacy.name());
-            assertEquals("PREPARED", detail.path("state").asText(), legacy.name());
+            assertEquals(id.toString(), detail.path("operationId").asString(), legacy.name());
+            assertEquals("PREPARED", detail.path("state").asString(), legacy.name());
             JsonNode intent = detail.path("receiptIntent");
-            assertEquals(legacy.type(), intent.path("receiptType").asText(), legacy.name());
+            assertEquals(legacy.type(), intent.path("receiptType").asString(), legacy.name());
             JsonNode payload = intent.path("payload");
-            assertEquals(legacy.type(), payload.path("documentType").asText(), legacy.name());
+            assertEquals(legacy.type(), payload.path("documentType").asString(), legacy.name());
             assertTrue(payload.path("billingSeriesId").isIntegralNumber(), legacy.name() + ": billingSeriesId stays a JSON number");
             assertEquals(legacy.series(), payload.path("billingSeriesId").asLong(), legacy.name());
             assertNullableText(legacy.customerName(), payload.path("customerName"), legacy.name() + ": customerName");
@@ -100,7 +100,7 @@ class LegacyOperationReplayCompatibilityIntegrationTest extends AbstractHttpInte
             ((ObjectNode) altered.path("receiptIntent").path("payload")).put("customerDocument", legacy.type().equals("INVOICE") ? "20999999999" : "87654321");
             MvcResult conflict = prepare(f.token(), altered);
             assertEquals(409, conflict.getResponse().getStatus(), legacy.name());
-            assertEquals("OPERATION_CONTENT_MISMATCH", readJson(conflict).path("code").asText(), legacy.name());
+            assertEquals("OPERATION_CONTENT_MISMATCH", readJson(conflict).path("code").asString(), legacy.name());
 
             cancel(f.token(), id);
         }
@@ -117,14 +117,14 @@ class LegacyOperationReplayCompatibilityIntegrationTest extends AbstractHttpInte
         Fixture f = fixture();
         Legacy legacy = LEGACY.get(0);
         ObjectNode command = sale(f);
-        UUID id = UUID.fromString(command.path("operationId").asText());
+        UUID id = UUID.fromString(command.path("operationId").asString());
         assertEquals(201, prepare(f.token(), pos(command, TICKET)).getResponse().getStatus());
         assertEquals(1, jdbc.update("update sale_operations set intent_hash=?, receipt_intent=?::jsonb where operation_id=? and state='PREPARED'",
                 "58344b10a080f340e56785d2bf2e2c4be50d809663d8cabdd862e99e1d8a5623", legacy.storedJsonb(), id));
 
         MvcResult replay = prepare(f.token(), pos(command, legacy.clientIntent()));
         assertEquals(409, replay.getResponse().getStatus());
-        assertEquals("OPERATION_CONTENT_MISMATCH", readJson(replay).path("code").asText());
+        assertEquals("OPERATION_CONTENT_MISMATCH", readJson(replay).path("code").asString());
         cancel(f.token(), id);
     }
 
@@ -132,7 +132,7 @@ class LegacyOperationReplayCompatibilityIntegrationTest extends AbstractHttpInte
 
     private static void assertNullableText(String expected, JsonNode actual, String message) {
         if (expected == null) assertTrue(actual.isNull(), message + " must be an explicit null");
-        else assertEquals(expected, actual.asText(), message);
+        else assertEquals(expected, actual.asString(), message);
     }
 
     private Fixture fixture() throws Exception {
@@ -154,7 +154,7 @@ class LegacyOperationReplayCompatibilityIntegrationTest extends AbstractHttpInte
 
     private ObjectNode pos(ObjectNode command, String intentText) throws Exception {
         ObjectNode request = objectMapper.createObjectNode().put("protocolVersion", 1).put("origin", "POS")
-                .put("operationId", command.path("operationId").asText());
+                .put("operationId", command.path("operationId").asString());
         request.set("command", command.deepCopy());
         request.set("receiptIntent", objectMapper.readTree(intentText));
         return request;
@@ -168,6 +168,6 @@ class LegacyOperationReplayCompatibilityIntegrationTest extends AbstractHttpInte
     private void cancel(String token, UUID id) throws Exception {
         MvcResult cancelled = mockMvc.perform(post("/api/v1/sales/operations/{id}/cancel", id).with(session(token))).andReturn();
         assertEquals(200, cancelled.getResponse().getStatus(), cancelled.getResponse().getContentAsString());
-        assertEquals("CANCELLED", readJson(cancelled).path("state").asText());
+        assertEquals("CANCELLED", readJson(cancelled).path("state").asString());
     }
 }

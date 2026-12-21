@@ -1,8 +1,8 @@
 package com.erppos.backend.integration;
 
 import static com.erppos.backend.integration.SessionTestSupport.session;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
 import com.erppos.backend.erp.billing.infrastructure.persistence.BillingSeriesEntity;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.OptimisticLockException;
@@ -527,7 +527,7 @@ class BillingSeriesOptimisticConcurrencyIntegrationTest extends AbstractHttpInte
         assertEquals(
                 "El header If-Match es obligatorio para modificar una serie. "
                         + "Recarga la serie y vuelve a intentarlo con su versión vigente.",
-                body.path("message").asText()
+                body.path("message").asString()
         );
     }
 

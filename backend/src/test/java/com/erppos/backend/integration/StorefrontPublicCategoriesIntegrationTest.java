@@ -10,8 +10,8 @@ import com.erppos.backend.erp.ecommerce.domain.port.EcommerceOnlineCategoryRepos
 import com.erppos.backend.erp.ecommerce.domain.port.EcommerceSeoMetadataRepositoryPort;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
-import com.fasterxml.jackson.databind.node.ObjectNode;
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 
@@ -388,7 +388,7 @@ class StorefrontPublicCategoriesIntegrationTest extends AbstractHttpIntegrationT
 
     private JsonNode findBySlug(JsonNode items, String slug) {
         for (JsonNode item : items) {
-            if (slug.equals(item.path("slug").asText())) {
+            if (slug.equals(item.path("slug").asString())) {
                 return item;
             }
         }

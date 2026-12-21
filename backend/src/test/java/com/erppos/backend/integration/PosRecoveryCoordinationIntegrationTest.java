@@ -5,13 +5,13 @@ import com.erppos.backend.erp.admin.cleanup.domain.port.ProductCleanupExecutePor
 import com.erppos.backend.erp.billing.domain.port.BillingSaleReadPort;
 import com.erppos.backend.erp.sales.domain.port.CashRegisterRepositoryPort;
 import com.erppos.backend.erp.sales.domain.port.CheckoutReadPort;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
-import org.springframework.boot.test.autoconfigure.web.servlet.MockMvcPrint;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.MockMvcPrint;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -121,7 +121,7 @@ class PosRecoveryCoordinationIntegrationTest extends CleanupHarness {
             assertEquals(201, a.getResponse().getStatus()); assertEquals(201, b.getResponse().getStatus());
             assertEquals(readJson(a).path("id"), readJson(b).path("id"));
             assertEquals(before + 1, number(series)); assertEquals(1, documents(sale));
-            assertEquals("DRAFT", readJson(a).path("status").asText());
+            assertEquals("DRAFT", readJson(a).path("status").asString());
         } finally { stop(gate, executor); }
     }
 
@@ -290,7 +290,7 @@ class PosRecoveryCoordinationIntegrationTest extends CleanupHarness {
     private MvcResult request(String token, String path, ObjectNode body) throws Exception {
         return mockMvc.perform(post(path).with(session(token)).contentType(MediaType.APPLICATION_JSON).content(body.toString())).andReturn();
     }
-    private UUID operationId(Fixture f) { return UUID.fromString(f.command().path("operationId").asText()); }
+    private UUID operationId(Fixture f) { return UUID.fromString(f.command().path("operationId").asString()); }
     private int saleCount(Fixture f) { return jdbc.queryForObject("select count(*) from sales where cash_register_session_id=?", Integer.class, f.cash()); }
     private int documents(long sale) { return jdbc.queryForObject("select count(*) from electronic_documents where sale_id=?", Integer.class, sale); }
     private long number(long series) { return jdbc.queryForObject("select current_number from billing_series where id=?", Long.class, series); }

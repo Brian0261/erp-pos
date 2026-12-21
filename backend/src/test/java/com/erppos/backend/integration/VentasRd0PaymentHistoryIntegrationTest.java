@@ -6,7 +6,7 @@ import com.erppos.backend.erp.sales.domain.model.PaymentMethod;
 import com.erppos.backend.erp.sales.domain.model.Sale;
 import com.erppos.backend.erp.sales.domain.model.SalePayment;
 import com.erppos.backend.erp.sales.domain.port.SaleRepositoryPort;
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -48,7 +48,7 @@ class VentasRd0PaymentHistoryIntegrationTest extends AbstractHttpIntegrationTest
         assertEquals(new BigDecimal("9.000"), stock(f));
         var result = voidSale(f);
         assertEquals(200, result.getResponse().getStatus());
-        assertEquals("VOIDED", readJson(result).path("status").asText());
+        assertEquals("VOIDED", readJson(result).path("status").asString());
         assertEquals(payments, payments(f.sale()), "IDs, timestamps, attributes AND PostgreSQL xmin must stay identical");
         assertEquals(amounts, amounts(f.sale()));
         assertEquals(soldAt, jdbc.queryForObject("select sold_at from sales where id=?", Object.class, f.sale()));

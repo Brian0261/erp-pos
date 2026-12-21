@@ -2,6 +2,7 @@ package com.erppos.backend.erp.sales.application.usecase;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -12,9 +13,11 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.MethodSource;
 
-import com.fasterxml.jackson.databind.MapperFeature;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.json.JsonMapper;
+import com.fasterxml.jackson.annotation.JsonPropertyOrder;
+
+import tools.jackson.databind.MapperFeature;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 /**
  * B5b-0 (preparacion compatible previa a Spring Boot 4): el texto JSON de {@link ReceiptIntent} con el que se calcula
@@ -25,9 +28,10 @@ import com.fasterxml.jackson.databind.json.JsonMapper;
  * base anterior (Spring Boot 3.5.16, Jackson 2.21.10, {@code ReceiptIntent} sin orden explicito) con el {@code ObjectMapper}
  * de Spring Boot y leyendo el JSONB que PostgreSQL 16 devuelve para ese texto. No se derivan del codigo bajo prueba.
  *
- * <p>El mapper {@link #ALPHABETICAL} simula, dentro de Jackson 2, el orden alfabetico por defecto de Jackson 3
- * ({@code SORT_PROPERTIES_ALPHABETICALLY}). Que Jackson 3 respete la anotacion en INKTOY se comprobara en B5b-1; aqui se
- * acredita que el texto ya no depende de ese ajuste.
+ * <p>B5b-1 (Spring Boot 4.2.1, Jackson 3.1.10): {@link #JACKSON3_DEFAULTS} es el {@code JsonMapper} real de Jackson 3 con sus
+ * valores por defecto (los fixtures se generaron con Jackson 2.21.10 y no cambian). {@link #ALPHABETICAL} es el PEOR CASO: orden
+ * alfabetico activado y {@code SORT_CREATOR_PROPERTIES_FIRST} desactivado; sin esa segunda opcion Jackson 3.1.10 conserva el orden
+ * del constructor de un {@code record} aunque se ordene alfabeticamente (verificado con una sonda sobre los jar reales).
  */
 class ReceiptIntentWireFormatTest {
 
@@ -41,8 +45,13 @@ class ReceiptIntentWireFormatTest {
     /** Mismo tipo de propiedades que {@link ReceiptIntent}, sin orden explicito: control de que la simulacion es efectiva. */
     record UnpinnedIntent(String receiptType, Object payload) {}
 
-    private static final ObjectMapper JACKSON2_DEFAULTS = JsonMapper.builder().build();
-    private static final ObjectMapper ALPHABETICAL = JsonMapper.builder().enable(MapperFeature.SORT_PROPERTIES_ALPHABETICALLY).build();
+    /** Orden explicito INVERSO: control de que {@code @JsonPropertyOrder} tiene efecto real en Jackson 3. */
+    @JsonPropertyOrder({"payload", "receiptType"})
+    record InvertedIntent(String receiptType, Object payload) {}
+
+    private static final ObjectMapper JACKSON3_DEFAULTS = JsonMapper.builder().build();
+    private static final ObjectMapper ALPHABETICAL = JsonMapper.builder().enable(MapperFeature.SORT_PROPERTIES_ALPHABETICALLY)
+            .disable(MapperFeature.SORT_CREATOR_PROPERTIES_FIRST).build();
 
     static List<LegacyFixture> legacyFixtures() {
         return List.of(
@@ -89,9 +98,9 @@ class ReceiptIntentWireFormatTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource("legacyFixtures")
     void theHashedTextIsByteForByteTheOneWrittenByThePreviousLineWhateverTheDefaultPropertyOrder(LegacyFixture fixture) throws Exception {
-        for (ObjectMapper mapper : List.of(JACKSON2_DEFAULTS, ALPHABETICAL)) {
+        for (ObjectMapper mapper : List.of(JACKSON3_DEFAULTS, ALPHABETICAL)) {
             String text = mapper.writeValueAsString(fixture.intent());
-            String which = fixture.name() + " / " + (mapper == ALPHABETICAL ? "alphabetical default (Jackson 3 simulation)" : "Jackson 2 defaults");
+            String which = fixture.name() + " / " + (mapper == ALPHABETICAL ? "worst case: alphabetical, creator order off" : "Jackson 3 defaults");
             assertEquals(fixture.text(), text, which + ": exact text");
             assertEquals(fixture.utf8Hex(), HexFormat.of().formatHex(text.getBytes(StandardCharsets.UTF_8)), which + ": exact UTF-8 bytes");
             assertEquals(fixture.hash(), sha256("POS:null:" + text), which + ": intent_hash of the previous line");
@@ -101,9 +110,9 @@ class ReceiptIntentWireFormatTest {
     @ParameterizedTest(name = "{0}")
     @MethodSource("legacyFixtures")
     void theJsonbStoredByThePreviousLineIsReadBackAsTheSameIntent(LegacyFixture fixture) throws Exception {
-        assertEquals(fixture.intent(), JACKSON2_DEFAULTS.readValue(fixture.storedJsonb(), ReceiptIntent.class));
+        assertEquals(fixture.intent(), JACKSON3_DEFAULTS.readValue(fixture.storedJsonb(), ReceiptIntent.class));
         assertEquals(fixture.intent(), ALPHABETICAL.readValue(fixture.storedJsonb(), ReceiptIntent.class));
-        assertEquals(fixture.intent(), JACKSON2_DEFAULTS.readValue(fixture.text(), ReceiptIntent.class));
+        assertEquals(fixture.intent(), JACKSON3_DEFAULTS.readValue(fixture.text(), ReceiptIntent.class));
     }
 
     @Test
@@ -111,8 +120,18 @@ class ReceiptIntentWireFormatTest {
         // Control negativo del propio arnes: sin orden explicito, el mismo mapper emite otro texto y, por tanto, otro hash.
         String unpinned = ALPHABETICAL.writeValueAsString(new UnpinnedIntent("TICKET", null));
         assertEquals("{\"payload\":null,\"receiptType\":\"TICKET\"}", unpinned);
-        assertEquals("{\"receiptType\":\"TICKET\",\"payload\":null}", JACKSON2_DEFAULTS.writeValueAsString(new UnpinnedIntent("TICKET", null)));
+        assertEquals("{\"receiptType\":\"TICKET\",\"payload\":null}", JACKSON3_DEFAULTS.writeValueAsString(new UnpinnedIntent("TICKET", null)));
         assertNotEquals("2945b8b75a979aec80c9ea683c297e7697836a4b633336222904888a4c26e662", sha256("POS:null:" + unpinned));
+    }
+
+    @Test
+    void jackson3KeepsTheCreatorOrderOfRecordsByDefaultButAnExplicitOrderIsStillHonoured() throws Exception {
+        // Hechos de la linea Jackson 3 en uso (B5b-1), comprobados y no supuestos: el orden alfabetico esta activo por defecto,
+        // pero los parametros del constructor de un record van primero; la anotacion manda sobre ambos.
+        assertTrue(JACKSON3_DEFAULTS.isEnabled(MapperFeature.SORT_PROPERTIES_ALPHABETICALLY));
+        assertTrue(JACKSON3_DEFAULTS.isEnabled(MapperFeature.SORT_CREATOR_PROPERTIES_FIRST));
+        assertEquals("{\"payload\":null,\"receiptType\":\"TICKET\"}", JACKSON3_DEFAULTS.writeValueAsString(new InvertedIntent("TICKET", null)));
+        assertEquals("{\"payload\":null,\"receiptType\":\"TICKET\"}", ALPHABETICAL.writeValueAsString(new InvertedIntent("TICKET", null)));
     }
 
     private static String sha256(String value) throws Exception {

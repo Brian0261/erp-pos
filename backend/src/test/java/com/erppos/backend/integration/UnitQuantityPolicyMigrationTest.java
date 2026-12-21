@@ -3,7 +3,7 @@ package com.erppos.backend.integration;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
-import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 import com.erppos.backend.testcontainers.TestImages;
 import java.sql.DriverManager;
 import java.sql.SQLException;
@@ -14,7 +14,7 @@ class UnitQuantityPolicyMigrationTest {
     @Test
     @Timeout(90)
     void v26IsAdditiveNullableAndDoesNotClassifyExistingUnits() throws Exception {
-        try (var postgres = new PostgreSQLContainer<>(TestImages.POSTGRES)) {
+        try (var postgres = new PostgreSQLContainer(TestImages.POSTGRES)) {
             postgres.start();
             var placeholders = Map.of("harden_default_seed_users", "false", "harden_default_seed_users_include_admin", "false");
             Flyway.configure().dataSource(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())

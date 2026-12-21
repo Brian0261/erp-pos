@@ -18,6 +18,7 @@ import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.springframework.http.HttpHeaders.CACHE_CONTROL;
 
@@ -130,5 +131,81 @@ class GlobalExceptionHandlerTest {
         assertEquals(HttpStatus.INTERNAL_SERVER_ERROR,exceptionHandler.handleRecoveryIdentifier(ex,new MockHttpServletRequest("GET","/api/v1/reports/inventory-movements")).getStatusCode());
         assertEquals(HttpStatus.INTERNAL_SERVER_ERROR,exceptionHandler.handleRecoveryIdentifier(ex,new MockHttpServletRequest("POST","/api/v1/sales")).getStatusCode());
     }
-}
 
+    // ------------------------------------------------------------------ B5b-1: cuerpos de solicitud ilegibles (B-24)
+
+    private static final String PARSER_DETAIL = "Unexpected character ('x' (code 120)) secret-token-zz9 at [Source: REDACTED; line: 1, column: 20]";
+
+    private static org.springframework.http.converter.HttpMessageNotReadableException unreadable() {
+        return new org.springframework.http.converter.HttpMessageNotReadableException(PARSER_DETAIL,
+                new RuntimeException("cause secret-token-zz9"), new org.springframework.mock.http.MockHttpInputMessage(new byte[0]));
+    }
+
+    private static MockHttpServletRequest post(String path) {
+        MockHttpServletRequest request = new MockHttpServletRequest("POST", path);
+        request.setAttribute(ErrorResponseFactory.TRACE_ID_ATTRIBUTE, "test-trace-id");
+        return request;
+    }
+
+    @Test
+    void unreadableBodyOnOrdinaryRoutesIs400WithAFixedMessageAndNoParserDetail() {
+        ResponseEntity<?> response = exceptionHandler.handleUnreadableBody(unreadable(), post("/api/v1/categories"));
+
+        assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode());
+        ApiError body = (ApiError) response.getBody();
+        assertNotNull(body);
+        assertEquals(400, body.status());
+        assertEquals("Bad Request", body.error());
+        assertEquals("Invalid request body", body.message());
+        assertEquals("/api/v1/categories", body.path());
+        assertEquals("test-trace-id", body.traceId());
+        assertFalse(body.toString().contains("secret-token-zz9"), "the parser text and the cause are never returned");
+    }
+
+    @Test
+    void checkoutRoutesKeepTheirOwnMessage() {
+        for (String path : java.util.List.of("/api/v1/sales", "/api/v1/sales/operations", "/api/v1/sales/operations/" + java.util.UUID.randomUUID() + "/complete",
+                "/api/v1/quotes/7/convert-to-sale")) {
+            ResponseEntity<?> response = exceptionHandler.handleUnreadableBody(unreadable(), post(path));
+            assertEquals(HttpStatus.BAD_REQUEST, response.getStatusCode(), path);
+            assertEquals("Invalid checkout request format", ((ApiError) response.getBody()).message(), path);
+        }
+    }
+
+    @Test
+    void sensitiveAuthenticationAndStorefrontRoutesKeepTheirPreviousTreatment() {
+        ResponseEntity<?> auth = exceptionHandler.handleUnreadableBody(unreadable(), post("/api/v1/auth/sessions/revoke"));
+        assertEquals(HttpStatus.BAD_REQUEST, auth.getStatusCode());
+        assertEquals("Sensitive request failed", ((ApiError) auth.getBody()).message());
+
+        // Storefront: sin cambios (fuera del alcance autorizado; el Storefront no recibe cuerpos JSON hoy).
+        ResponseEntity<?> storefront = exceptionHandler.handleUnreadableBody(unreadable(), post("/api/v1/storefront/orders"));
+        assertEquals(HttpStatus.INTERNAL_SERVER_ERROR, storefront.getStatusCode());
+    }
+
+    @Test
+    void genuineInternalFailuresStayAsSanitized500() {
+        for (Exception defect : java.util.List.<Exception>of(
+                new IllegalStateException(PARSER_DETAIL),
+                new org.springframework.http.converter.HttpMessageConversionException("Type definition error: " + PARSER_DETAIL),
+                new org.springframework.http.converter.HttpMessageNotWritableException(PARSER_DETAIL))) {
+            ResponseEntity<?> response = exceptionHandler.handleGeneric(defect, post("/api/v1/categories"));
+            assertEquals(HttpStatus.INTERNAL_SERVER_ERROR, response.getStatusCode(), defect.getClass().getSimpleName());
+            ApiError body = (ApiError) response.getBody();
+            assertEquals("Unexpected error", body.message());
+            assertFalse(body.toString().contains("secret-token-zz9"));
+        }
+    }
+
+    @Test
+    void onlyReadErrorsAttributableToTheClientAreRoutedToTheBodyHandler() {
+        var resolver = new org.springframework.web.method.annotation.ExceptionHandlerMethodResolver(GlobalExceptionHandler.class);
+        assertEquals("handleUnreadableBody", resolver.resolveMethodByThrowable(unreadable()).getName());
+        assertEquals("handleGeneric", resolver.resolveMethodByThrowable(
+                new org.springframework.http.converter.HttpMessageConversionException("definition defect")).getName(),
+                "a server-side type definition defect is not a client error");
+        assertEquals("handleGeneric", resolver.resolveMethodByThrowable(
+                new org.springframework.http.converter.HttpMessageNotWritableException("write")).getName());
+        assertEquals("handleGeneric", resolver.resolveMethodByThrowable(new IllegalStateException("x")).getName());
+    }
+}

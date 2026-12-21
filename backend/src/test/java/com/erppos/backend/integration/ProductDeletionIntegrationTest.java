@@ -1,7 +1,7 @@
 package com.erppos.backend.integration;
 
-import com.fasterxml.jackson.databind.*;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.*;
+import tools.jackson.databind.node.ObjectNode;
 import java.util.*;
 import java.util.concurrent.*;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -10,7 +10,7 @@ import com.erppos.backend.erp.sales.domain.port.SaleOperationRecoveryPort;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.api.*;
-import org.springframework.boot.test.autoconfigure.web.servlet.*;
+import org.springframework.boot.webmvc.test.autoconfigure.*;
 import static com.erppos.backend.integration.SessionTestSupport.session;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -50,7 +50,7 @@ class ProductDeletionIntegrationTest extends AbstractSessionIntegrationTest {
         var info=review(product);
         assertTrue(info.get("eligible").asBoolean(), () -> info.get("reasons").toString());
         return json.createObjectNode().put("actionId",UUID.randomUUID().toString())
-                .put("currentPassword","synthetic-"+user).put("expectedRevision",info.path("revision").asText());
+                .put("currentPassword","synthetic-"+user).put("expectedRevision",info.path("revision").asString());
     }
 
     private int remove(long target, ObjectNode cmd) throws Exception {
@@ -94,7 +94,7 @@ class ProductDeletionIntegrationTest extends AbstractSessionIntegrationTest {
             assertEquals(before,integrity());
             assertEquals(0,jdbc.queryForObject("select count(*) from products where id=?",Integer.class,id));
             var action=new com.erppos.backend.erp.security.application.sensitive.SensitiveAction(
-                    UUID.fromString(cmd.path("actionId").asText()),
+                    UUID.fromString(cmd.path("actionId").asString()),
                     com.erppos.backend.erp.security.application.sensitive.SensitiveAction.Operation.PRODUCT_DELETED,Long.toString(id));
             var response=mockMvc.perform(get("/api/v1/auth/sensitive-actions/"+action.id()).with(session(handle))
                     .param("operation","PRODUCT_DELETED").param("targetDigest",HexFormat.of().formatHex(action.digest())))
@@ -103,7 +103,7 @@ class ProductDeletionIntegrationTest extends AbstractSessionIntegrationTest {
             assertEquals(id,json.readTree(response.getContentAsString()).path("productId").asLong());
             long replacement=product(sku,true);
             assertNotEquals(id,replacement);
-            assertEquals(409,remove(replacement,cmd.put("expectedRevision",review(replacement).path("revision").asText())));
+            assertEquals(409,remove(replacement,cmd.put("expectedRevision",review(replacement).path("revision").asString())));
             id=replacement;
         }
     }
@@ -371,7 +371,7 @@ class ProductDeletionIntegrationTest extends AbstractSessionIntegrationTest {
         var before=integrity();
         // Force a failure only for this test's action, after the physical delete.
         jdbc.execute("alter table sensitive_action_events add constraint qa_d6_fault check (action_id <> '"
-                +UUID.fromString(cmd.get("actionId").asText())+"')");
+                +UUID.fromString(cmd.get("actionId").asString())+"')");
         try {
             assertEquals(503,remove(id,cmd));
             assertEquals(before,integrity());

@@ -9,10 +9,10 @@ import com.erppos.backend.erp.admin.cleanup.infrastructure.persistence.*;
 import com.erppos.backend.erp.security.application.sensitive.*;
 import com.erppos.backend.erp.security.application.sensitive.SensitiveAction.*;
 import com.erppos.backend.erp.security.infrastructure.config.AuthSecuritySettings;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 import org.springframework.boot.test.context.*;
-import org.springframework.boot.test.autoconfigure.web.servlet.*;
+import org.springframework.boot.webmvc.test.autoconfigure.*;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.annotation.Order;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -20,7 +20,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.test.context.*;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.bind.annotation.*;
-import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 import com.erppos.backend.testcontainers.TestImages;
 
 import javax.crypto.Mac;
@@ -44,7 +44,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @Import(CleanupHarness.Configuration.class)
 abstract class CleanupHarness extends HttpFixtureSupport {
     private static final UUID RUN = UUID.randomUUID(), MARKER = UUID.randomUUID();
-    private static final PostgreSQLContainer<?> PG = new PostgreSQLContainer<>(TestImages.POSTGRES)
+    private static final PostgreSQLContainer PG = new PostgreSQLContainer(TestImages.POSTGRES)
             .withReuse(false).withDatabaseName("cleanup_" + RUN.toString().replace("-",""));
     private static final String SYSTEM;
     private static final AtomicBoolean QUARANTINE = new AtomicBoolean();
@@ -145,7 +145,7 @@ abstract class CleanupHarness extends HttpFixtureSupport {
                 byte[] payload=json.writeValueAsBytes(List.of("purge-v1",RUN,SYSTEM,a.user(),a.binding(),a.version(),
                         cmd,expiration,state));
                 return expiration+"."+HexFormat.of().formatHex(mac.doFinal(payload));
-            } catch (GeneralSecurityException | com.fasterxml.jackson.core.JsonProcessingException ex) {
+            } catch (GeneralSecurityException | tools.jackson.core.JacksonException ex) {
                 throw reject(503,"CLEANUP_REVIEW_UNAVAILABLE");
             }
         }

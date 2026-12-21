@@ -36,7 +36,7 @@ import org.springframework.test.web.servlet.MvcResult;
 
 import com.erppos.backend.erp.sales.application.usecase.SalesUseCase;
 import com.erppos.backend.erp.security.application.port.AuthSessionStore;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * SEC-SESSION-1C — agotamiento del pool de conexiones (pool de 2 y timeout de adquisicion de 1,5 s SOLO en este

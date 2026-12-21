@@ -18,15 +18,15 @@ import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
-import org.springframework.boot.test.autoconfigure.web.servlet.MockMvcPrint;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.MockMvcPrint;
 import org.springframework.http.MediaType;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * B5a: contrato JSON/HTTP observable de la linea 3.5.x (Jackson 2, Spring MVC 6.2) que un cliente Angular o un
@@ -36,13 +36,18 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
  * <p>Las formas esperadas son literales (observadas en la linea 3.5.16 con datos sinteticos). No se congela el ORDEN
  * de las propiedades de las respuestas (no es contrato de cliente); si importa, lo cubre
  * {@link OperationProtocolContractIntegrationTest} (hash de intencion). Para B5b la unica adaptacion mecanica
- * prevista es el paquete de {@code JsonNode} ({@code com.fasterxml.jackson.databind} a {@code tools.jackson.databind}) y los
+ * prevista es el paquete de {@code JsonNode} ({@code tools.jackson.databind} a {@code tools.jackson.databind}) y los
  * nombres de recorrido ({@code fields()} a {@code properties()}).
  *
  * <p>HALLAZGOS PREEXISTENTES congelados tal cual (NO se corrigen en B5a; reportados fuera de alcance): varios errores
- * de cliente salen como 500 "Unexpected error" (JSON malformado, tipo de contenido no soportado, id no numerico, fecha
- * invalida, ruta inexistente autenticada, barra final). Si una migracion los cambia (p. ej. a 400/404/415) esta prueba
+ * de cliente salen como 500 "Unexpected error" (tipo de contenido no soportado, id no numerico, ruta inexistente
+ * autenticada, barra final, Accept ilegible). Si una migracion los cambia (p. ej. a 400/404/415) esta prueba
  * lo detecta y el cambio debe aceptarse de forma consciente y documentada, no heredarse en silencio.
+ *
+ * <p>B5b-1 (decision del propietario, H-B5b-1-1 / B-24): la familia "cuerpo de solicitud ilegible" (JSON malformado,
+ * contenido sobrante, anidamiento excesivo, fecha invalida en un miembro) dejo de ser 500 y es 400 saneado; sus casos
+ * salieron de la congelacion de 500 y se verifican en {@link UnreadableRequestBodyContractIntegrationTest}. Las demas
+ * familias siguen congeladas como estaban (H-B5a-1/H-B5a-2 permanecen abiertos para ellas).
  */
 @AutoConfigureMockMvc(print = MockMvcPrint.NONE)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
@@ -90,7 +95,7 @@ class HttpJsonContractCharacterizationIntegrationTest extends AbstractHttpIntegr
         assertShape("cash-register", "{closeMode:null,closeReason:null,closedAt:null,closedByUserId:null,countedAmount:null,differenceAmount:num,"
                 + "expectedCashAmount:num,id:num,notes:str,openedAt:instant,openedByUserId:uuid,openingAmount:num,status:str}", cash);
         assertRaw(cash, "\"openingAmount\":100.00", "cash amounts keep two decimals");
-        assertEquals("OPEN", readJson(cash).path("status").asText(), "enums are serialized by name");
+        assertEquals("OPEN", readJson(cash).path("status").asString(), "enums are serialized by name");
 
         ObjectNode sale = objectMapper.createObjectNode().put("warehouseId", f.warehouse());
         sale.putArray("items").addObject().put("productId", f.product()).put("quantity", 2).put("discountAmount", 0);
@@ -110,7 +115,7 @@ class HttpJsonContractCharacterizationIntegrationTest extends AbstractHttpIntegr
         assertRaw(stored, "\"totalAmount\":21.00", "sale totals keep two decimals");
         assertRaw(stored, "\"quantity\":2.000", "sale quantities keep three decimals");
         assertRaw(stored, "\"quantityText\":\"2.000\"", "the text twin of a quantity is a JSON string");
-        assertEquals("COMPLETED", readJson(stored).path("status").asText());
+        assertEquals("COMPLETED", readJson(stored).path("status").asString());
     }
 
     @Test
@@ -145,9 +150,11 @@ class HttpJsonContractCharacterizationIntegrationTest extends AbstractHttpIntegr
         assertEquals(201, unknown.getResponse().getStatus());
         assertFalse(readJson(unknown).has("zzUnknown"));
 
-        // Contenido sobrante tras el objeto: se ignora (FAIL_ON_TRAILING_TOKENS desactivado en Jackson 2; activado por defecto en Jackson 3).
+        // Contenido sobrante tras el objeto: Jackson 2 lo toleraba (201); Jackson 3 lo rechaza por defecto
+        // (FAIL_ON_TRAILING_TOKENS) y B5b-1 lo traduce a 400 saneado, sin crear la categoria. Cambio contractual
+        // autorizado por el propietario (H-B5b-1-1 / B-24); el detalle completo esta en UnreadableRequestBodyContractIntegrationTest.
         MvcResult trailing = json(post("/api/v1/categories"), f.token(), "{\"name\":\"TT-" + s + "\"} {\"x\":1}");
-        assertEquals(201, trailing.getResponse().getStatus(), "trailing tokens after the JSON value are tolerated by the current serializer");
+        assertError(trailing, 400, "Invalid request body");
 
         // Cadena numerica -> BigDecimal: se coacciona.
         MvcResult coerced = json(post("/api/v1/products"), f.token(), "{\"sku\":\"CS-" + s + "\",\"name\":\"n\",\"categoryId\":" + f.category() + ",\"unitId\":" + f.unit() + ",\"salePrice\":\"3.5\"}");
@@ -158,7 +165,7 @@ class HttpJsonContractCharacterizationIntegrationTest extends AbstractHttpIntegr
         MvcResult enumFail = json(post("/api/v1/units"), f.token(), "{\"code\":\"E" + s + "\",\"name\":\"n\",\"quantityPolicy\":\"NOPE\"}");
         assertEquals(400, enumFail.getResponse().getStatus());
         assertShape("api-error", API_ERROR, enumFail);
-        assertEquals("Invalid unit request or quantityPolicy", readJson(enumFail).path("message").asText());
+        assertEquals("Invalid unit request or quantityPolicy", readJson(enumFail).path("message").asString());
 
         // Fuera de rango en paginacion: se acota, no falla.
         JsonNode clamped = readJson(ok(get("/api/v1/products").param("page", "-1").with(session(f.token()))));
@@ -188,7 +195,7 @@ class HttpJsonContractCharacterizationIntegrationTest extends AbstractHttpIntegr
         MvcResult anon = mockMvc.perform(get("/api/v1/products")).andReturn();
         assertEquals(401, anon.getResponse().getStatus());
         assertShape("anonymous-401", "{code:str,error:str,message:str,path:str,status:num,timestamp:instant,traceId:uuid}", anon);
-        assertEquals("UNAUTHORIZED", readJson(anon).path("code").asText());
+        assertEquals("UNAUTHORIZED", readJson(anon).path("code").asString());
         assertEquals("no-store", anon.getResponse().getHeader("Cache-Control"));
         assertEquals(null, anon.getResponse().getHeader("WWW-Authenticate"));
     }
@@ -203,14 +210,11 @@ class HttpJsonContractCharacterizationIntegrationTest extends AbstractHttpIntegr
         String token = f.token();
         List<MvcResult> results = new ArrayList<>();
 
-        results.add(assertGeneric500("malformed JSON", json(post("/api/v1/categories"), token, "{")));
         results.add(assertGeneric500("unsupported media type", mockMvc.perform(post("/api/v1/categories").with(session(token)).contentType(MediaType.TEXT_PLAIN).content("x")).andReturn()));
         results.add(assertGeneric500("non numeric id", mockMvc.perform(get("/api/v1/products/{id}", "abc").with(session(token))).andReturn()));
-        results.add(assertGeneric500("invalid date", json(post("/api/v1/quotes"), token, "{\"customerName\":\"x\",\"expiresAt\":\"2026-13-45\",\"items\":[]}")));
-        results.add(assertGeneric500("deeply nested JSON", json(post("/api/v1/categories"), token, "{\"name\":\"D\",\"a\":" + "[".repeat(1100) + "]".repeat(1100) + "}")));
         results.add(assertGeneric500("unknown authenticated route", mockMvc.perform(get("/api/v1/no-such-route").with(session(token))).andReturn()));
         results.add(assertGeneric500("trailing slash on a mapped route", mockMvc.perform(get("/api/v1/categories/").with(session(token))).andReturn()));
-        assertEquals(7, results.size());
+        assertEquals(4, results.size());
 
         MvcResult invalidAccept = mockMvc.perform(get("/api/v1/products/{id}", f.product()).with(session(token)).header("Accept", "not/a/valid;;")).andReturn();
         assertEquals(500, invalidAccept.getResponse().getStatus(), "an unparsable Accept header ends as 500 today (Framework 7.1 documents 406)");
@@ -234,15 +238,15 @@ class HttpJsonContractCharacterizationIntegrationTest extends AbstractHttpIntegr
         assertShape("api-error", API_ERROR, result);
         JsonNode body = readJson(result);
         assertEquals(status, body.path("status").asInt());
-        assertEquals(message, body.path("message").asText());
+        assertEquals(message, body.path("message").asString());
     }
 
     private MvcResult assertGeneric500(String what, MvcResult result) throws Exception {
         assertEquals(500, result.getResponse().getStatus(), what + " (frozen pre-existing behavior): " + result.getResponse().getContentAsString());
         assertShape(what, API_ERROR, result);
         JsonNode body = readJson(result);
-        assertEquals("Internal Server Error", body.path("error").asText());
-        assertEquals("Unexpected error", body.path("message").asText(), what + ": the body must stay generic");
+        assertEquals("Internal Server Error", body.path("error").asString());
+        assertEquals("Unexpected error", body.path("message").asString(), what + ": the body must stay generic");
         String raw = result.getResponse().getContentAsString();
         for (String leak : List.of("Exception", "jackson", "Jackson", "at com.", "springframework", "org.apache", "Caused by"))
             assertFalse(raw.contains(leak), what + " leaks internals: " + leak);
@@ -264,7 +268,7 @@ class HttpJsonContractCharacterizationIntegrationTest extends AbstractHttpIntegr
 
     private static List<String> names(JsonNode node) {
         List<String> names = new ArrayList<>();
-        node.fieldNames().forEachRemaining(names::add);
+        node.propertyNames().forEach(names::add);
         names.sort(String::compareTo);
         return names;
     }
@@ -273,14 +277,14 @@ class HttpJsonContractCharacterizationIntegrationTest extends AbstractHttpIntegr
     static String shape(JsonNode node) {
         if (node.isObject()) {
             TreeMap<String, String> members = new TreeMap<>();
-            node.fieldNames().forEachRemaining(name -> members.put(name, shape(node.get(name))));
+            node.propertyNames().forEach(name -> members.put(name, shape(node.get(name))));
             return members.entrySet().stream().map(e -> e.getKey() + ":" + e.getValue()).collect(Collectors.joining(",", "{", "}"));
         }
         if (node.isArray()) return node.isEmpty() ? "[]" : "[" + shape(node.get(0)) + "]";
         if (node.isNull()) return "null";
         if (node.isBoolean()) return "bool";
         if (node.isNumber()) return "num";
-        String text = node.asText();
+        String text = node.asString();
         if (INSTANT.matcher(text).matches()) return "instant";
         if (DATE.matcher(text).matches()) return "date";
         if (UUID_TEXT.matcher(text).matches()) return "uuid";

@@ -5,8 +5,8 @@ import com.erppos.backend.erp.sales.domain.exception.SalesBusinessRuleException;
 import com.erppos.backend.erp.sales.domain.port.CheckoutReadPort;
 import com.erppos.backend.erp.sales.domain.port.InventorySalesPort;
 import com.erppos.backend.erp.sales.infrastructure.persistence.SaleItemEntity;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.junit.jupiter.api.Test;
@@ -14,8 +14,8 @@ import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
-import org.springframework.boot.test.autoconfigure.web.servlet.MockMvcPrint;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.MockMvcPrint;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -73,15 +73,15 @@ class SaleItemIdentitySnapshotIntegrationTest extends AbstractHttpIntegrationTes
 
         rename(product, "Nombre posterior", "NOTE-CHANGED-" + product);
         JsonNode detail = detail(fixture.token(), sale);
-        assertEquals(original.get("name"), detail.path("items").get(0).path("productNameSnapshot").asText());
-        assertEquals(original.get("sku"), detail.path("items").get(0).path("skuSnapshot").asText());
-        assertEquals("Nombre posterior", detail.path("items").get(0).path("productName").asText());
-        assertEquals("NOTE-CHANGED-" + product, detail.path("items").get(0).path("sku").asText());
+        assertEquals(original.get("name"), detail.path("items").get(0).path("productNameSnapshot").asString());
+        assertEquals(original.get("sku"), detail.path("items").get(0).path("skuSnapshot").asString());
+        assertEquals("Nombre posterior", detail.path("items").get(0).path("productName").asString());
+        assertEquals("NOTE-CHANGED-" + product, detail.path("items").get(0).path("sku").asString());
 
         MvcResult replay = execute(fixture.token(), command);
         assertEquals(201, replay.getResponse().getStatus());
         assertEquals(sale, readJson(replay).path("id").asLong());
-        assertEquals(original.get("name"), readJson(replay).path("items").get(0).path("productNameSnapshot").asText());
+        assertEquals(original.get("name"), readJson(replay).path("items").get(0).path("productNameSnapshot").asString());
         assertEquals(storedItems, items(sale));
         assertEquals(effects, commercialState(fixture));
         assertEquals(hash, operationHash(command));
@@ -100,8 +100,8 @@ class SaleItemIdentitySnapshotIntegrationTest extends AbstractHttpIntegrationTes
         long sale = readJson(result).path("convertedSaleId").asLong();
         assertTrue(sale > 0);
         JsonNode line = detail(fixture.token(), sale).path("items").get(0);
-        assertEquals("Identidad al convertir", line.path("productNameSnapshot").asText());
-        assertEquals("NOTE-CONVERT-" + product, line.path("skuSnapshot").asText());
+        assertEquals("Identidad al convertir", line.path("productNameSnapshot").asString());
+        assertEquals("NOTE-CONVERT-" + product, line.path("skuSnapshot").asString());
         assertEquals("CONVERTED", jdbc.queryForObject("select status from quotes where id=?", String.class, quote));
         assertEquals("QUOTE", jdbc.queryForObject("select origin from sale_operations where sale_id=?", String.class, sale));
         assertEquals(1, jdbc.queryForObject("select count(*) from sales where cash_register_session_id=?", Integer.class, fixture.cash()));
@@ -120,11 +120,11 @@ class SaleItemIdentitySnapshotIntegrationTest extends AbstractHttpIntegrationTes
         assertEquals(200, voidSale(fixture.token(), sale).getResponse().getStatus());
         assertEquals(before, items(sale));
         assertEquals(amounts, headerAmounts(sale));
-        assertEquals("VOIDED", detail(fixture.token(), sale).path("status").asText());
+        assertEquals("VOIDED", detail(fixture.token(), sale).path("status").asString());
         var afterVoid = commercialState(fixture);
         MvcResult replay = execute(fixture.token(), command);
         assertEquals(201, replay.getResponse().getStatus());
-        assertEquals("VOIDED", readJson(replay).path("status").asText());
+        assertEquals("VOIDED", readJson(replay).path("status").asString());
         assertEquals(before, items(sale));
         assertEquals(afterVoid, commercialState(fixture));
     }
@@ -141,8 +141,8 @@ class SaleItemIdentitySnapshotIntegrationTest extends AbstractHttpIntegrationTes
         JsonNode line = detail(fixture.token(), sale).path("items").get(0);
         assertTrue(line.path("productNameSnapshot").isNull());
         assertTrue(line.path("skuSnapshot").isNull());
-        assertEquals("Catalogo actual historico", line.path("productName").asText());
-        assertEquals("0.125", line.path("quantityText").asText());
+        assertEquals("Catalogo actual historico", line.path("productName").asString());
+        assertEquals("0.125", line.path("quantityText").asString());
         assertEquals(before, items(sale));
         assertEquals(effectsBeforeRead, commercialState(fixture));
 
@@ -173,7 +173,7 @@ class SaleItemIdentitySnapshotIntegrationTest extends AbstractHttpIntegrationTes
         assertEquals(before, commercialState(fixture));
         assertEquals(hash, operationHash(command));
         var operation = jdbc.queryForMap("select state,sale_id from sale_operations where operation_id=?",
-                UUID.fromString(command.path("operationId").asText()));
+                UUID.fromString(command.path("operationId").asString()));
         assertEquals("PREPARED", operation.get("state"));
         assertNull(operation.get("sale_id"));
     }
@@ -291,18 +291,18 @@ class SaleItemIdentitySnapshotIntegrationTest extends AbstractHttpIntegrationTes
                 "discountAmount", "lineTotal", "productNameSnapshot", "skuSnapshot", "quantityText"), fieldNames(line));
         assertEquals(((Number) stored.get("id")).longValue(), line.path("id").asLong());
         assertEquals(fixture.products().get(0).longValue(), line.path("productId").asLong());
-        assertEquals("Nombre actual", line.path("productName").asText());
-        assertEquals("NOTE-CURRENT-" + sale, line.path("sku").asText());
-        assertEquals(original.get("barcode"), line.path("barcode").asText());
+        assertEquals("Nombre actual", line.path("productName").asString());
+        assertEquals("NOTE-CURRENT-" + sale, line.path("sku").asString());
+        assertEquals(original.get("barcode"), line.path("barcode").asString());
         assertTrue(line.path("quantity").isNumber());
         assertEquals(0, new BigDecimal("1.25").compareTo(line.path("quantity").decimalValue()));
         assertEquals(0, BigDecimal.TEN.compareTo(line.path("unitPrice").decimalValue()));
         assertEquals(0, BigDecimal.ZERO.compareTo(line.path("discountAmount").decimalValue()));
         assertEquals(0, new BigDecimal("12.50").compareTo(line.path("lineTotal").decimalValue()));
-        assertEquals(((BigDecimal) stored.get("quantity")).toPlainString(), line.path("quantityText").asText());
-        assertEquals(original.get("name"), line.path("productNameSnapshot").asText());
-        assertEquals(original.get("sku"), line.path("skuSnapshot").asText());
-        assertEquals("CASH", response.path("payments").get(0).path("paymentMethod").asText());
+        assertEquals(((BigDecimal) stored.get("quantity")).toPlainString(), line.path("quantityText").asString());
+        assertEquals(original.get("name"), line.path("productNameSnapshot").asString());
+        assertEquals(original.get("sku"), line.path("skuSnapshot").asString());
+        assertEquals("CASH", response.path("payments").get(0).path("paymentMethod").asString());
         assertEquals(0, new BigDecimal("100").compareTo(response.path("paidAmount").decimalValue()));
         assertEquals(0, new BigDecimal("87.50").compareTo(response.path("changeAmount").decimalValue()));
         assertEquals(effects, commercialState(fixture));
@@ -316,8 +316,8 @@ class SaleItemIdentitySnapshotIntegrationTest extends AbstractHttpIntegrationTes
         long sale = legacySale(fixture, new BigDecimal(quantity));
         var before = items(sale);
         JsonNode line = detail(fixture.token(), sale).path("items").get(0);
-        assertEquals(((BigDecimal) before.get(0).get("quantity")).toPlainString(), line.path("quantityText").asText());
-        assertEquals(quantity, line.path("quantityText").asText());
+        assertEquals(((BigDecimal) before.get(0).get("quantity")).toPlainString(), line.path("quantityText").asString());
+        assertEquals(quantity, line.path("quantityText").asString());
         assertTrue(line.path("quantity").isNumber(), "Keep the original numeric JSON contract");
         assertTrue(line.path("productNameSnapshot").isNull());
         assertTrue(line.path("skuSnapshot").isNull());
@@ -453,7 +453,7 @@ class SaleItemIdentitySnapshotIntegrationTest extends AbstractHttpIntegrationTes
 
     private String operationHash(ObjectNode command) {
         return jdbc.queryForObject("select request_hash from sale_operations where operation_id=?", String.class,
-                UUID.fromString(command.path("operationId").asText()));
+                UUID.fromString(command.path("operationId").asString()));
     }
 
     private Map<String, Object> commercialState(Fixture fixture) {
@@ -470,7 +470,7 @@ class SaleItemIdentitySnapshotIntegrationTest extends AbstractHttpIntegrationTes
 
     private Set<String> fieldNames(JsonNode node) {
         Set<String> names = new HashSet<>();
-        node.fieldNames().forEachRemaining(names::add);
+        node.propertyNames().forEach(names::add);
         return names;
     }
 

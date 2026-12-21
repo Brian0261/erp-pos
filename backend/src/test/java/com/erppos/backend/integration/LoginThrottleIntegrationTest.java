@@ -25,7 +25,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MvcResult;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * SEC-SESSION-1D (L4, R-2): contabilidad durable de intentos con los limites REALES de prueba (cuenta+origen 3, cuenta 5,
@@ -190,7 +190,7 @@ class LoginThrottleIntegrationTest extends AbstractSessionIntegrationTest {
 
     private void assertThrottled(MvcResult result) throws Exception {
         assertEquals(429, result.getResponse().getStatus(), result.getResponse().getContentAsString());
-        assertEquals("LOGIN_THROTTLED", json.readTree(result.getResponse().getContentAsString()).path("code").asText());
+        assertEquals("LOGIN_THROTTLED", json.readTree(result.getResponse().getContentAsString()).path("code").asString());
         assertNotNull(result.getResponse().getHeader(HttpHeaders.RETRY_AFTER));
         assertNull(result.getResponse().getHeader(HttpHeaders.SET_COOKIE));
         assertEquals("not-applied", result.getResponse().getHeader("X-Inktoy-Auth-Outcome"));

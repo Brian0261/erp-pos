@@ -24,7 +24,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.springframework.boot.builder.SpringApplicationBuilder;
 import org.springframework.context.ConfigurableApplicationContext;
-import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 import com.erppos.backend.testcontainers.TestImages;
 
 import com.erppos.backend.BackendApplication;
@@ -86,12 +86,12 @@ class FlywayHistoryContractIntegrationTest {
         EXPECTED.add("34|SQL|V34__cash_close_attribution.sql|917849558");
     }
 
-    private static PostgreSQLContainer<?> postgres;
+    private static PostgreSQLContainer postgres;
     private static final HttpClient HTTP = HttpClient.newHttpClient();
 
     @BeforeAll
     static void startDatabase() {
-        postgres = new PostgreSQLContainer<>(TestImages.POSTGRES);
+        postgres = new PostgreSQLContainer(TestImages.POSTGRES);
         postgres.start();
     }
 

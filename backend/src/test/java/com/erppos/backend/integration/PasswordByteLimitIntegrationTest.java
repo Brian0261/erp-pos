@@ -24,8 +24,8 @@ import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.test.web.servlet.MvcResult;
 
 import com.erppos.backend.erp.security.adapter.rest.LoginRequest;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * SEC-SESSION-1D: BCrypt solo usa los primeros 72 BYTES de la contrasena; una entrada mayor se rechaza con la misma
@@ -70,7 +70,7 @@ class PasswordByteLimitIntegrationTest extends AbstractSessionIntegrationTest {
 
     private void assertGenericRejection(MockHttpServletResponse response, String what) throws Exception {
         assertEquals(401, response.getStatus(), what);
-        assertEquals("INVALID_CREDENTIALS", json.readTree(response.getContentAsString()).path("code").asText(), what);
+        assertEquals("INVALID_CREDENTIALS", json.readTree(response.getContentAsString()).path("code").asString(), what);
         assertNull(response.getHeader("Set-Cookie"), what);
         assertEquals("not-applied", response.getHeader("X-Inktoy-Auth-Outcome"), what);
     }
@@ -135,8 +135,8 @@ class PasswordByteLimitIntegrationTest extends AbstractSessionIntegrationTest {
         assertGenericRejection(unknownResponse, "unknown account");
         JsonNode a = json.readTree(knownResponse.getContentAsString());
         JsonNode b = json.readTree(unknownResponse.getContentAsString());
-        assertEquals(a.path("code").asText(), b.path("code").asText());
-        assertEquals(a.path("message").asText(), b.path("message").asText(), "no wording tells the cases apart");
+        assertEquals(a.path("code").asString(), b.path("code").asString());
+        assertEquals(a.path("message").asString(), b.path("message").asString(), "no wording tells the cases apart");
         assertEquals(3L, afterKnown - before, "the over-limit attempt consumed its quota in the three scopes");
         assertEquals(3L, afterUnknown - afterKnown, "an unknown account consumes exactly the same quota");
     }

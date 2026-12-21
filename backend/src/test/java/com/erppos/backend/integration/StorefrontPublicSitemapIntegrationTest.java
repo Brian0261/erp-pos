@@ -8,8 +8,8 @@ import com.erppos.backend.erp.ecommerce.domain.model.EcommerceSeoMetadata;
 import com.erppos.backend.erp.ecommerce.domain.model.RobotsPolicy;
 import com.erppos.backend.erp.ecommerce.domain.port.EcommerceOnlineCategoryRepositoryPort;
 import com.erppos.backend.erp.ecommerce.domain.port.EcommerceSeoMetadataRepositoryPort;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
@@ -59,7 +59,7 @@ class StorefrontPublicSitemapIntegrationTest extends AbstractHttpIntegrationTest
         org.junit.jupiter.api.Assertions.assertNotNull(findByLoc(entries, "/productos/slug-map-" + suffix));
         JsonNode categoryEntry = findByLoc(entries, "/categorias/" + category.slug());
         org.junit.jupiter.api.Assertions.assertNotNull(categoryEntry);
-        org.junit.jupiter.api.Assertions.assertEquals("CATEGORY", categoryEntry.path("type").asText());
+        org.junit.jupiter.api.Assertions.assertEquals("CATEGORY", categoryEntry.path("type").asString());
     }
 
     @Test
@@ -117,7 +117,7 @@ class StorefrontPublicSitemapIntegrationTest extends AbstractHttpIntegrationTest
             org.junit.jupiter.api.Assertions.assertFalse(entry.has("id"));
             org.junit.jupiter.api.Assertions.assertFalse(entry.has("productId"));
             org.junit.jupiter.api.Assertions.assertFalse(entry.has("categoryId"));
-            String loc = entry.path("loc").asText();
+            String loc = entry.path("loc").asString();
             org.junit.jupiter.api.Assertions.assertTrue(loc.startsWith("/"));
             org.junit.jupiter.api.Assertions.assertFalse(loc.startsWith("/api/"));
             org.junit.jupiter.api.Assertions.assertFalse(loc.startsWith("/ecommerce-admin/"));
@@ -273,7 +273,7 @@ class StorefrontPublicSitemapIntegrationTest extends AbstractHttpIntegrationTest
 
     private JsonNode findByLoc(JsonNode items, String loc) {
         for (JsonNode item : items) {
-            if (loc.equals(item.path("loc").asText())) {
+            if (loc.equals(item.path("loc").asString())) {
                 return item;
             }
         }

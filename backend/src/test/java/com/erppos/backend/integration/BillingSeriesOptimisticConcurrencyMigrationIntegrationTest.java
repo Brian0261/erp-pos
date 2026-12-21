@@ -3,7 +3,7 @@ package com.erppos.backend.integration;
 import org.flywaydb.core.Flyway;
 import org.flywaydb.core.api.MigrationVersion;
 import org.junit.jupiter.api.Test;
-import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 import com.erppos.backend.testcontainers.TestImages;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -24,8 +24,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class BillingSeriesOptimisticConcurrencyMigrationIntegrationTest {
 
     @Container
-    private static final PostgreSQLContainer<?> POSTGRES =
-            new PostgreSQLContainer<>(TestImages.POSTGRES);
+    private static final PostgreSQLContainer POSTGRES =
+            new PostgreSQLContainer(TestImages.POSTGRES);
 
     @Test
     void v25ShouldBackfillExistingRowsAndMigrateCleanDatabaseFromZero() throws SQLException {

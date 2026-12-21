@@ -20,7 +20,7 @@ import java.util.stream.Stream;
 
 import org.junit.jupiter.api.Test;
 import org.testcontainers.DockerClientFactory;
-import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import com.github.dockerjava.api.DockerClient;
 import com.github.dockerjava.api.model.Container;
@@ -37,7 +37,7 @@ class PinnedTestImagesContractTest {
     private static final Pattern PINNED = Pattern.compile("[a-z0-9]+(?:[._/-][a-z0-9]+)*@sha256:[0-9a-f]{64}");
     /** Creacion de contenedor o nombre de imagen con un literal de texto como argumento. */
     private static final Pattern LITERAL_IMAGE = Pattern.compile(
-            "(?:new\\s+(?:PostgreSQLContainer|GenericContainer)\\s*<[^>]*>\\s*\\(|DockerImageName\\.parse\\s*\\()\\s*\"([^\"]*)\"");
+            "(?:new\\s+(?:PostgreSQLContainer|GenericContainer)\\s*(?:<[^>]*>)?\\s*\\(|DockerImageName\\.parse\\s*\\()\\s*\"([^\"]*)\"");
     /** Referencia textual a las imagenes conocidas por etiqueta. */
     private static final Pattern TAGGED_REFERENCE = Pattern.compile("\"(?:postgres|testcontainers/ryuk):[^\"]*\"");
 
@@ -82,7 +82,7 @@ class PinnedTestImagesContractTest {
 
     @Test
     void thePostgresContainerAndTheReaperOfThisSessionRunThePinnedImages() throws Exception {
-        try (PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>(TestImages.POSTGRES)) {
+        try (PostgreSQLContainer postgres = new PostgreSQLContainer(TestImages.POSTGRES)) {
             postgres.start();
             DockerClient docker = DockerClientFactory.instance().client();
             assertEquals(TestImages.POSTGRES, docker.inspectContainerCmd(postgres.getContainerId()).exec().getConfig().getImage());

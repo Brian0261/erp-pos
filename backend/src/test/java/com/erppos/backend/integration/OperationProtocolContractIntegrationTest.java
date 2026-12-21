@@ -21,15 +21,15 @@ import java.util.UUID;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.MockMvcPrint;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.MockMvcPrint;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.web.servlet.MvcResult;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
 
 /**
  * B5a (caracterizacion previa a la migracion mayor de Spring Boot): congela el contrato que el protocolo de operacion
@@ -87,7 +87,7 @@ class OperationProtocolContractIntegrationTest extends AbstractHttpIntegrationTe
 
         JsonNode intent = objectMapper.readTree((String) row.get("intent"));
         assertEquals(new TreeSet<>(List.of("receiptType", "payload")), fieldNames(intent));
-        assertEquals("TICKET", intent.path("receiptType").asText());
+        assertEquals("TICKET", intent.path("receiptType").asString());
         assertTrue(intent.has("payload") && intent.path("payload").isNull(), "ticket payload is persisted as an explicit JSON null");
 
         assertSnapshotContract(objectMapper.readTree((String) row.get("snapshot")), command);
@@ -116,8 +116,8 @@ class OperationProtocolContractIntegrationTest extends AbstractHttpIntegrationTe
             JsonNode payload = stored.path("payload");
             assertEquals(new TreeSet<>(List.of("documentType", "billingSeriesId", "customerName", "customerDocument")), fieldNames(payload));
             assertTrue(payload.path("billingSeriesId").isIntegralNumber(), "billingSeriesId must stay a JSON number");
-            assertEquals("Cliente Sintetico", payload.path("customerName").asText(), "customer name is trimmed before it is frozen");
-            assertEquals(document, payload.path("customerDocument").asText());
+            assertEquals("Cliente Sintetico", payload.path("customerName").asString(), "customer name is trimmed before it is frozen");
+            assertEquals(document, payload.path("customerDocument").asString());
         }
     }
 
@@ -129,12 +129,12 @@ class OperationProtocolContractIntegrationTest extends AbstractHttpIntegrationTe
         quoteCommand.putArray("payments").addObject().put("paymentMethod", "CASH").put("amount", 10);
         confirmQuotePayload(quote, quoteCommand);
         ObjectNode request = objectMapper.createObjectNode().put("protocolVersion", 1).put("origin", "QUOTE")
-                .put("operationId", quoteCommand.path("operationId").asText()).put("quoteId", quote);
+                .put("operationId", quoteCommand.path("operationId").asString()).put("quoteId", quote);
         request.set("quoteCommand", quoteCommand);
         assertEquals(201, prepare(f.token(), request).getResponse().getStatus());
 
         var row = jdbc.queryForMap("select intent_hash, receipt_intent is null as no_intent, quote_snapshot::text as quote_snapshot, command_snapshot::text as command_snapshot "
-                + "from sale_operations where operation_id=?", UUID.fromString(quoteCommand.path("operationId").asText()));
+                + "from sale_operations where operation_id=?", UUID.fromString(quoteCommand.path("operationId").asString()));
         assertEquals(sha256("QUOTE:" + quote + ":null"), row.get("intent_hash"), "quote origin: no intent is hashed as the text 'null'");
         assertEquals(Boolean.TRUE, row.get("no_intent"));
         JsonNode frozenQuote = objectMapper.readTree((String) row.get("quote_snapshot"));
@@ -161,10 +161,10 @@ class OperationProtocolContractIntegrationTest extends AbstractHttpIntegrationTe
         MvcResult replay = prepare(f.token(), request);
         assertEquals(201, replay.getResponse().getStatus(), "a replay of a frozen preparation is the same durable 201 detail (not a 409 mismatch): " + replay.getResponse().getContentAsString());
         JsonNode detail = readJson(replay);
-        assertEquals("PREPARED", detail.path("state").asText());
-        assertEquals("TICKET", detail.path("receiptIntent").path("receiptType").asText());
+        assertEquals("PREPARED", detail.path("state").asString());
+        assertEquals("TICKET", detail.path("receiptIntent").path("receiptType").asString());
         assertTrue(detail.path("receiptIntent").path("payload").isNull());
-        assertEquals(command.path("operationId").asText(), detail.path("operationId").asText());
+        assertEquals(command.path("operationId").asString(), detail.path("operationId").asString());
         assertEquals(0, command.path("confirmedTotal").decimalValue().compareTo(detail.path("command").path("confirmedTotal").decimalValue()));
 
         // Control negativo: un intent distinto sobre la misma operacion sigue siendo un conflicto de contenido.
@@ -172,7 +172,7 @@ class OperationProtocolContractIntegrationTest extends AbstractHttpIntegrationTe
         ((ObjectNode) changed.path("command").path("payments").get(0)).put("amount", 99);
         MvcResult conflict = prepare(f.token(), changed);
         assertEquals(409, conflict.getResponse().getStatus());
-        assertEquals("OPERATION_CONTENT_MISMATCH", readJson(conflict).path("code").asText());
+        assertEquals("OPERATION_CONTENT_MISMATCH", readJson(conflict).path("code").asString());
     }
 
     @Test
@@ -180,7 +180,7 @@ class OperationProtocolContractIntegrationTest extends AbstractHttpIntegrationTe
         Fixture f = fixture();
         ObjectNode command = sale(f);
         assertEquals(201, prepare(f.token(), pos(command, TICKET_INTENT_TEXT)).getResponse().getStatus());
-        MvcResult response = mockMvc.perform(get("/api/v1/sales/operations/{id}", command.path("operationId").asText()).with(session(f.token()))).andReturn();
+        MvcResult response = mockMvc.perform(get("/api/v1/sales/operations/{id}", command.path("operationId").asString()).with(session(f.token()))).andReturn();
         assertEquals(200, response.getResponse().getStatus());
         assertEquals("no-store", response.getResponse().getHeader("Cache-Control"));
         assertTrue(response.getResponse().getContentType().startsWith("application/json"));
@@ -191,15 +191,15 @@ class OperationProtocolContractIntegrationTest extends AbstractHttpIntegrationTe
         assertTrue(detail.path("cashRegisterSessionId").isIntegralNumber());
         for (String nullField : List.of("saleId", "quoteId", "quoteCommand", "documentId", "documentStatus"))
             assertTrue(detail.has(nullField) && detail.path(nullField).isNull(), nullField + " is an explicit null on a fresh POS preparation");
-        assertEquals("NOT_REQUIRED", detail.path("receiptState").asText(), "a ticket needs no electronic receipt");
+        assertEquals("NOT_REQUIRED", detail.path("receiptState").asString(), "a ticket needs no electronic receipt");
         assertEquals(new TreeSet<>(List.of("warehouseId", "items", "payments", "operationId", "confirmedTotal")), fieldNames(detail.path("command")),
                 "the returned command omits 'source' (the persisted snapshot keeps it)");
         for (String instant : List.of("createdAt", "updatedAt"))
-            assertTrue(detail.path(instant).asText().matches("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{3}|\\.\\d{6}|\\.\\d{9})?Z"), instant + " must be an ISO-8601 UTC instant string: " + detail.path(instant));
+            assertTrue(detail.path(instant).asString().matches("\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{3}|\\.\\d{6}|\\.\\d{9})?Z"), instant + " must be an ISO-8601 UTC instant string: " + detail.path(instant));
         assertTrue(detail.path("command").path("confirmedTotal").isNumber());
-        assertTrue(detail.path("command").path("operationId").isTextual());
+        assertTrue(detail.path("command").path("operationId").isString());
         assertTrue(detail.path("command").path("items").get(0).path("productId").isIntegralNumber());
-        assertEquals("CASH", detail.path("command").path("payments").get(0).path("paymentMethod").asText(), "enum serialized by name");
+        assertEquals("CASH", detail.path("command").path("payments").get(0).path("paymentMethod").asString(), "enum serialized by name");
     }
 
     // ---------------------------------------------------------------- helpers
@@ -207,9 +207,9 @@ class OperationProtocolContractIntegrationTest extends AbstractHttpIntegrationTe
     private void assertSnapshotContract(JsonNode snapshot, ObjectNode sent) {
         assertEquals(new TreeSet<>(List.of("warehouseId", "items", "payments", "operationId", "confirmedTotal", "source")), fieldNames(snapshot));
         assertTrue(snapshot.path("warehouseId").isIntegralNumber());
-        assertTrue(snapshot.path("operationId").isTextual());
-        assertEquals(sent.path("operationId").asText(), snapshot.path("operationId").asText());
-        assertEquals("POS", snapshot.path("source").asText());
+        assertTrue(snapshot.path("operationId").isString());
+        assertEquals(sent.path("operationId").asString(), snapshot.path("operationId").asString());
+        assertEquals("POS", snapshot.path("source").asString());
         assertTrue(snapshot.path("confirmedTotal").isNumber(), "confirmedTotal must stay a JSON number (never a string)");
         assertEquals(0, sent.path("confirmedTotal").decimalValue().compareTo(snapshot.path("confirmedTotal").decimalValue()));
         JsonNode item = snapshot.path("items").get(0);
@@ -218,14 +218,14 @@ class OperationProtocolContractIntegrationTest extends AbstractHttpIntegrationTe
         for (String money : List.of("quantity", "discountAmount", "confirmedUnitPrice")) assertTrue(item.path(money).isNumber(), money);
         JsonNode payment = snapshot.path("payments").get(0);
         assertEquals(new TreeSet<>(List.of("paymentMethod", "amount", "reference")), fieldNames(payment));
-        assertEquals("CASH", payment.path("paymentMethod").asText());
+        assertEquals("CASH", payment.path("paymentMethod").asString());
         assertTrue(payment.path("amount").isNumber());
         assertFalse(snapshot.path("items").isEmpty());
     }
 
     private static TreeSet<String> fieldNames(JsonNode node) {
         TreeSet<String> names = new TreeSet<>();
-        node.fieldNames().forEachRemaining(names::add);
+        node.propertyNames().forEach(names::add);
         return names;
     }
 
@@ -252,7 +252,7 @@ class OperationProtocolContractIntegrationTest extends AbstractHttpIntegrationTe
     /** Preparacion POS; con {@code intentText} fijo el intent (el texto JSON exacto que el cliente envia). */
     private ObjectNode pos(ObjectNode command, String intentText) throws Exception {
         ObjectNode request = objectMapper.createObjectNode().put("protocolVersion", 1).put("origin", "POS")
-                .put("operationId", command.path("operationId").asText());
+                .put("operationId", command.path("operationId").asString());
         request.set("command", command.deepCopy());
         if (intentText != null) request.set("receiptIntent", objectMapper.readTree(intentText));
         return request;
@@ -264,7 +264,7 @@ class OperationProtocolContractIntegrationTest extends AbstractHttpIntegrationTe
     }
 
     private UUID uuid(ObjectNode command) {
-        return UUID.fromString(command.path("operationId").asText());
+        return UUID.fromString(command.path("operationId").asString());
     }
 
     private long series(String type) {
