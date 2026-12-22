@@ -530,6 +530,45 @@ Ensayado sobre `f9c2184d` antes de publicar, primero en un laboratorio sin red y
 
 **Rollback:** restaurar la versión `2.60.1-1.pgdg13+1` en el Dockerfile y reconstruir; el repositorio de copias no necesita conversión.
 
+### 5.21 B7 (evaluación integral de seguridad) y ensayos locales de P2 (2026-12-22)
+
+**CI oficial de `f201c5ab`:** Qodana (run 51136857066) en verde. `security-scan` (run 51136856934): construcción y escaneo completos; `FAIL_POLICY` con **75 filas**. `ci` (run 51136856989): **en rojo**; `backend` (1419), `e2e-auth` y `e2e-commercial` en verde; en `frontend`, Vitest (68 archivos, 1406) y comprobantes (6) en verde y la nota interna en rojo en su primer caso, por lo que las autopruebas y el foco crítico no se ejecutaron en esa corrida.
+
+**Causa del fallo de `ci`:** la prueba contaba las lecturas de la venta en cuanto cambiaba la URL, antes de que el detalle pidiera la suya (esperaba 2, recibió 3). Con el planificador del navegador retrasado a propósito, el caso original falla 2 de 4 veces con ese mismo resultado y el corregido pasa 4 de 4; sin retraso el total es siempre 3. La corrección añade una espera a que la venta esté en pantalla y no relaja ninguna aserción. En Linux: comprobantes 6/6, nota interna 6/6 y autopruebas 314/314.
+
+**Evolución oficial de las filas bloqueantes** (identidades comparadas en local; coinciden con cada total oficial):
+
+| Commit | Total | PostgreSQL | Lockfile completo | Cambio |
+| --- | ---: | ---: | ---: | --- |
+| `fdb25001` (B5b-2b) | 90 | 67 | 23 | referencia |
+| `d63e077f` (B6a) | 88 | 67 | 21 | 2 retiradas por actualizar dependencias |
+| `698f3c59` (B6b) | 96 | 75 | 21 | 8 nuevas por la base de avisos; ninguna por el candidato |
+| `f9c2184d` (B6c) | sin resultado | — | — | fallo de descarga del runner |
+| `f201c5ab` (final) | **75** | 75 | 0 | 21 retiradas (`tar`) por Angular 22; 0 nuevas; 0 cambios de severidad |
+
+Las 75 filas son 25 CVE distintos (1 CRITICAL y 24 HIGH), todos sin corrección publicada en Debian 13. El escaneo local del mismo commit, con el escáner verificado por firma y bases de menos de 18 h, da el mismo resultado; la imagen ya lleva las últimas revisiones de sus paquetes.
+
+| Entorno | HIGH/CRITICAL | Observación |
+| --- | ---: | --- |
+| Imágenes de producción | 75 | solo PostgreSQL; backend y frontend 0 |
+| Dependencias de desarrollo y construcción (lockfile) | 0 | 21 antes de Angular 22 |
+| Etapa local del Dockerfile del frontend (no se despliega ni la cubre la puerta) | 9 y una mala configuración (root) | corrección disponible: la misma actualización de BusyBox que ya usa la etapa de producción; no aplicada |
+
+**Límite conocido:** Trivy no ve la copia de `jackson-core` 2.21.8 incluida en el AWS SDK (R-1, B-28). Las versiones 2.61.4 y 2.61.5 del SDK llevan la misma copia: no hay actualización que proponer.
+
+**Ensayos locales de P2** (compose productivo, datos y secretos sintéticos, repositorio de copias local; no acreditan tiempos ni el VPS):
+
+| Ensayo | Resultado local |
+| --- | --- |
+| R1, R3 | roles, privilegios, SCRAM y TLS idénticos a la referencia |
+| R2 | instalación limpia V1–V34; también V1–V33 y después V34 |
+| R4 | las 4 cuentas semilla quedan inactivas (acceso rechazado en las 2 probadas); con una habilitada, el backend no arranca |
+| R5 | altas nominales con doble control e inicio de sesión HTTPS; quien aprueba no puede operar; el operador no lee ni escribe usuarios. **Exigió dos permisos que el script oficial no concede (H-29)** |
+| R6 | credenciales de los ADMIN perdidas: restablecimiento de emergencia; todos los ADMIN inactivos: se rechaza el restablecimiento y funciona el alta de un sustituto |
+| R7 | V34 con una caja abierta: conserva su estado y admite cierre ordinario y W1; restauración de la copia previa y vuelta atrás manual sobre copias |
+| R8 | restauración al último WAL con contenido idéntico (50 tablas), índices sin errores, revocación global y operación `PREPARED` identificada |
+| R9 (preliminar) | segundo entorno con volumen propio, solo a partir de copias, configuración y secretos: contenido idéntico, sesiones antiguas rechazadas, conciliación y nueva actividad con el origen detenido |
+
 ## Hallazgos de la QA
 
 | ID | Hallazgo | Severidad | Tratamiento |
@@ -562,6 +601,8 @@ Ensayado sobre `f9c2184d` antes de publicar, primero en un laboratorio sin red y
 | H-26 | **Fuera de alcance (no corregido):** la imagen frontend hereda de la base `EXPOSE 80` y declara además 8080 y 8443 (metadatos; la publicación real depende del compose, que publica 8080 y 8443) | Baja | Informado; sin efecto en la exposición |
 | H-27 | **Fuera de alcance (no corregido):** la línea base del escaneo se documentó con 222 filas HIGH/CRITICAL; los JSON crudos contienen 221 filas (220 claves únicas). La diferencia de 1 no está explicada | Baja | Registrada; no cambia ninguna conclusión; B7 reescaneará |
 | H-28 | **Fuera de alcance (no corregido):** el Debian Security Tracker lista CVE-2026-137717 como corregido en sid (1.22.1-2/1.22.3-1) y trixie `deb13u1` como vulnerable, lo que contradice a MIT (corrección en 1.22.4) y a la versión instalada (`deb13u2`) | Baja | Se usó la fuente del fabricante; revisar en B7 |
+| H-29 | **No corregido (fuera del alcance autorizado):** `provision-nominal-role.sh` crea cuentas nominales que no pueden conectarse a la base (los grupos de credenciales no tienen permiso de conexión) y no admite añadir el grupo de emergencia a una cuenta existente, imprescindible para intervenir cuentas ADMIN | **Alta** (bloquea R5 y R6 en el VPS; falla cerrado, sin exposición) | Con ambos permisos concedidos a mano en la base desechable, el flujo completo funciona. Acción sugerida: concederlos en el aprovisionamiento y permitir varios grupos por cuenta |
+| H-30 | La prueba de la nota interna contaba lecturas antes de que el detalle se cargara (carrera; `ci` 51136856989 en rojo) | Baja (solo pruebas) | Corregido: espera a que la venta esté en pantalla; aserciones sin cambios (§5.21) |
 | H-B5a-1 | **Corregida solo la familia «cuerpo de solicitud ilegible» en el cierre de B5b-1 (400 saneado: JSON malformado/truncado, muy anidado, fecha inválida en un miembro, contenido sobrante, cuerpo ausente); el resto sigue fuera de alcance.** Errores de cliente que terminan en **500 genérico** (`Unexpected error`, sin filtrar datos): JSON malformado, `Content-Type` no soportado, id no numérico, fecha inválida, ruta autenticada inexistente, barra final, `Accept` inválido, archivo de importación inválido. Congelados en `HttpJsonContract…` y `MultipartLimitContract…` | Baja–media | Decidir **después** de B5b (B-24) |
 | H-B5a-2 | **Resuelto en el cierre de B5b-1 por decisión del propietario:** el contenido sobrante tras el JSON se aceptaba (201); Jackson 3 lo rechaza por defecto y ahora responde **400** «Invalid request body» (no se relajó la configuración) | Baja | Cerrado; `HttpJsonContract…` y `UnreadableRequestBodyContract…` lo fijan |
 | H-B5a-3 | **Fuera de alcance (no corregido):** `lombok` está configurado en `backend/pom.xml` y no hay ningún `import lombok` en el código | Baja | Retirar en B5b-2/B5c |
