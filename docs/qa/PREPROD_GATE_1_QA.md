@@ -569,6 +569,48 @@ Las 75 filas son 25 CVE distintos (1 CRITICAL y 24 HIGH), todos sin corrección 
 | R8 | restauración al último WAL con contenido idéntico (50 tablas), índices sin errores, revocación global y operación `PREPARED` identificada |
 | R9 (preliminar) | segundo entorno con volumen propio, solo a partir de copias, configuración y secretos: contenido idéntico, sesiones antiguas rechazadas, conciliación y nueva actividad con el origen detenido |
 
+### 5.22 Bloque 3 — cierre correctivo local de P1/P2 (2026-12-22, local)
+
+Pila desechable con el compose productivo, scripts oficiales y datos, secretos y certificados sintéticos. No acredita el VPS, tiempos ni renovaciones reales.
+
+**H-29 (cuentas nominales).** Causa: las bases revocan la conexión a `PUBLIC` y nadie la concedía a los grupos de credenciales; además, `provision-nominal-role.sh` solo sabía crear cuentas con un grupo. Corrección, sin tocar V1–V34:
+
+- `CONNECT` sobre `inktoy` solo para los grupos `approver` y `operator` (en la inicialización y en el endurecimiento, para bases ya creadas). `emergency` no abre la conexión por sí solo. El endurecimiento falla si alguien más puede conectarse o si una cuenta reúne los dos grupos funcionales.
+- El script admite `create`, `add-emergency`, `remove-emergency` y `disable`. Nunca modifica una cuenta activa al crear, no admite aprobador y operador en la misma cuenta, y una cuenta solo se activa cuando ya tiene contraseña y su estado final es exactamente el previsto.
+
+| Comprobación | Resultado |
+| --- | --- |
+| R3 | misma matriz de privilegios que la referencia; `CONNECT` limitado a los roles previstos |
+| R5 con scripts oficiales | altas ordinarias con doble control e inicio de sesión HTTPS; sin permisos manuales |
+| R6 con scripts oficiales | `ADMIN` sin credencial: restablecimiento con emergencia en ambas partes; todos los `ADMIN` inactivos: restablecimiento rechazado y alta de un sustituto |
+| Rechazos | autoaprobación, papeles cruzados, operador ajeno, emergencia en una sola parte, acceso directo a tablas, otra base, sin TLS, contraseña incorrecta, nombres y grupos inválidos |
+| Estados parciales | contraseña distinta, cancelación o corte abrupto: nunca queda una cuenta activa y se puede repetir |
+| Caducidad | impide entrar desde esa fecha; una sesión abierta continúa hasta `disable`, que la cierra |
+| Registros | sin contraseñas ni verificadores SCRAM de las cuentas nominales |
+
+`NominalRoleProvisioningIntegrationTest` ejecuta los tres archivos reales en la CI. Nueve mutaciones: ocho detectadas; la novena quita una comprobación redundante y se detecta al quitar también la verificación del estado final.
+
+**H-30 (hallado al ensayar R5).** El ejecutor de mantenimiento de credenciales no se podía construir desde Spring Boot 4: su script exigía `spring-jcl`, que Spring 7 sustituyó por `commons-logging`. Corregido (una palabra) y protegido por `CredentialMaintenanceBundleTest`. R5 y R6 se repitieron con el ejecutor construido por el procedimiento oficial, en un terminal real.
+
+**Descarga de Maven.** Los dos escaneos oficiales sin resultado fallaron en 0,2 s en la construcción de la imagen: `mvnw` usaba allí un único intento con `wget`, que oculta el código HTTP, mientras los demás trabajos usaban la descarga con reintentos ya acreditada. El Dockerfile usa ahora esa misma descarga, en una capa propia:
+
+| Caso | Resultado |
+| --- | --- |
+| Caché vacía | descarga, SHA-256 verificado, Maven 3.9.14; JAR idéntico al de referencia (`40ece2fa…`) |
+| Con caché | no vuelve a descargar |
+| SHA-256 distinto | `mismatch`, la construcción falla |
+| Origen caído, sin red o certificado no confiable | fallo explícito con su código |
+
+Límite: los reintentos están acotados a 80 s; un rechazo prolongado del origen seguiría dejando el escaneo sin resultado, de forma visible.
+
+**BusyBox, etapa local del frontend.** Misma actualización que producción: de 9 HIGH a 0 con la misma base de avisos; ninguno nuevo. Rutas, proxy y cabeceras correctos; la etapa productiva es idéntica (1 236 archivos y configuración). **No cambia A-14**: esa etapa no se despliega ni se escanea.
+
+**Prueba fiscal intermitente.** Las series sintéticas se elegían al azar entre 4 096 nombres y podían repetir el de una serie inactiva. Ahora se asigna el primer nombre libre (`SyntheticBillingSeries`, tres clases). La prueba nueva ocupa todos los nombres menos uno: con el generador anterior reproduce el mismo `DuplicateKeyException`. Sin cambios en el código fiscal.
+
+**B-17 (local).** 17 comprobaciones: con la clave renovada sin permisos, Nginx sigue sirviendo el certificado anterior y `validate-config.sh` la rechaza; tras `apply-secret-permissions.sh` y la recarga sirve el nuevo sin reiniciar; con una clave que no corresponde al certificado no arranca y no sirve sin TLS. PostgreSQL se comporta igual y el backend reconecta con `verify-full` contra la CA nueva. Las 8 pruebas del contrato de la clave que exigen root, superadas. `validate-config.sh` **no** detecta un par incoherente (H-31): lo hace `nginx -t`.
+
+**B-18 (local).** En la primera inicialización en frío `migrate.sh` falla (`rc=2`) sin daño: el migrador queda sin acceso. Con el orden documentado termina a la primera. Esperar a PostgreSQL en el propio script (una línea) lo resuelve en ambos casos; probado en una copia, **pendiente de decisión**.
+
 ## Hallazgos de la QA
 
 | ID | Hallazgo | Severidad | Tratamiento |
@@ -601,7 +643,9 @@ Las 75 filas son 25 CVE distintos (1 CRITICAL y 24 HIGH), todos sin corrección 
 | H-26 | **Fuera de alcance (no corregido):** la imagen frontend hereda de la base `EXPOSE 80` y declara además 8080 y 8443 (metadatos; la publicación real depende del compose, que publica 8080 y 8443) | Baja | Informado; sin efecto en la exposición |
 | H-27 | **Fuera de alcance (no corregido):** la línea base del escaneo se documentó con 222 filas HIGH/CRITICAL; los JSON crudos contienen 221 filas (220 claves únicas). La diferencia de 1 no está explicada | Baja | Registrada; no cambia ninguna conclusión; B7 reescaneará |
 | H-28 | **Fuera de alcance (no corregido):** el Debian Security Tracker lista CVE-2026-137717 como corregido en sid (1.22.1-2/1.22.3-1) y trixie `deb13u1` como vulnerable, lo que contradice a MIT (corrección en 1.22.4) y a la versión instalada (`deb13u2`) | Baja | Se usó la fuente del fabricante; revisar en B7 |
-| H-29 | **No corregido (fuera del alcance autorizado):** `provision-nominal-role.sh` crea cuentas nominales que no pueden conectarse a la base (los grupos de credenciales no tienen permiso de conexión) y no admite añadir el grupo de emergencia a una cuenta existente, imprescindible para intervenir cuentas ADMIN | **Alta** (bloquea R5 y R6 en el VPS; falla cerrado, sin exposición) | Con ambos permisos concedidos a mano en la base desechable, el flujo completo funciona. Acción sugerida: concederlos en el aprovisionamiento y permitir varios grupos por cuenta |
+| H-29 | **Corregido en local (§5.22).** Antes: `provision-nominal-role.sh` crea cuentas nominales que no pueden conectarse a la base (los grupos de credenciales no tienen permiso de conexión) y no admite añadir el grupo de emergencia a una cuenta existente, imprescindible para intervenir cuentas ADMIN | **Alta** (bloquea R5 y R6 en el VPS; falla cerrado, sin exposición) | Con ambos permisos concedidos a mano en la base desechable, el flujo completo funciona. Corrección: conexión concedida solo a los grupos `approver` y `operator`, y emergencia añadida o retirada de forma explícita |
+| H-30 | **Corregido en local (§5.22).** El ejecutor de mantenimiento de credenciales no se podía construir desde Spring Boot 4 (lista de bibliotecas desfasada) | **Alta** (impedía las altas y restablecimientos con doble control; falla cerrado) | `CredentialMaintenanceBundleTest` lo protege en la CI |
+| H-31 | `validate-config.sh` no comprueba que la clave y el certificado de Nginx sean pareja | Baja (Nginx no arranca con un par incoherente y conserva el anterior al recargar) | Ejecutar `nginx -t` tras cada renovación (runbook §8). No se modificó el validador |
 | H-30 | La prueba de la nota interna contaba lecturas antes de que el detalle se cargara (carrera; `ci` 51136856989 en rojo) | Baja (solo pruebas) | Corregido: espera a que la venta esté en pantalla; aserciones sin cambios (§5.21) |
 | H-B5a-1 | **Corregida solo la familia «cuerpo de solicitud ilegible» en el cierre de B5b-1 (400 saneado: JSON malformado/truncado, muy anidado, fecha inválida en un miembro, contenido sobrante, cuerpo ausente); el resto sigue fuera de alcance.** Errores de cliente que terminan en **500 genérico** (`Unexpected error`, sin filtrar datos): JSON malformado, `Content-Type` no soportado, id no numérico, fecha inválida, ruta autenticada inexistente, barra final, `Accept` inválido, archivo de importación inválido. Congelados en `HttpJsonContract…` y `MultipartLimitContract…` | Baja–media | Decidir **después** de B5b (B-24) |
 | H-B5a-2 | **Resuelto en el cierre de B5b-1 por decisión del propietario:** el contenido sobrante tras el JSON se aceptaba (201); Jackson 3 lo rechaza por defecto y ahora responde **400** «Invalid request body» (no se relajó la configuración) | Baja | Cerrado; `HttpJsonContract…` y `UnreadableRequestBodyContract…` lo fijan |

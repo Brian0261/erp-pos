@@ -73,6 +73,16 @@ Contexto del piloto: uso exclusivo en la papelería del propietario, unas 5–6 
 
 ## Decisiones vigentes
 
+### PREPROD-GATE-1 P1/P2 — Bloque 3: cierre correctivo local (2026-12-22) — D-044
+
+- **Decisión (propietario):** corregir H-29 con privilegios mínimos, la descarga de Maven, BusyBox en la etapa local y la prueba fiscal intermitente; ensayar B-17 y B-18; publicar en commits separados y un único push, con el PR #109 en borrador. No aprueba riesgos, excepciones, integración ni despliegue.
+- **Resultado:** conexión a la base solo para los grupos `approver` y `operator`; la emergencia se añade y se retira de forma explícita y no sustituye al grupo funcional; una cuenta activa nunca se modifica al crear.
+- **Ampliación informada:** H-30, una palabra en `backend/credential-maintenance/build.ps1`, porque sin ella R5 y R6 no se podían ejecutar con el procedimiento oficial.
+- **Se conserva:** V1–V34 y sus checksums, el contrato de V33, Maven 3.9.14, Java 17, PostgreSQL 16, la política de seguridad, los workflows y el código fiscal.
+- **Pendiente de decisión:** que `migrate.sh` espere a PostgreSQL (B-18).
+- **Rollback:** revertir cada commit por separado. En una base ya endurecida, `CONNECT` de los dos grupos se retira con `REVOKE`; antes, dar de baja las cuentas nominales.
+- **Estado:** **PASS (local)**, pendiente de CI; A-14 **FAIL**; P1 y P2 **PARTIAL**; PREPROD-GATE-1 abierta. Fuente: autorización «Bloque de ejecución acelerada 3» y [QA §5.22](../qa/PREPROD_GATE_1_QA.md).
+
 ### PREPROD-GATE-1 P1 — pgBackRest 2.60.2 (2026-12-22) — D-043
 
 - **Decisión (propietario):** evaluar pgBackRest 2.60.2 y adoptarlo solo si supera los ensayos aislados, aporta un beneficio justificado y no introduce regresiones; en ese caso, un commit independiente de B6c, push sin force y evaluación de su CI.

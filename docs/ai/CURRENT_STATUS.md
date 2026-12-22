@@ -2,6 +2,10 @@
 
 ## Estado actual
 
+### PREPROD-GATE-1 P1/P2 · Bloque 3: cierre correctivo local · PASS (local) · A-14 FAIL · 2026-12-22
+
+Sobre `b902c879` (PR #109 en borrador, sin integrar). **H-29 corregido:** las cuentas nominales de PostgreSQL se conectan con los permisos mínimos y R3, R5 y R6 pasan con los scripts oficiales, sin permisos manuales. **H-30 corregido:** el ejecutor de mantenimiento de credenciales no se podía construir desde Spring Boot 4. La construcción del backend usa la descarga de Maven con reintentos y verificación; la etapa local del frontend queda sin avisos HIGH (no afecta a A-14); la prueba fiscal intermitente es determinista. B-17 y B-18 ensayadas en local; lo real sigue pendiente. Las 75 filas de PostgreSQL no cambian y **no se aprobó ninguna excepción**. **A-14 FAIL**; P1 y P2 PARTIAL; PREPROD-GATE-1 abierta. Detalle en [QA §5.22](../qa/PREPROD_GATE_1_QA.md).
+
 ### PREPROD-GATE-1 P1 · B7 evaluación de seguridad y ensayos locales de P2 · A-14 FAIL · 2026-12-22
 
 **B7 sobre el candidato congelado `f201c5ab`** (Angular 22 y pgBackRest 2.60.2, PR #109 en borrador, sin integrar): `security-scan` oficial en rojo por la política con **75 filas bloqueantes (1 CRITICAL, 74 HIGH)**, frente a 96. Las 21 retiradas eran de `tar`; no hay filas nuevas. Las 75 están en la imagen PostgreSQL y **ninguna tiene corrección publicada en Debian 13**. Backend, frontend y lockfiles: 0. **No se aprobó ni se aplicó ninguna excepción**: los expedientes B-19 y B-20 quedan listos, en privado, para la decisión del propietario. La `ci` de ese commit falló por una carrera de una prueba (nota interna), ajena a la aplicación; se corrige en el commit que añade esta entrada, sin tocar ningún artefacto de producción. **P2, ensayos locales con datos sintéticos:** R4, R5, R6, R7, R8 y un R9 preliminar superados. R5 descubrió que las cuentas nominales de PostgreSQL creadas con el script oficial no pueden conectarse (H-29, sin corregir). Los ensayos locales **no cierran P2**. **A-14 FAIL**; P1 PARTIAL; PREPROD-GATE-1 abierta. Detalle en [QA §5.21](../qa/PREPROD_GATE_1_QA.md).

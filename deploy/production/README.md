@@ -30,9 +30,10 @@ Diseño portable: Ubuntu Server LTS x86_64 + Docker Engine/Compose + PostgreSQL 
 3. `make-internal-pki.sh` (PostgreSQL y, si se usa CA privada, Nginx). La clave de la CA queda **fuera** del servidor (`validate-config.sh` rechaza `ca.key`). **Tras emitir o renovar cualquier certificado de Nginx, repetir `apply-secret-permissions.sh`:** desde B4 la clave de Nginx es `101:101` modo `0400` y `make-internal-pki.sh` la deja `0640` del usuario que la generó (`validate-config.sh` falla con `NGINX_KEY_OWNER`/`NGINX_KEY_MODE`; fail-closed).
 4. `validate-config.sh` **sin** `--allow-placeholders`.
 5. Instalar y habilitar `inktoy-firewall.service` y el *drop-in* `docker.service.d` **antes** de levantar ningún contenedor: el firewall se aplica antes de Docker y Docker **no arranca** si `inktoy-firewall.sh check` falla (fail-closed, H-16).
-6. Levantar `postgres` y **esperar a `healthy`**; ejecutar `pgbackrest stanza-create` y `check` **antes** de migrar (`migrate.sh` hace `up -d postgres` sin esperar: invocado en frío falla en `[2/5]` con `psql … No such file or directory`; reproducido en el cierre focal de B4, pendiente de comprobar en P1 real/P2).
+6. Levantar `postgres` y **esperar a `healthy`**; ejecutar `pgbackrest stanza-create` y `check` **antes** de migrar (`migrate.sh` hace `up -d postgres` sin esperar: invocado en frío falla en `[2/5]` con `psql … No such file or directory`; reproducido en la primera inicialización; con este orden pasa a la primera).
 7. `migrate.sh` (escritores detenidos; ventana de migración abierta y cerrada con `HARDEN_OK`).
-8. Levantar `backend` y `frontend`; `verify-exposure.sh --local` y `--remote` desde un equipo externo. `monitor.sh` vigila el enganche del firewall (`firewall_hooked`, CRIT si falla).
+8. Cuentas nominales de PostgreSQL, cada una con su titular presente: `provision-nominal-role.sh` ([runbook §2.1](../../docs/deployment/PREPROD_VPS_RUNBOOK.md)).
+9. Levantar `backend` y `frontend`; `verify-exposure.sh --local` y `--remote` desde un equipo externo. `monitor.sh` vigila el enganche del firewall (`firewall_hooked`, CRIT si falla).
 
 ## Nginx sin root (B4)
 

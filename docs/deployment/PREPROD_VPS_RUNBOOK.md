@@ -19,6 +19,22 @@ Ver el resumen del [README](../../deploy/production/README.md). Puntos que no se
 4. La instalación productiva es **limpia** (V1→V34 sobre una base vacía) con catálogo y stock inicial controlados por el propietario. **No** se importa la base de desarrollo ni se inventan datos comerciales.
 5. Usuarios semilla inactivos y cuentas nominales con doble control y titulares independientes (`provision-nominal-role.sh`, V33). Pérdida de todos los ADMIN: ensayar R6 antes del piloto.
 
+### 2.1 Cuentas nominales y doble control
+
+Una persona, una cuenta; el aprobador nunca es el operador. Cada titular teclea su contraseña en el terminal. `F` y `P` son los archivos de entorno y de perfil.
+
+| Acción | Orden |
+| --- | --- |
+| Alta | `provision-nominal-role.sh --env-file F --profile-file P --role NOMBRE --group approver --valid-until AAAA-MM-DD` (o `--group operator`) |
+| Emergencia (solo para intervenir cuentas `ADMIN`; la necesitan **ambas** partes) | `… --role NOMBRE --action add-emergency --group approver` |
+| Fin de la emergencia | `… --role NOMBRE --action remove-emergency --group approver` |
+| Baja, pérdida o sospecha | `… --role NOMBRE --action disable` (también cierra sus sesiones) |
+
+- La caducidad impide entrar desde el inicio de ese día (UTC), pero no corta una sesión abierta: para eso, `disable`.
+- Si el alta se interrumpe no queda ninguna cuenta activa: se repite. Para cambiar de grupo funcional: `disable` y alta nueva.
+- Las cuentas creadas con una versión anterior del script se dan de baja y se crean de nuevo. En una base ya inicializada, ejecutar antes `migrate.sh` (reaplica el endurecimiento).
+- La intervención la aprueba el aprobador y la ejecuta el operador con el ejecutor de `backend/credential-maintenance`, construido desde el JAR del release.
+
 ## 3. Acceso privado y MFA de infraestructura
 
 **WireGuard autogestionado es el candidato preferente, condicionado. WireGuard no es MFA:** autentica un dispositivo con una clave; no demuestra quién lo usa.
@@ -116,6 +132,8 @@ No es un reemplazo directo. `rds_superuser` **no** es superusuario. V33 exige cr
 ## 8. TLS público
 
 El certificado de Nginx depende del dominio (pendiente de decisión): Let's Encrypt con **DNS-01** (no requiere abrir el puerto 80 a internet) o CA privada (`make-internal-pki.sh`; la clave de la CA fuera del servidor, y la CA instalada en cada dispositivo). Ni el nombre del dominio ni el certificado están decididos. Los certificados sintéticos solo se usan en ensayos aislados. **Desde B4 Nginx corre como `101:101`, sin capacidades y con puertos internos 8080/8443** (los publicados siguen siendo 80/443): tras cada emisión o renovación, `nginx-tls/privkey.pem` debe quedar `101:101` modo `0400` y `fullchain.pem` `root:root 0644` (`apply-secret-permissions.sh`; `validate-config.sh` exige el contrato exacto, UID `101`, GID `101` y modo `0400`, y falla con `NGINX_KEY_OWNER`/`NGINX_KEY_GROUP`/`NGINX_KEY_MODE` si no). El gancho de renovación instala los archivos con esa propiedad y recarga con `docker compose exec frontend nginx -s reload` (se ejecuta como 101; `nginx -t` antes). Un certificado renovado con otro propietario impide que Nginx lea la clave: no relajar el modo (`0640`/`0644`) ni añadir capacidades para «arreglarlo». **Alcance de la evidencia local (B4, cierre focal):** se probó la recarga con un segundo par sintético (el certificado servido cambia solo tras `nginx -t` + `nginx -s reload`; un par incoherente lo rechaza `nginx -t`) y el rechazo de SNI desconocido sin entregar certificado; **no** se probó una renovación real por una CA ni el gancho de renovación en el VPS: sigue pendiente (obligación B-17).
+
+**Tras cada renovación, en este orden:** copiar clave y certificado **sobre** los archivos existentes (no sustituirlos por otros con `mv`: un contenedor que monta el archivo seguiría viendo el antiguo) → `apply-secret-permissions.sh` → `validate-config.sh` → `nginx -t` dentro del contenedor (detecta una clave que no corresponde al certificado) → `nginx -s reload` → comprobar el certificado servido. Si algo falla, Nginx sigue sirviendo el anterior: no reiniciar hasta corregirlo. Para el certificado de PostgreSQL, `pg_reload_conf()` en lugar de los pasos de Nginx.
 
 ## 9. Sesiones, restauración y regímenes
 
