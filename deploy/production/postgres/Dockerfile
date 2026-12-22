@@ -24,7 +24,7 @@
 #   /etc/ssl/certs. Las capas heredadas de la base SIGUEN conteniendo la clave (Trivy no escanea secretos en las capas de la base de una
 #   imagen derivada): solo un cambio de base o aplanar la imagen la elimina de las capas.
 FROM postgres:16-trixie@sha256:a58e0deb74f7f4e9241cabc21dc18b9ba9d1e6d311fe099edbfd52fc8692c811
-ARG PGBACKREST_VERSION=2.60.1-1.pgdg13+1
+ARG PGBACKREST_VERSION=2.60.2-1.pgdg13+1
 ARG VCS_REF=unknown
 LABEL org.opencontainers.image.title="inktoy-postgres" \
       org.opencontainers.image.source="https://github.com/Brian0261/erp-pos" \

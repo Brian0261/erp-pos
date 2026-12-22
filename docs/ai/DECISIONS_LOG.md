@@ -73,6 +73,15 @@ Contexto del piloto: uso exclusivo en la papelería del propietario, unas 5–6 
 
 ## Decisiones vigentes
 
+### PREPROD-GATE-1 P1 — pgBackRest 2.60.2 (2026-12-22) — D-043
+
+- **Decisión (propietario):** evaluar pgBackRest 2.60.2 y adoptarlo solo si supera los ensayos aislados, aporta un beneficio justificado y no introduce regresiones; en ese caso, un commit independiente de B6c, push sin force y evaluación de su CI.
+- **Resultado:** adoptado. Cambia solo la versión fijada en el Dockerfile de PostgreSQL; las imágenes difieren únicamente en ese paquete.
+- **Motivo:** corrige fallos de `restore` con línea de tiempo explícita y de `expire` sobre el historial de copias, dos rutas que este despliegue usa. Conviene hacer los ensayos de recuperación (R8) con la versión definitiva. El beneficio es preventivo: los fallos no se reprodujeron en 2.60.1 con nuestra configuración y la versión no corrige avisos de seguridad.
+- **Se conserva:** PostgreSQL 16, Debian 13, migraciones, SCRAM, roles y permisos, `archive-async=n`, retención y objetivos RPO/RTO. No hay intercambio de directorios de datos entre distribuciones.
+- **Rollback:** volver a `2.60.1-1.pgdg13+1`, todavía publicada; ensayado sobre el mismo repositorio con cadenas de copias mixtas.
+- **Estado:** B6c **PASS** (CI principal y Qodana en verde; sin resultado oficial de escaneo); pgBackRest **PASS (local)**, pendiente de CI; A-14 **FAIL**; P1 **PARTIAL**; PREPROD-GATE-1 abierta. Fuente: autorización «Bloque de ejecución acelerada 2» y [QA §5.20](../qa/PREPROD_GATE_1_QA.md).
+
 ### PREPROD-GATE-1 P1 B6c — adopción de Angular 22 (2026-12-22) — D-042
 
 - **Decisión (propietario):** adoptar Angular 22.3.4 y Angular CLI 22.3.2 con sus versiones compatibles de TypeScript, Vite y compiladores. **D4 queda revocada solo en lo referente a esta adopción.** Publicación condicionada al PASS local: un único commit sobre `698f3c59`, push sin force al PR #109 en borrador y evaluación de su CI.

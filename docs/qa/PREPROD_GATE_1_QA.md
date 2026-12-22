@@ -504,6 +504,32 @@ Validado sobre `698f3c59` antes de publicar. Angular 21.2 → 22.3.4, Angular CL
 
 **Rollback:** revertir el commit de B6c y reinstalar con el lockfile congelado; no hay estado, datos ni migraciones implicados.
 
+### 5.20 pgBackRest 2.60.2 (2026-12-22, local)
+
+Ensayado sobre `f9c2184d` antes de publicar, primero en un laboratorio sin red y después con el compose productivo, con secretos y datos sintéticos y un repositorio local cifrado. Sustituye a 2.60.1; las menciones a 2.60.1 en secciones anteriores son históricas.
+
+| Verificación | Resultado |
+| --- | --- |
+| Procedencia | paquete `2.60.2-1.pgdg13+1` del repositorio oficial de PostgreSQL para Debian 13, con índice firmado y SHA-256 coincidente |
+| Diferencia entre imágenes | solo el paquete `pgbackrest`; PostgreSQL 16.16 y los otros 132 paquetes, iguales |
+| Copias | `stanza-create`, `check`, completa, diferencial, incremental y `verify`; cifrado AES-256 y compresión zstd |
+| Restauración | al final, por etiqueta y a un instante (PITR); `amcheck` sin errores |
+| Líneas de tiempo | restauración a la 1, la 2, la actual y la última |
+| Retención | conserva 3 completas y las diferenciales previstas, el historial de las copias vigentes y los archivos ajenos; la copia más antigua conservada se restaura |
+| Interrupción de archivado | la base sigue escribiendo, conserva el WAL pendiente y se pone al día sin huecos |
+| Compatibilidad y rollback | un repositorio de 2.60.1 se lee, verifica, restaura y amplía con 2.60.2, y después otra vez con 2.60.1 |
+| V1–V34, checksums, roles, privilegios, SCRAM y TLS (compose productivo) | idénticos a los obtenidos con 2.60.1 |
+| Sin root, raíz de solo lectura, sin capacidades | igual; el arranque como root falla |
+| Escaneo local (misma base) | 75 filas HIGH/CRITICAL antes y después; ninguna con corrección publicada |
+
+**Fallos de la versión anterior:** con nuestra configuración (un repositorio, archivado síncrono) **no se reprodujeron** en 2.60.1. La actualización es preventiva.
+
+**Límites:** repositorio local, no un almacenamiento externo; los tiempos no acreditan el RTO; falta repetirlo en el VPS (R8).
+
+**CI oficial de B6c (`f9c2184d`, 2026-12-22):** `ci` (run 51134027930) y Qodana (run 51134027734) en verde: backend 1419, Vitest 68 archivos y 1406 pruebas, foco crítico 52, comprobantes 6 y nota interna 6, Auth (5/36/19), Commercial (12/12) y autopruebas 306 (305 en verde y 1 omitida, como antes; 2 nuevas). `security-scan` (run 51134028007): **sin resultado**; falló la descarga de Maven al construir la imagen del backend y los pasos de escaneo y evaluación no se ejecutaron. No se relanzó.
+
+**Rollback:** restaurar la versión `2.60.1-1.pgdg13+1` en el Dockerfile y reconstruir; el repositorio de copias no necesita conversión.
+
 ## Hallazgos de la QA
 
 | ID | Hallazgo | Severidad | Tratamiento |
