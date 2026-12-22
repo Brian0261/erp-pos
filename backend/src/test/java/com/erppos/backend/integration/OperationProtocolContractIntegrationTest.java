@@ -272,7 +272,7 @@ class OperationProtocolContractIntegrationTest extends AbstractHttpIntegrationTe
             jdbc.update("insert into company_billing_profile(ruc,legal_name,fiscal_address,environment,active,created_by,updated_by) values('20123456789','Synthetic B5a','Synthetic address','LOCAL',true,'synthetic','synthetic')");
         var existing = jdbc.queryForList("select id from billing_series where environment='LOCAL' and document_type=? and active order by id", Long.class, type);
         if (!existing.isEmpty()) return existing.get(0);
-        String series = (type.equals("RECEIPT") ? "B" : "F") + UUID.randomUUID().toString().replace("-", "").substring(0, 3).toUpperCase();
+        String series = SyntheticBillingSeries.nextFree(jdbc, type, "LOCAL");
         long id = jdbc.queryForObject("insert into billing_series(document_type,series,current_number,environment,active,created_by,updated_by) values(?,?,1,'LOCAL',true,'synthetic','synthetic') returning id",
                 Long.class, type, series);
         createdSeries.put(id, series);
