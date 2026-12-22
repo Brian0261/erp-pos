@@ -38,7 +38,7 @@ FROM nginx:1.31.11-alpine@sha256:05bbdd396baa23e1a0d84ea5d8794b5fc2ff3f103957015
 # Remediacion A-14 (2026-12-18, docs/deployment/SECURITY_SCAN.md): la imagen fijada trae BusyBox 1.37.0-r31, con avisos HIGH ya
 # corregidos en Alpine 3.24 (r35). El digest del indice cambio pero sus manifiestos son los mismos, asi que la correccion llega por
 # `apk`, con version EXACTA: si Alpine publica una revision posterior y retira esta, la construccion falla de forma visible y se
-# revisan los pines. Solo la etapa productiva; la etapa local de desarrollo no cambia.
+# revisan los pines. La etapa local (final de este archivo) aplica la misma linea desde el Bloque 3 (2026-12-22).
 RUN apk add --no-cache --upgrade "busybox=1.37.0-r35" "busybox-binsh=1.37.0-r35" "ssl_client=1.37.0-r35"
 COPY nginx.production.main.conf /etc/nginx/nginx.conf
 COPY nginx.production.conf /etc/nginx/conf.d/default.conf
@@ -50,6 +50,8 @@ USER 101:101
 
 # Etapa final (destino por defecto): local/desarrollo, sin TLS.
 FROM nginx:1.31.11-alpine@sha256:05bbdd396baa23e1a0d84ea5d8794b5fc2ff3f1039570159041fd859d7fec96e
+# Mismos paquetes y versiones que la etapa productiva (avisos HIGH de BusyBox r31). No se despliega: mejora solo el entorno local.
+RUN apk add --no-cache --upgrade "busybox=1.37.0-r35" "busybox-binsh=1.37.0-r35" "ssl_client=1.37.0-r35"
 COPY nginx.conf /etc/nginx/conf.d/default.conf
 # SEC-HEADERS-1: snippet canonico de cabeceras de la SPA. Fuera de conf.d a proposito (conf.d se incluye a nivel http y
 # alcanzaria tambien a /api/, que tiene su propia politica).
