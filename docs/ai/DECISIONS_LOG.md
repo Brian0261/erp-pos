@@ -73,6 +73,23 @@ Contexto del piloto: uso exclusivo en la papelería del propietario, unas 5–6 
 
 ## Decisiones vigentes
 
+### PREPROD-GATE-1 P1 B6a — dos dependencias transitivas del frontend, solo en el lockfile (2026-12-21) — D-040
+
+- **Decisión (propietario):** autorizar solo B6a: `parse5` 8.0.1 → 8.1.1 y `probe-image-size` 7.4.0 → 7.5.0 y la conciliación documental; sin commit, push, PR ni CI nueva, y sin iniciar B6b, B6c, B7a, B7 ni P2–P6.
+- **Publicación (decisión posterior, 2026-12-21):** aceptado el PASS local; autorizados un único commit sobre `fdb25001`, push sin force a la rama del PR #109 y la evaluación de su CI; sin merge, Ready, relanzamientos ni correcciones automáticas.
+- **Motivo:** son las correcciones de hallazgos bloqueantes del frontend disponibles dentro del rango que admiten sus dependencias padre, sin tocar `package.json` ni añadir overrides.
+- **Impacto:** solo `frontend/pnpm-lock.yaml`; ambas son herramientas de compilación y la salida compilada y la imagen son idénticas. `tar`, `pacote` y `node-gyp` no cambian.
+- **Estado:** B6a **PASS (local)**, pendiente de CI oficial; A-14 **FAIL**; P1 **PARTIAL**; PREPROD-GATE-1 abierta. Fuente: autorización «PREPROD-GATE-1 · P1 · B6a» y [QA §5.17](../qa/PREPROD_GATE_1_QA.md).
+
+### PREPROD-GATE-1 P1 — B5b-2 publicado; B5c absorbida; alcance de B6 y B7 (2026-12-21) — D-039
+
+- **Decisión (propietario):** (1) aceptar la evaluación oficial de B5b-2b sobre `fdb25001`; (2) reconocer **B5c absorbida por B5b-2a y B5b-2b** (B5a §11.2 la definía como «B5b-2 (limpieza, o B5c)»), sin lote adicional y sin cerrar por ello sus riesgos residuales.
+- **Motivo:** el puente `spring-boot-jackson2` nunca se introdujo; los pines de Tomcat, Netty y PostgreSQL se retiraron en B5b-1; Lombok en B5b-2b; el backend reescaneado queda sin HIGH/CRITICAL. `jammy` → `noble` y Node 24 siguen como lotes aparte.
+- **Se conservan:** `jackson-bom` 3.1.10 y `jackson-2-bom` 2.21.10 (Spring Boot 4.2.1 gestiona 3.1.9 / 2.21.9, afectadas; retirar cuando su BOM las iguale); `commons-lang3` solo en pruebas (lo necesita Testcontainers y no llega por otra vía); `bcprov` (lo requiere `Argon2PasswordEncoder` en ejecución).
+- **Alcance pendiente:** **B6b** control verificable sobre `tar` (no iniciado); **B6c** Angular 22 como lote propio (no autorizado; hoy es la vía soportada para retirar `tar`, porque la CLI desde 22.1 ya no depende de `pacote`); **B7a** expedientes de los hallazgos de PostgreSQL y **B7** reescaneo integral (no iniciados).
+- **Residuales abiertos, no aprobados:** R-1 (copia sombreada de Jackson en el AWS SDK, afectada), H-B5b-2b-1, R-3, O-1, B-24, prueba fiscal intermitente y AWS real sin evaluar.
+- **Estado:** B5b-2a y B5b-2b publicados en el PR #109 en borrador, sin integrar; A-14 **FAIL**; P1 **PARTIAL**; PREPROD-GATE-1 abierta. Fuente: autorizaciones «Conciliación de B5c y preparación focal de B6/B7» y «B6a» (2026-12-21).
+
 ### PREPROD-GATE-1 P1 B5b-1 — cierre focal: cuerpos ilegibles con 400 y Ryuk 0.14.0 (2026-12-21) — D-038
 
 - **Decisión (propietario):** (1) conservar el comportamiento estricto de Jackson 3 y devolver **400 Bad Request** a los cuerpos de solicitud JSON malformados o no interpretables por causa del cliente (incluido el contenido sobrante), sin aceptar el 500 y sin `fail-on-trailing-tokens: false`; solo la familia de lectura del cuerpo, sin mapeo indiscriminado de excepciones; (2) mantener registrada la deprecación de `UNPROCESSABLE_ENTITY` para B5b-2, sin tocar el campo `error` ni los contratos 422; (3) adoptar Ryuk 0.14.0 fijado por digest (versión por defecto de Testcontainers 2.0.5), conservando PostgreSQL, Temurin y las demás imágenes.

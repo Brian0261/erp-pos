@@ -409,6 +409,37 @@ Alcance autorizado: cambios preparatorios compatibles con Spring Boot **3.5.16**
 
 **Cierre focal de B5b-1.** Causa raíz del 500: el convertidor Jackson 3 de Spring MVC 7.1.1 envuelve los errores de lectura en `HttpMessageNotReadableException`, y `GlobalExceptionHandler` solo la mapeaba a 400 en las rutas de checkout y delegaba el resto en el manejador genérico (500 saneado). Contrato implementado: 400 con `message` fijo «Invalid request body» y la envoltura habitual; sin relajar Jackson; el resto de excepciones sigue en 500 saneado. Pruebas: `UnreadableRequestBodyContractIntegrationTest` (5), `GlobalExceptionHandlerTest` (+5) y la expectativa de caracterización actualizada de forma explícita; controles C1–C8 detectados; pasada completa 1400/1400 (377 s), Auth 259 s y Commercial 148 s PASS; imagen del Dockerfile con sonda HTTP real 17/17 y escaneo 0 CRITICAL / 0 HIGH (84 MEDIUM, 25 LOW, igual que antes del cambio). Ryuk 0.14.0 fijado por digest del índice `sha256:7c1a8a9a…` y verificado en ejecución. **H-B5a-2 y la familia de cuerpos ilegibles de H-B5a-1: resueltas; el resto de H-B5a-1 sigue abierto.**
 
+### 5.16 B5b-2a y B5b-2b — publicación y CI oficial (2026-12-21)
+
+Ambos se publicaron sin `force` en el PR #109 (en borrador, sin integrar); `master` intacta y PR #108 sin cambios. La CI evaluó la fusión de prueba con árbol idéntico al del commit.
+
+| Commit | `ci` | Qodana | `security-scan` | Bloqueantes |
+| --- | --- | --- | --- | --- |
+| `9139101d` (B5b-2a) | 50922454782 success: backend 1412/0, Vitest 1406, Auth 5/5 y Commercial 12/12 | 50922454783 success | 50922455003 `FAIL_POLICY` | 88 (1 CRITICAL, 87 HIGH) |
+| `fdb25001` (B5b-2b) | 50956563616 success: backend 1419/0, resto igual | 50956563732 success | 50956563752 `FAIL_POLICY` | 90 (1 CRITICAL, 89 HIGH) |
+
+El paso de 88 a 90 ocurre con el mismo lockfile: son dos filas nuevas de dependencias de desarrollo al actualizarse la base de Trivy. La cifra 90 del PR #108 era otro conjunto (incluía 2 filas del backend, ya corregidas). La CI publica resultados agregados: no permite afirmar identidades individuales, y el verde de la cobertura Java no implica detección en la copia sombreada de Jackson del AWS SDK. Con esta evidencia y la ya registrada quedan acreditadas B-23, B-25, B-26 y B-27, cada una con el alcance que fija la matriz (B-26: ensayo bidireccional solo local; B-27: no es una auditoría independiente); B-28 no.
+
+### 5.17 B6a — `parse5` y `probe-image-size` en el lockfile (2026-12-21, local)
+
+Validado sobre `fdb25001` antes de publicar (en ese momento sin staging ni commit). **Resolución reproducible** (Node 22.23.4 y pnpm 12.19.0, en una copia aislada de `package.json`, lockfile y workspace): `pnpm update --lockfile-only --depth Infinity --no-save parse5 probe-image-size`. Repetir la resolución no produce cambios; no hicieron falta overrides.
+
+| Verificación | Resultado |
+| --- | --- |
+| Delta del grafo | `parse5` 8.1.1, `probe-image-size` 7.5.0, `entities` 9.0.0 (la exige `parse5` 8.1.1); desaparece `stream-parser` (la retiró `probe-image-size` 7.5.0). `tar`, `pacote` y `node-gyp` sin cambios |
+| Procedencia | Integridad SHA-512 recalculada y firma del registro npm válidas; sin scripts de instalación |
+| Instalación congelada limpia (almacén vacío) y `build` | rc 0 en base y candidato; `dist` idéntico por ruta y contenido |
+| Imagen productiva (Dockerfile sin cambios) | Sistema de archivos y configuración idénticos; HTTPS con TLS sintético igual en todas las rutas; verificador oficial de Nginx 46/46 PASS |
+| Vitest | 68 archivos y 1406 pruebas en verde en base y candidato, mismas identidades |
+| `qa:selftest` | Windows sin fallos (omitidas las que exigen Linux); imagen Linux de QA 297/297 en base y candidato |
+| Suite focal crítica | 52/52 en base y candidato, mismas identidades |
+| Controles de corrección | El defecto de cada paquete se reproduce en la versión anterior y no en la nueva; los casos normales y sus consumidores (`less`, reescritor HTML de Angular) dan la misma salida |
+| Trivy fijado, misma base, sin red | lockfile completo 23 → 21 filas HIGH/CRITICAL, lockfile de producción 0 → 0, imagen del frontend 0 → 0; sin filas nuevas en ningún artefacto |
+
+**Incidencia de control del entorno:** tras retirar los recursos propios de B6a faltan 11 registros de caché de construcción de Docker que existían antes; causa no determinada. No se reconstruyeron; imágenes, contenedores, volúmenes y redes coinciden con la línea base, pero no se afirma una restauración exacta.
+
+**Límites:** resultados locales, no CI; el escaneo no incluye backend ni PostgreSQL (sin cambios) y no es el reescaneo integral de B7. **Rollback:** restaurar `frontend/pnpm-lock.yaml` del commit `fdb25001` (comprobado sobre una copia).
+
 ## Hallazgos de la QA
 
 | ID | Hallazgo | Severidad | Tratamiento |
