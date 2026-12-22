@@ -160,8 +160,16 @@ real HTTP contract or the database. Use the Auth and commercial gates above for 
 
 `pnpm run qa:selftest` runs the self-tests of the QA verifiers (toolchain,
 Maven diagnostics, recovery denials, Maven bootstrap, static server, report
-verifier and focal evidence) with `node --test`. It needs neither Docker nor a
-browser.
+verifier and focal evidence) and the static `tar` exposure control with
+`node --test`. It needs neither Docker nor a browser.
+
+`e2e/qa/tar-exposure.mjs` checks the conditions that currently limit the npm
+package `tar` (not the system `tar` command). A failure names the file and the
+condition, for example `CHAIN_NOT_EVALUATED` or `TOOL_NOT_EVALUATED:ng update`.
+Undo the change, or measure again which commands load `tar` and update
+`EVALUATED_CHAIN` or `EVALUATED_NG_COMMANDS` in the same pull request. Removing
+or correcting `tar` never fails. A pass does not mean that `tar` has no
+vulnerabilities: the security scan keeps reporting them.
 
 GitHub Actions runs `pnpm run qa:selftest` and then `pnpm run e2e:focal:critical`
 in the `frontend` job (see [CI order](#ci-order)). `pnpm run e2e:focal` is not part

@@ -440,6 +440,37 @@ Validado sobre `fdb25001` antes de publicar (en ese momento sin staging ni commi
 
 **Límites:** resultados locales, no CI; el escaneo no incluye backend ni PostgreSQL (sin cambios) y no es el reescaneo integral de B7. **Rollback:** restaurar `frontend/pnpm-lock.yaml` del commit `fdb25001` (comprobado sobre una copia).
 
+**CI oficial de B6a (2026-12-21, PR #109, `d63e077f`, registrada el 2026-12-22):** `ci` (run 50975430132) y Qodana (run 50975430102) en verde; backend 1419, Vitest 68 archivos y 1406 pruebas, suite focal crítica 52, Auth (5/36/19) y Commercial (12/12) sin pérdidas. `security-scan` (run 50975430261): `FAIL_POLICY` con **88 filas bloqueantes (1 CRITICAL, 87 HIGH)**: PostgreSQL 67, lockfile completo 21, resto 0. El resultado anterior (`fdb25001`) fue 90. La CI solo publica agregados; que las filas corregidas son dos HIGH y dos LOW de `parse5` y `probe-image-size` se comprobó en local con los dos lockfiles publicados y una misma base. La CI no publica el digest de su base de Trivy, así que no se afirma que ambas ejecuciones usaran exactamente la misma.
+
+### 5.18 B6b — control de las condiciones de exposición de `tar` (2026-12-22, local)
+
+Validado sobre `d63e077f` antes de publicar. Se refiere al **paquete npm `tar`** (7.5.24, solo por `@angular/cli` → `pacote` → `tar`, también vía `node-gyp`), no al comando `tar` del sistema con el que los Dockerfiles y la acción de CI preparan pnpm. Código: [`tar-exposure.mjs`](../../frontend/e2e/qa/tar-exposure.mjs) y sus pruebas, dentro de `qa:selftest`, que la CI ya ejecuta.
+
+| Condición vigilada | Falla si |
+| --- | --- |
+| Dependencias | `tar` llega al árbol de producción (cualquier versión), aparece una arista no evaluada hacia un `tar` afectado, viene empaquetado dentro de otro paquete o algún paquete no trae la integridad del registro |
+| Instalación | se relaja, retira o añade sin evaluar un ajuste de pnpm (también por línea de órdenes o variable de entorno), se permite un script de dependencia, hay un script de instalación propio o una instalación no congelada |
+| Imagen productiva | sale de la compilación algo más que la salida del navegador, la imagen ejecuta un gestor de paquetes o la compilación deja de correr sin red |
+| Herramientas | `package.json`, Dockerfiles, workflows, scripts de despliegue o runners de QA invocan una orden no evaluada (`ng update`, `ng add`, `npx`, `node-gyp`…) o importan `tar` o `pacote` |
+
+Lee estructuras (grafo del lockfile, configuración, etapas de Docker, órdenes tokenizadas y AST de los runners), no busca cadenas, y falla ante una sintaxis que no entiende. Si `tar` desaparece o pasa a una versión corregida, las reglas de cadena y herramientas dejan de aplicarse y el resto se mantiene.
+
+| Verificación | Resultado |
+| --- | --- |
+| Uso real medido (resolución de módulos con Angular CLI 21.2.29) | `build`, `serve` y `test` no cargan `tar`, `pacote` ni `node-gyp`; control positivo: `ng update` sí los carga |
+| Pruebas del control | 15/15; las 297 autopruebas anteriores se conservan |
+| `qa:selftest` | Windows: 238 en verde y 66 omitidas (exigen Linux), 0 fallos; imagen Linux de QA: 312/312 |
+| Mutaciones en disco sobre una copia aislada | 9/9 fallan por la aserción esperada y con el código esperado; 2/2 controles positivos en verde; copia restaurada idéntica |
+| Compatibilidad con la retirada de `tar` | en dos árboles de ensayo sin `tar` el control pasa sin cambios |
+
+**Límites:** es una prueba estática y **no** declara ausencia de vulnerabilidad: los avisos de `tar` siguen abiertos y A-14 no cambia. No ve órdenes construidas dinámicamente ni lo que alguien ejecute a mano en su equipo (`ng update` y `ng add` siguen siendo operaciones no evaluadas).
+
+**Identidad del JAR.** El JAR del gate Comercial cambia de SHA-256 entre ejecuciones con el mismo código. En local, dos compilaciones sin `project.build.outputTimestamp` dan las mismas 1427 entradas con el mismo contenido y orden, y solo difieren en fechas; con ese valor fijado son idénticas byte a byte. `backend/Dockerfile` ya lo fija, así que la identidad del JAR que se despliega no se ve afectada. Los JAR de la CI no se compararon entre sí.
+
+**Evolución de la base de avisos.** Con la base de Trivy del 2026-12-22 (local, no es CI), la imagen PostgreSQL construida desde el Dockerfile sin cambios pasa de 67 a 75 filas HIGH/CRITICAL por dos avisos publicados después, sin corrección para Debian 13. Un aumento equivalente en la próxima CI no procedería de B6b. No es el reescaneo integral de B7.
+
+**Rollback:** retirar los dos archivos `tar-exposure*` y revertir la documentación; no hay estado ni configuración que restaurar.
+
 ## Hallazgos de la QA
 
 | ID | Hallazgo | Severidad | Tratamiento |

@@ -73,6 +73,14 @@ Contexto del piloto: uso exclusivo en la papelería del propietario, unas 5–6 
 
 ## Decisiones vigentes
 
+### PREPROD-GATE-1 P1 B6b — control estático sobre `tar`; B6c experimental; B7a privado (2026-12-22) — D-041
+
+- **Decisión (propietario):** autorizar (1) **B6b**, con publicación condicionada a su PASS local: un único commit sobre `d63e077f`, push sin force al PR #109 en borrador y observación de su CI; (2) **B6c** solo como evaluación experimental de Angular 22 y sus alternativas en una copia desechable, sin adoptarla ni revocar D4; (3) **B7a** como expediente de seguridad privado sobre la imagen PostgreSQL candidata, fuera del repositorio.
+- **Motivo:** `tar` no tiene hoy una corrección compatible dentro de Angular 21 con `@angular/cli`; mientras permanezca, un cambio en cómo se instala o se usa invalidaría las condiciones evaluadas sin que nadie lo advierta.
+- **Impacto:** dos archivos de QA y documentación. El control no fija versiones para siempre: retirar o corregir `tar` nunca lo hace fallar, y una arista nueva hacia un `tar` afectado obliga a reevaluar.
+- **No autoriza:** adoptar Angular 22, modificar PostgreSQL, excepciones, VEX, aceptación de riesgos, cambios de política o workflows, B7 definitivo, P2–P6, Ready ni merge.
+- **Estado:** B6a **PASS** con CI oficial (88 filas bloqueantes; antes 90); B6b **PASS (local)**, pendiente de CI oficial; B-28 y R-1 abiertos; A-14 **FAIL**; P1 **PARTIAL**; PREPROD-GATE-1 abierta. Fuente: autorización «Bloque de ejecución acelerada 1: B6b + evaluación experimental B6c + B7a» y [QA §5.18](../qa/PREPROD_GATE_1_QA.md).
+
 ### PREPROD-GATE-1 P1 B6a — dos dependencias transitivas del frontend, solo en el lockfile (2026-12-21) — D-040
 
 - **Decisión (propietario):** autorizar solo B6a: `parse5` 8.0.1 → 8.1.1 y `probe-image-size` 7.4.0 → 7.5.0 y la conciliación documental; sin commit, push, PR ni CI nueva, y sin iniciar B6b, B6c, B7a, B7 ni P2–P6.
