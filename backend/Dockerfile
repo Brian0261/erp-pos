@@ -9,8 +9,16 @@
 # - Sin banderas de JVM aqui: los limites productivos llegan por `JAVA_TOOL_OPTIONS` desde el compose de despliegue, de modo que
 #   el comportamiento local no cambia.
 FROM eclipse-temurin:17-jdk-jammy@sha256:163b4478e9f04b27dfa6e0c598fe27727b7bf79b75acd2638cff9d264c258735 AS build
-ARG SOURCE_DATE_EPOCH=1704067200
 WORKDIR /app
+# Maven se obtiene en su propia capa y con la misma via que la CI (`INKTOY_MAVEN_CI=1`: mvnw + download-ci.sh): solo Maven Central por HTTPS, hasta
+# seis intentos acotados ante errores transitorios (408/429/5xx, tiempo agotado), SHA-256 fijado en maven-wrapper.properties antes de extraer y
+# eventos MAVEN_BOOTSTRAP con el codigo HTTP. La capa depende solo del envoltorio: con cache disponible no se descarga de nuevo. La variante por
+# defecto del envoltorio (`wget --quiet`, un intento) hizo fallar la construccion sin dejar la causa (runs 51134028007 y 51140816006).
+ENV INKTOY_MAVEN_CI=1 MAVEN_USER_HOME=/opt/maven-wrapper
+COPY mvnw ./
+COPY .mvn/ .mvn/
+RUN ./mvnw --version
+ARG SOURCE_DATE_EPOCH=1704067200
 COPY . .
 RUN --mount=type=cache,target=/root/.m2 \
     ./mvnw -q -DskipTests "-Dproject.build.outputTimestamp=${SOURCE_DATE_EPOCH}" clean package
