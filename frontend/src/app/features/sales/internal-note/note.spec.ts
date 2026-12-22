@@ -1,4 +1,4 @@
-import { provideHttpClient } from "@angular/common/http";
+import { provideHttpClient, withXhr } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting, TestRequest } from "@angular/common/http/testing";
 import { TestBed } from "@angular/core/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -396,7 +396,7 @@ describe("Internal note HTTP cancellation", () => {
       token = "synthetic-note-a";
       generate = vi.fn<typeof generateNote>().mockResolvedValue(new Blob(["%PDF-synthetic"]));
       TestBed.configureTestingModule({ providers: [
-        provideZonelessChangeDetection(), provideHttpClient(), provideHttpClientTesting(),
+        provideZonelessChangeDetection(), provideHttpClient(withXhr()), provideHttpClientTesting(),
         { provide: AuthService, useValue: createAuthDouble({ credentialChanges$: EMPTY, getSessionId: () => token }) },
         { provide: NOTE_GENERATOR, useValue: generate },
       ] });

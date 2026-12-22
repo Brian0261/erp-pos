@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { provideHttpClient, withInterceptors } from '@angular/common/http';
+import { provideHttpClient, withInterceptors, withXhr } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { AuthService } from '../../../core/auth/auth.service';
@@ -23,7 +23,7 @@ describe('ElectronicDocumentService optional bound HTTP context', () => {
   beforeEach(() => {
     TestBed.configureTestingModule({
       providers: [
-        provideHttpClient(withInterceptors([jwtInterceptor])),
+        provideHttpClient(withXhr(), withInterceptors([jwtInterceptor])),
         provideHttpClientTesting(),
         { provide: AuthService, useValue: createAuthDouble({ getSessionId: () => token, requestCredential: () => ({ owner: token, binding: token, csrf: 'synthetic-csrf-token-0001' }) }) },
       ],

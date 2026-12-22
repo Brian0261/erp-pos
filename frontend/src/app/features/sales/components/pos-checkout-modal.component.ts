@@ -11,6 +11,7 @@ import {
   SimpleChanges,
   ViewChild,
   inject,
+  ChangeDetectionStrategy
 } from "@angular/core";
 
 import { BillingSeriesResponse } from "../../billing/data/billing.models";
@@ -144,6 +145,7 @@ import { ConfirmDialogService } from "../../../shared/dialogs/confirm-dialog.ser
       </section>
     }
   `,
+    changeDetection: ChangeDetectionStrategy.Eager,
     styles: [
         `
       .checkout-modal-backdrop {

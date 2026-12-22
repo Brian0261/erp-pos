@@ -1,6 +1,6 @@
 import '../../core/auth/testing/csrf-contract';
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { HttpErrorResponse, provideHttpClient, withInterceptors } from "@angular/common/http";
+import { HttpErrorResponse, provideHttpClient, withInterceptors, withXhr } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
 import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { EMPTY, Observable, of, throwError } from "rxjs";
@@ -238,7 +238,7 @@ describe("BillingSeriesPageComponent fiscal intent with real HTTP boundaries", (
     localStorage.setItem(storageKey, owner);
     TestBed.configureTestingModule({
       imports: [BillingSeriesPageComponent],
-      providers: [provideHttpClient(withInterceptors([jwtInterceptor])), provideHttpClientTesting()],
+      providers: [provideHttpClient(withXhr(), withInterceptors([jwtInterceptor])), provideHttpClientTesting()],
     });
     fixture = TestBed.createComponent(BillingSeriesPageComponent);
     page = fixture.componentInstance;

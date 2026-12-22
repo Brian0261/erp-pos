@@ -73,6 +73,15 @@ Contexto del piloto: uso exclusivo en la papelería del propietario, unas 5–6 
 
 ## Decisiones vigentes
 
+### PREPROD-GATE-1 P1 B6c — adopción de Angular 22 (2026-12-22) — D-042
+
+- **Decisión (propietario):** adoptar Angular 22.3.4 y Angular CLI 22.3.2 con sus versiones compatibles de TypeScript, Vite y compiladores. **D4 queda revocada solo en lo referente a esta adopción.** Publicación condicionada al PASS local: un único commit sobre `698f3c59`, push sin force al PR #109 en borrador y evaluación de su CI.
+- **Motivo:** desde la versión 22.1 la CLI ya no depende de `pacote`; es la vía soportada para retirar `tar`, sin versión corregida compatible dentro de Angular 21.
+- **Alternativa no adoptada:** compilar con `architect-cli` sobre Angular 21. Queda solo como contingencia experimental y no sustituye automáticamente a Angular 22.
+- **Impacto:** frontend y su QA. Cambia el sistema de compilación (`@angular/build`) y el árbol de dependencias; no cambian contratos, rutas, permisos, diseño ni lógica comercial. Se mantiene la línea de Node 22. Se retiran seis correcciones manuales de versión que ya no hacen falta y se conserva la de `ws`, ahora con un control que impide bajar de la versión corregida.
+- **No autoriza:** optimizar a `OnPush`, rediseñar, excepciones, aceptación de riesgos, cambios de política o workflows, Ready ni merge.
+- **Estado:** B6b **PASS** con CI oficial (96 filas bloqueantes); B6c **PASS (local)**, pendiente de CI oficial; B-28 y R-1 abiertos; A-14 **FAIL**; P1 **PARTIAL**; PREPROD-GATE-1 abierta. Fuente: autorización «Bloque de ejecución acelerada 2» y [QA §5.19](../qa/PREPROD_GATE_1_QA.md).
+
 ### PREPROD-GATE-1 P1 B6b — control estático sobre `tar`; B6c experimental; B7a privado (2026-12-22) — D-041
 
 - **Decisión (propietario):** autorizar (1) **B6b**, con publicación condicionada a su PASS local: un único commit sobre `d63e077f`, push sin force al PR #109 en borrador y observación de su CI; (2) **B6c** solo como evaluación experimental de Angular 22 y sus alternativas en una copia desechable, sin adoptarla ni revocar D4; (3) **B7a** como expediente de seguridad privado sobre la imagen PostgreSQL candidata, fuera del repositorio.

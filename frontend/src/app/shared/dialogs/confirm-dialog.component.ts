@@ -1,5 +1,5 @@
 import { CommonModule } from "@angular/common";
-import { Component, ElementRef, HostListener, ViewChild, inject } from "@angular/core";
+import { Component, ElementRef, HostListener, ViewChild, inject, ChangeDetectionStrategy } from "@angular/core";
 
 import { ConfirmDialogService } from "./confirm-dialog.service";
 
@@ -78,6 +78,7 @@ import { ConfirmDialogService } from "./confirm-dialog.service";
       </section>
     }
   `,
+    changeDetection: ChangeDetectionStrategy.Eager,
     styles: [
         `
       .confirm-dialog-backdrop {

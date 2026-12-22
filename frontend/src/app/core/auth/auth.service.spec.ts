@@ -1,6 +1,6 @@
 import { coordinatedRequest } from './testing/coordinated-request';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { provideHttpClient, withInterceptors } from '@angular/common/http';
+import { provideHttpClient, withInterceptors, withXhr } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { AuthService } from './auth.service';
@@ -21,7 +21,7 @@ describe('AuthService credential-bound verification', () => {
     confirmedTotal: 10, items: [{ productId: 1, quantity: 1, confirmedUnitPrice: 10, discountAmount: 0 }],
     payments: [{ paymentMethod: 'CASH', amount: 10 }] };
   beforeEach(() => {
-    TestBed.configureTestingModule({ providers: [provideHttpClient(withInterceptors([jwtInterceptor])), provideHttpClientTesting()] });
+    TestBed.configureTestingModule({ providers: [provideHttpClient(withXhr(), withInterceptors([jwtInterceptor])), provideHttpClientTesting()] });
     auth = TestBed.inject(AuthService); http = TestBed.inject(HttpTestingController);
     token = original;
     saved = localStorage.getItem(key);
@@ -124,7 +124,7 @@ describe('AuthService login ownership', () => {
     previous = localStorage.getItem(storageKey);
     localStorage.removeItem(storageKey);
     TestBed.configureTestingModule({
-      providers: [provideHttpClient(withInterceptors([jwtInterceptor])), provideHttpClientTesting()],
+      providers: [provideHttpClient(withXhr(), withInterceptors([jwtInterceptor])), provideHttpClientTesting()],
     });
     auth = TestBed.inject(AuthService);
     http = TestBed.inject(HttpTestingController);
@@ -211,7 +211,7 @@ describe('AuthService login ownership', () => {
     const registration = vi.spyOn(window, 'addEventListener');
     const removal = vi.spyOn(window, 'removeEventListener');
     TestBed.configureTestingModule({
-      providers: [provideHttpClient(withInterceptors([jwtInterceptor])), provideHttpClientTesting()],
+      providers: [provideHttpClient(withXhr(), withInterceptors([jwtInterceptor])), provideHttpClientTesting()],
     });
     auth = TestBed.inject(AuthService);
     http = TestBed.inject(HttpTestingController);

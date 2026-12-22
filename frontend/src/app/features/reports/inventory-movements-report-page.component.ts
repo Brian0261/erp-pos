@@ -1,5 +1,5 @@
 import { CommonModule } from "@angular/common";
-import { ChangeDetectorRef, inject, Component, OnInit } from "@angular/core";
+import { ChangeDetectorRef, inject, Component, OnInit, ChangeDetectionStrategy } from "@angular/core";
 import { FormBuilder, ReactiveFormsModule } from "@angular/forms";
 
 import { AuthService } from "../../core/auth/auth.service";
@@ -144,6 +144,7 @@ import { ReportsService } from "./data/reports.service";
       </section>
     </section>
   `,
+    changeDetection: ChangeDetectionStrategy.Eager,
     styles: [
         `
       .movements-actions {

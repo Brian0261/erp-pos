@@ -1,6 +1,6 @@
 import { injectSessionIntent } from "../../core/auth/session-intent";
 import { CommonModule } from "@angular/common";
-import { ChangeDetectorRef, Component, OnInit, inject } from "@angular/core";
+import { ChangeDetectorRef, Component, OnInit, inject, ChangeDetectionStrategy } from "@angular/core";
 import { ActivatedRoute, RouterLink } from "@angular/router";
 import { filtersFromContext, salesContext } from "../sales/sales-presentation";
 import { catchError, forkJoin, of } from "rxjs";
@@ -304,6 +304,7 @@ import { ConfirmDialogService } from "../../shared/dialogs/confirm-dialog.servic
       <p class="ui-alert ui-alert--error" role="alert">{{ errorMessage }}</p>
     }
   `,
+    changeDetection: ChangeDetectionStrategy.Eager,
     styles: [
         `
       .billing-document-detail-page {

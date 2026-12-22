@@ -2,7 +2,7 @@ import { coordinatedRequest } from '../../core/auth/testing/coordinated-request'
 import '../../core/auth/testing/csrf-contract';
 import { BOUND_AUTH_CREDENTIALS } from '../../core/auth/bound-auth-context';
 import { jwtInterceptor } from '../../core/interceptors/jwt.interceptor';
-import { HttpInterceptorFn, provideHttpClient, withInterceptors } from '@angular/common/http';
+import { HttpInterceptorFn, provideHttpClient, withInterceptors, withXhr } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { provideZonelessChangeDetection } from '@angular/core';
@@ -174,7 +174,7 @@ describe('S2 Reports dashboard ownership in Chromium', () => {
     };
     TestBed.configureTestingModule({
       imports: [ReportsDashboardPageComponent],
-      providers: [provideRouter([]), provideZonelessChangeDetection(), provideHttpClient(withInterceptors([keepLateResponse, jwtInterceptor])),
+      providers: [provideRouter([]), provideZonelessChangeDetection(), provideHttpClient(withXhr(), withInterceptors([keepLateResponse, jwtInterceptor])),
         provideHttpClientTesting()],
     });
     auth = TestBed.inject(AuthService);

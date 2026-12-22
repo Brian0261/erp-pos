@@ -3,7 +3,7 @@ import { commercialDateAt, COMMERCIAL_ZONE, formatCommercialDay, formatCommercia
 import { createBoundAuthContext } from "../../core/auth/bound-auth-context";
 import { HttpContext, HttpErrorResponse } from "@angular/common/http";
 import { CommonModule } from "@angular/common";
-import { ChangeDetectorRef, Component, DoCheck, HostListener, OnDestroy, OnInit } from "@angular/core";
+import { ChangeDetectorRef, Component, DoCheck, HostListener, OnDestroy, OnInit, ChangeDetectionStrategy } from "@angular/core";
 import { RouterLink } from "@angular/router";
 
 import { AuthService } from "../../core/auth/auth.service";
@@ -274,6 +274,7 @@ interface DashboardActivity {
 
     </section>
   `,
+    changeDetection: ChangeDetectionStrategy.Eager,
     styles: [
         `
       .dashboard-shell {

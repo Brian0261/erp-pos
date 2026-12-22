@@ -1,5 +1,5 @@
 import '../../core/auth/testing/csrf-contract';
-import { HttpInterceptorFn, provideHttpClient, withInterceptors } from "@angular/common/http";
+import { HttpInterceptorFn, provideHttpClient, withInterceptors, withXhr } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting, TestRequest } from "@angular/common/http/testing";
 import { TestBed } from "@angular/core/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -49,7 +49,7 @@ describe("S9 Outbox list ownership", () => {
     };
     TestBed.configureTestingModule({
       imports: [OutboxEventsPageComponent],
-      providers: [provideRouter([]), provideHttpClient(withInterceptors([edge, jwtInterceptor])), provideHttpClientTesting()],
+      providers: [provideRouter([]), provideHttpClient(withXhr(), withInterceptors([edge, jwtInterceptor])), provideHttpClientTesting()],
     });
     http = TestBed.inject(HttpTestingController);
     fixture = TestBed.createComponent(OutboxEventsPageComponent);

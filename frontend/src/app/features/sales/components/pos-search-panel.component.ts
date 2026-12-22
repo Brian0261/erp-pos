@@ -1,5 +1,5 @@
 import { CommonModule } from "@angular/common";
-import { Component, ElementRef, EventEmitter, Input, Output, ViewChild } from "@angular/core";
+import { Component, ElementRef, EventEmitter, Input, Output, ViewChild, ChangeDetectionStrategy } from "@angular/core";
 import { FormGroup, ReactiveFormsModule } from "@angular/forms";
 
 import { WarehouseResponse } from "../../inventory/data/inventory.models";
@@ -87,6 +87,7 @@ import { WarehouseResponse } from "../../inventory/data/inventory.models";
       </section>
     </form>
   `,
+    changeDetection: ChangeDetectionStrategy.Eager,
     styles: [`
 :host{display:block;min-width:0}.pos-command{display:grid;gap:.65rem;border:1px solid var(--color-border-default);border-radius:var(--radius-lg);padding:.75rem;background:var(--color-bg-surface)}
 .scan-card{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:.55rem}.scan-field{display:grid;gap:.45rem;min-width:0}.scan-label{font-size:.875rem;font-weight:600}.scan-input-wrap{position:relative;min-width:0}.scan-input{width:100%;min-width:0;min-height:44px;border:1px solid var(--color-border-strong,var(--color-border-default));border-radius:var(--radius-md);background:var(--color-bg-canvas);color:var(--color-text-primary);padding:.6rem 3rem .6rem .75rem;font-size:1rem;box-sizing:border-box;scroll-margin-block:5rem}

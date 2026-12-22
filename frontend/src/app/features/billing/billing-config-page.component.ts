@@ -1,5 +1,5 @@
 import { CommonModule } from "@angular/common";
-import { ChangeDetectorRef, Component, OnDestroy, OnInit, inject } from "@angular/core";
+import { ChangeDetectorRef, Component, OnDestroy, OnInit, inject, ChangeDetectionStrategy } from "@angular/core";
 import { FormBuilder, ReactiveFormsModule, Validators } from "@angular/forms";
 import { RouterLink } from "@angular/router";
 import { catchError, forkJoin, of } from "rxjs";
@@ -364,6 +364,7 @@ interface BillingProfileExtras {
       </section>
     }
   `,
+    changeDetection: ChangeDetectionStrategy.Eager,
     styles: [
         `
       .billing-config-page {

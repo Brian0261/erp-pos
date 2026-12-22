@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
-import { provideHttpClient } from "@angular/common/http";
+import { provideHttpClient, withXhr } from "@angular/common/http";
 import { TestBed } from "@angular/core/testing";
 import { createBoundAuthContext } from "../../../core/auth/bound-auth-context";
 import { PrepareSaleOperationRequest, SaleOperationsService } from "./sale-operations.service";
@@ -12,7 +12,7 @@ describe("A recovery REST transport", () => {
 
   beforeEach(() => {
     context = createBoundAuthContext("synthetic-operation-credential");
-    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    TestBed.configureTestingModule({ providers: [provideHttpClient(withXhr()), provideHttpClientTesting()] });
     operations = TestBed.inject(SaleOperationsService);
     http = TestBed.inject(HttpTestingController);
   });

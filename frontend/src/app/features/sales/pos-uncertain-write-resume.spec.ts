@@ -1,5 +1,5 @@
 import { coordinatedRequest } from "../../core/auth/testing/coordinated-request";
-import { HttpRequest, provideHttpClient, withInterceptors } from "@angular/common/http";
+import { HttpRequest, provideHttpClient, withInterceptors, withXhr } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
 import { provideZonelessChangeDetection } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
@@ -52,7 +52,7 @@ describe("POS legitimate resume after a lost sale response with the real session
     dispatched = [];
     await TestBed.configureTestingModule({ imports: [PosPageComponent], providers: [
       provideZonelessChangeDetection(), provideRouter([]),
-      provideHttpClient(withInterceptors([(request, next) => { dispatched.push(`${request.method} ${request.url}`); return next(request); }, jwtInterceptor])),
+      provideHttpClient(withXhr(), withInterceptors([(request, next) => { dispatched.push(`${request.method} ${request.url}`); return next(request); }, jwtInterceptor])),
       provideHttpClientTesting(),
       { provide: WarehouseService, useValue: { list: () => of([{ id: 1, code: "QA", name: "Synthetic", active: true }]) } },
       { provide: CashRegisterService, useValue: { current: () => of({ id: 7, status: "OPEN" }) } },

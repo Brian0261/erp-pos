@@ -471,6 +471,39 @@ Lee estructuras (grafo del lockfile, configuración, etapas de Docker, órdenes 
 
 **Rollback:** retirar los dos archivos `tar-exposure*` y revertir la documentación; no hay estado ni configuración que restaurar.
 
+### 5.19 B6c — adopción de Angular 22 (2026-12-22, local)
+
+Validado sobre `698f3c59` antes de publicar. Angular 21.2 → 22.3.4, Angular CLI 21.2 → 22.3.2 con `@angular/build`, TypeScript 6.0 y Vite 8.3.8; Node 22.23.4 y pnpm 12.19.0 no cambian. Las versiones adoptadas son las últimas de su línea, no están retiradas y llevan firma del registro.
+
+| Tipo de cambio | Contenido |
+| --- | --- |
+| Migraciones oficiales | `ChangeDetectionStrategy.Eager` explícito en componentes y dobles de prueba (Angular 22 pasa a `OnPush` por defecto), `withXhr()` en `main.ts` (el transporte por defecto pasa a `fetch`) y ajustes de `tsconfig.app.json` y `tsconfig.spec.json` |
+| Dependencias | `package.json` y lockfile: 1008 → 667 paquetes distintos; `tar`, `pacote` y `node-gyp` ya no están |
+| Configuración | compiladores de `@angular/build` en `angular.json`; `baseUrl` retirado de `tsconfig.json` (TypeScript 6 lo rechaza); en `pnpm-workspace.yaml` solo queda la versión fijada de `ws` |
+| Ajustes manuales | (1) `checkNoChanges` retirado de un doble de `ChangeDetectorRef`, porque la interfaz ya no lo declara; (2) estrategia `Eager` en la página de limpieza de productos, que la migración omitió por compilarse solo desde la entrada de QA; (3) `withXhr()` en esa entrada, para probar con el mismo transporte que producción |
+| Controles | `tar-exposure` considera regresión cualquier `tar` afectado que vuelva y exige la versión corregida de `ws` (8.23.0) |
+| Comportamiento | sin cambios intencionales: ningún componente pasa a `OnPush` y no hay funciones ni pantallas nuevas |
+
+| Verificación | Resultado |
+| --- | --- |
+| Instalación congelada | PASS; dos dependencias opcionales `@emnapi/*` sin satisfacer, sin efecto en la compilación |
+| Compilaciones de producción y desarrollo | PASS; la de producción es reproducible (13 archivos idénticos en dos pasadas) |
+| Vitest | 68 archivos, 1406/1406; mismas identidades y resultados que con Angular 21 |
+| `qa:selftest` | Linux 314/314; Windows 240 en verde y 66 omitidas (exigen Linux); las 312 anteriores se conservan y se añaden 2 |
+| Foco crítico y foco completo (Playwright, imagen Linux de QA) | 52/52 y 264/264 |
+| E2E de comprobantes y nota interna | 6/6 y 6/6 |
+| Nginx: cabeceras y configuración productiva (CSP, TLS, sin root) | 38/38 y 46/46 |
+| Gates Auth y Commercial | 5/36/19 y 12/12, con limpieza |
+| Imagen productiva | se construye, `USER 101:101`; 0 HIGH/CRITICAL |
+| Escaneo local (Trivy fijado, base del 2026-12-22) | lockfile completo: **21 → 0** HIGH/CRITICAL (todas de `tar`) con la misma base; lockfile de producción 0 → 0. Quedan 5 MEDIUM y 2 LOW, solo en herramientas de desarrollo |
+| Secretos en los archivos modificados | 0 |
+
+**Límites:** resultados locales, no CI. El navegador automatizado no sustituye la validación en las cajas, impresoras y lectores reales (P5). A-14 no cambia de estado: los hallazgos restantes son de la imagen PostgreSQL.
+
+**CI oficial de B6b (`698f3c59`, 2026-12-22):** `ci` (run 51119075095) y Qodana (run 51119075183) en verde: backend 1419, Vitest 68 archivos y 1406 pruebas, foco crítico 52, Auth (5/36/19) y Commercial (12/12) sin pérdidas. `security-scan` (run 51119075097): `FAIL_POLICY` con **96 filas bloqueantes (1 CRITICAL, 95 HIGH)**: PostgreSQL 75, lockfile completo 21, resto 0. Las 8 filas añadidas están en la imagen PostgreSQL y coinciden por totales con los dos avisos previstos en §5.18; la CI solo publica agregados.
+
+**Rollback:** revertir el commit de B6c y reinstalar con el lockfile congelado; no hay estado, datos ni migraciones implicados.
+
 ## Hallazgos de la QA
 
 | ID | Hallazgo | Severidad | Tratamiento |

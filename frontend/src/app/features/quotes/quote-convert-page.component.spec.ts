@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mocked } from "vitest";
-import { HttpErrorResponse, provideHttpClient } from "@angular/common/http";
+import { HttpErrorResponse, provideHttpClient, withXhr } from "@angular/common/http";
 import { provideHttpClientTesting, HttpTestingController } from "@angular/common/http/testing";
 import { provideZonelessChangeDetection } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
@@ -54,7 +54,7 @@ describe("P1-B quote confirmation and recovery", () => {
     confirm.confirm.mockReturnValue(Promise.resolve(true));
     operations = createOperationDouble();
     await TestBed.configureTestingModule({ imports: [QuoteConvertPageComponent], providers: [
-      provideZonelessChangeDetection(), provideRouter([]), provideHttpClient(), provideHttpClientTesting(),
+      provideZonelessChangeDetection(), provideRouter([]), provideHttpClient(withXhr()), provideHttpClientTesting(),
       { provide: ActivatedRoute, useValue: { snapshot: { paramMap: { get: () => "9" } } } },
       { provide: QuoteService, useValue: quotes }, { provide: PosService, useValue: pos },
       { provide: ProductService, useValue: { list: () => of({ content: [] }) } },

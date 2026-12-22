@@ -1,5 +1,5 @@
 import { CommonModule } from "@angular/common";
-import { ChangeDetectorRef, Component, DoCheck, ElementRef, HostListener, OnDestroy, OnInit, afterEveryRender, effect, inject, untracked } from "@angular/core";
+import { ChangeDetectorRef, Component, DoCheck, ElementRef, HostListener, OnDestroy, OnInit, afterEveryRender, effect, inject, untracked, ChangeDetectionStrategy } from "@angular/core";
 import {
   NavigationEnd,
   Router,
@@ -544,6 +544,7 @@ const ROLES_ECOMMERCE_ADMIN: AppRole[] = ["ADMIN", "SUPERVISOR"];
       <app-confirm-dialog></app-confirm-dialog>
     </div>
   `,
+    changeDetection: ChangeDetectionStrategy.Eager,
     styles: [
         `
       .layout-shell {

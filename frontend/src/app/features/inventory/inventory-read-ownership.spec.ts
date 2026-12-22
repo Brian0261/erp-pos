@@ -1,5 +1,5 @@
 import { AuthService } from "../../core/auth/auth.service";
-import { HttpInterceptorFn, provideHttpClient, withInterceptors } from '@angular/common/http';
+import { HttpInterceptorFn, provideHttpClient, withInterceptors, withXhr } from '@angular/common/http';
 import { HttpTestingController, TestRequest, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Type, provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
@@ -76,7 +76,7 @@ function setup() {
     };
     TestBed.configureTestingModule({
       providers: [provideZonelessChangeDetection(), provideRouter(routes),
-        provideHttpClient(withInterceptors([boundary, jwtInterceptor, noWrite])), provideHttpClientTesting()],
+        provideHttpClient(withXhr(), withInterceptors([boundary, jwtInterceptor, noWrite])), provideHttpClientTesting()],
     });
     http = TestBed.inject(HttpTestingController);
   });

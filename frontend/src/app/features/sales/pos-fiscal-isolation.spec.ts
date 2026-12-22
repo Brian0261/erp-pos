@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { provideHttpClient } from "@angular/common/http";
+import { provideHttpClient, withXhr } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
 import { provideZonelessChangeDetection } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
@@ -36,7 +36,7 @@ describe("COMM-RECOVERY-2 POS never offers integrated fiscal issuance without th
     sessionStorage.removeItem("erp_pos_sales_draft_v1");
     operations = createOperationDouble();
     capability = createFiscalIssuanceDouble(initial);
-    await TestBed.configureTestingModule({ imports: [PosPageComponent], providers: [provideZonelessChangeDetection(), provideRouter([]), provideHttpClient(), provideHttpClientTesting(),
+    await TestBed.configureTestingModule({ imports: [PosPageComponent], providers: [provideZonelessChangeDetection(), provideRouter([]), provideHttpClient(withXhr()), provideHttpClientTesting(),
       { provide: FiscalIssuanceService, useValue: capability },
       { provide: AuthService, useValue: createAuthDouble({ credentialChanges$: EMPTY, getSessionId: () => "synthetic-pos-fiscal",
         me: () => of({ id: "synthetic-owner", username: "qa", email: "synthetic-owner@example.invalid", roles: ["CAJERO"] }) }) },

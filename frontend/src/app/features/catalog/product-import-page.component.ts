@@ -1,5 +1,5 @@
 import { CommonModule } from "@angular/common";
-import { ChangeDetectorRef, inject, Component } from "@angular/core";
+import { ChangeDetectorRef, inject, Component, ChangeDetectionStrategy } from "@angular/core";
 import { RouterLink } from "@angular/router";
 
 import {
@@ -314,6 +314,7 @@ import { ProductImportService } from "./data/product-import.service";
 
     </section>
 `,
+    changeDetection: ChangeDetectionStrategy.Eager,
     styles: [
         `
       .import-page {

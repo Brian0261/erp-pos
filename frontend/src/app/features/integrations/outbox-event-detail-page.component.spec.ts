@@ -1,5 +1,5 @@
 import '../../core/auth/testing/csrf-contract';
-import { HttpInterceptorFn, provideHttpClient, withInterceptors } from "@angular/common/http";
+import { HttpInterceptorFn, provideHttpClient, withInterceptors, withXhr } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting, TestRequest } from "@angular/common/http/testing";
 import { TestBed } from "@angular/core/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -7,7 +7,7 @@ import { AuthService } from "../../core/auth/auth.service";
 import { BOUND_AUTH_CREDENTIALS } from "../../core/auth/bound-auth-context";
 import { jwtInterceptor } from "../../core/interceptors/jwt.interceptor";
 import { OutboxEventResponse } from "./data/outbox.models";
-import { Component } from "@angular/core";
+import { Component, ChangeDetectionStrategy } from "@angular/core";
 import { provideRouter } from "@angular/router";
 import { RouterTestingHarness } from "@angular/router/testing";
 import { OutboxEventDetailPageComponent } from "./outbox-event-detail-page.component";
@@ -32,7 +32,8 @@ function assertOwner(request: TestRequest): void {
   expect(request.request.headers.get('X-Inktoy-Session') === owner).toBe(true);
 }
 
-@Component({ template: "<p>Outside Outbox</p>" })
+@Component({ changeDetection: ChangeDetectionStrategy.Eager,
+ template: "<p>Outside Outbox</p>" })
 class OutsidePage {}
 
 describe("S9 Outbox detail ownership", () => {
@@ -55,7 +56,7 @@ describe("S9 Outbox detail ownership", () => {
           { path: "integraciones/eventos/:id", component: OutboxEventDetailPageComponent },
           { path: "outside", component: OutsidePage },
         ]),
-        provideHttpClient(withInterceptors([edge, jwtInterceptor])),
+        provideHttpClient(withXhr(), withInterceptors([edge, jwtInterceptor])),
         provideHttpClientTesting(),
       ],
     });

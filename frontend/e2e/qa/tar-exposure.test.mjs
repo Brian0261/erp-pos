@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { EVALUATED_CHAIN, evaluateTarExposure, isAffectedTar, loadTarSources, parseLockGraph, parseMaps, scriptUsage, shellCommands, TAR_FIXED_FROM, workflowScripts } from './tar-exposure.mjs';
+import { EVALUATED_CHAIN, evaluateTarExposure, isAffectedTar, loadTarSources, parseLockGraph, parseMaps, scriptUsage, shellCommands, TAR_FIXED_FROM, VERSION_FLOORS, workflowScripts } from './tar-exposure.mjs';
 
 // PREPROD-GATE-1 P1 (B6b). Pruebas ESTATICAS (sin red, Docker ni navegador) del control sobre el paquete npm `tar`.
 // Un resultado verde significa «las condiciones evaluadas siguen vigentes», NO «no hay vulnerabilidad»: los avisos siguen abiertos en el escaneo.
@@ -20,7 +20,13 @@ function replaceOnce(text, from, to) {
 const withText = (group, path, change) => ({ ...sources, [group]: { ...sources[group], [path]: change(sources[group][path]) } });
 const withScripts = extra => ({ ...sources, packageJson: { ...sources.packageJson, scripts: { ...sources.packageJson.scripts, ...extra } } });
 const withWorkspace = change => ({ ...sources, workspace: change(sources.workspace) });
-const added = mutated => evaluateTarExposure(mutated).findings.filter(finding => !current.findings.includes(finding));
+// Cadena de Angular 21 que evaluo B6b. El repositorio ya no la acepta (EVALUATED_CHAIN esta vacia): aqui solo sirve de cadena aceptada sintetica
+// para seguir probando las reglas que dependen de un `tar` afectado.
+const ANGULAR_21_CHAIN = [
+  '(devDependencies) > @angular/cli@21.2.29', '@angular/cli@21.2.29 > pacote@21.5.1', 'pacote@21.5.1 > tar@7.5.24',
+  'pacote@21.5.1 > @npmcli/run-script@10.0.4', '@npmcli/run-script@10.0.4 > node-gyp@12.4.0', 'node-gyp@12.4.0 > tar@7.5.24',
+];
+const added = mutated => evaluateTarExposure(mutated, ANGULAR_21_CHAIN).findings.filter(finding => !current.findings.includes(finding));
 const expectOnly = (mutated, ...expected) => assert.deepEqual(added(mutated).sort(), expected.sort());
 
 // Lockfile sintetico minimo: permite cambiar el grafo sin depender de las versiones de Angular que haya en cada momento.
@@ -47,8 +53,15 @@ describe('PREPROD-GATE-1 P1 (B6b): npm `tar` exposure conditions', () => {
   });
 
   it('the synthetic lockfile of these tests reproduces the evaluated chain', () => {
-    const synthetic = withLock({ nodes: evaluatedNodes() }); const { state, chain } = evaluateTarExposure(synthetic);
-    assert.deepEqual([state, added(synthetic), [...chain].sort()], ['affected', [], [...EVALUATED_CHAIN].sort()]);
+    const synthetic = withLock({ nodes: evaluatedNodes() }); const { state, chain } = evaluateTarExposure(synthetic, ANGULAR_21_CHAIN);
+    assert.deepEqual([state, added(synthetic), [...chain].sort()], ['affected', [], [...ANGULAR_21_CHAIN].sort()]);
+  });
+
+  it('the repository no longer resolves `tar`, `pacote` or `node-gyp`, and bringing back the Angular 21 chain is a regression', () => {
+    const names = [...parseLockGraph(sources.lockfile).edges.keys()].map(key => /^(?:@[^/]+\/)?[^@]+/.exec(key)[0]);
+    assert.deepEqual([current.state, names.filter(name => ['tar', 'pacote', 'node-gyp'].includes(name)), EVALUATED_CHAIN], ['absent', [], []]);
+    const findings = evaluateTarExposure(withLock({ nodes: evaluatedNodes() })).findings.filter(finding => finding.includes('CHAIN_NOT_EVALUATED'));
+    assert.deepEqual(findings.sort(), ANGULAR_21_CHAIN.map(edge => `${LOCK}: CHAIN_NOT_EVALUATED:${edge}`).sort());
   });
 
   it('the fixed floor is compared by version, not by text', () => {
@@ -84,6 +97,14 @@ describe('dependencies', () => {
     for (const [options, state] of [[removed, 'absent'], [{ nodes: evaluatedNodes('8.1.12') }, 'corrected'], [{ nodes: partial }, 'affected']]) {
       assert.deepEqual([evaluateTarExposure(withLock(options)).state, added(withLock(options))], [state, []]);
     }
+  });
+
+  it('a package held by an override cannot fall below its corrected version', () => {
+    const ws = [...parseLockGraph(sources.lockfile).edges.keys()].filter(key => /^ws@/.test(key));
+    assert.ok(ws.length > 0 && sources.workspace.includes(`'ws@8': '${VERSION_FLOORS.ws}'`), 'the override and its floor must match while `ws` is resolved');
+    const nodes = version => ({ 'rxjs@7.8.1': {}, 'other@1.0.0': { ws: version }, [`ws@${version}`]: {} });
+    for (const version of ['7.5.13', '8.9.0', '8.21.3']) expectOnly(withLock({ devDependencies: { other: '1.0.0' }, nodes: nodes(version) }), `${LOCK}: VERSION_BELOW_FLOOR:ws@${version}`);
+    for (const version of [VERSION_FLOORS.ws, '8.100.0', '9.0.0']) expectOnly(withLock({ devDependencies: { other: '1.0.0' }, nodes: nodes(version) }));
   });
 
   it('packages must come from the registry with their integrity, and `tar` cannot arrive bundled', () => {

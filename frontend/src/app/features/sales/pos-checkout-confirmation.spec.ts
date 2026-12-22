@@ -1,5 +1,5 @@
 import { describe, expect, it, beforeEach, afterEach, vi, type Mocked } from "vitest";
-import { HttpContext, HttpErrorResponse, provideHttpClient, withInterceptors } from "@angular/common/http";
+import { HttpContext, HttpErrorResponse, provideHttpClient, withInterceptors, withXhr } from "@angular/common/http";
 import { provideHttpClientTesting, HttpTestingController } from "@angular/common/http/testing";
 import { provideZonelessChangeDetection } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
@@ -127,7 +127,7 @@ describe("P1-B immutable checkout and recovery", () => {
     documents.createFromSale.mockReturnValue(rejection(504)); documents.listBySaleId.mockReturnValue(of([]));
     operations = createOperationDouble();
     await TestBed.configureTestingModule({ imports: [PosPageComponent], providers: [
-      provideZonelessChangeDetection(), provideRouter([]), provideHttpClient(), provideHttpClientTesting(), fiscalIssuanceProvider(),
+      provideZonelessChangeDetection(), provideRouter([]), provideHttpClient(withXhr()), provideHttpClientTesting(), fiscalIssuanceProvider(),
       { provide: AuthService, useValue: createAuthDouble({ credentialChanges$: EMPTY, getSessionId: () => "synthetic-session", me: () => of({ id: "qa-checkout", username: "qa", email: "qa-checkout@example.invalid", roles: ["CAJERO"] }) }) },
       { provide: WarehouseService, useValue: { list: () => of([{ id: 1, code: "QA", name: "Synthetic", active: true }]) } },
       { provide: CashRegisterService, useValue: { current: () => of({ id: 7, status: "OPEN" }) } },
@@ -766,7 +766,7 @@ describe("P1-B POS authentication binding with the real HTTP interceptor", () =>
   beforeEach(async () => {
     sessionStorage.removeItem("erp_pos_sales_draft_v1"); token = firstToken;
     await TestBed.configureTestingModule({ imports: [PosPageComponent], providers: [
-      provideZonelessChangeDetection(), provideRouter([]), provideHttpClient(withInterceptors([jwtInterceptor])), provideHttpClientTesting(), fiscalIssuanceProvider(),
+      provideZonelessChangeDetection(), provideRouter([]), provideHttpClient(withXhr(), withInterceptors([jwtInterceptor])), provideHttpClientTesting(), fiscalIssuanceProvider(),
       { provide: WarehouseService, useValue: { list: () => of([{ id: 1, code: "QA", name: "Synthetic", active: true }]) } },
       { provide: CashRegisterService, useValue: { current: () => of({ id: 7, status: "OPEN" }) } },
       { provide: BillingSeriesService, useValue: { list: () => of([]) } },

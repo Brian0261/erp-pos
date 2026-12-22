@@ -20,17 +20,16 @@ const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..');
 export const TAR_FIXED_FROM = '8.1.9';
 
 /**
- * Cadena evaluada: cada arista por la que hoy se llega a un `tar` afectado. Una arista nueva (otro importador u otra version) exige volver a medir
- * que herramientas cargan `tar` y actualizar esta lista; que desaparezcan aristas no bloquea.
+ * Cadena evaluada: aristas aceptadas hacia un `tar` afectado. Vacia desde B6c: Angular 22 retiro `tar`, `pacote` y `node-gyp` del grafo, asi que
+ * cualquier `tar` afectado que vuelva a entrar es una regresion. Aceptar una arista exige medir antes que herramientas lo cargan.
  */
-export const EVALUATED_CHAIN = [
-  '(devDependencies) > @angular/cli@21.2.29',
-  '@angular/cli@21.2.29 > pacote@21.5.1',
-  'pacote@21.5.1 > tar@7.5.24',
-  'pacote@21.5.1 > @npmcli/run-script@10.0.4',
-  '@npmcli/run-script@10.0.4 > node-gyp@12.4.0',
-  'node-gyp@12.4.0 > tar@7.5.24',
-];
+export const EVALUATED_CHAIN = [];
+
+/**
+ * Primera version sin aviso HIGH/CRITICAL de los paquetes que el toolchain volveria a traer afectados si se retirara su override. Ninguna version
+ * resuelta puede quedar por debajo (`ws`: CVE-2026-140009; sin el override de `pnpm-workspace.yaml` entra 8.21.3). No sustituye al escaner.
+ */
+export const VERSION_FLOORS = { ws: '8.23.0' };
 
 /** Ordenes de Angular CLI medidas sin cargar `tar`. `add`, `update`, `new` y cualquier otra no estan evaluadas. */
 export const EVALUATED_NG_COMMANDS = ['build', 'serve', 'test'];
@@ -96,12 +95,13 @@ const bare = key => key.replace(/\(.*$/, '');
 const nameOf = key => /^(?:@[^/]+\/)?[^@]+/.exec(key)[0];
 const versionOf = key => bare(key).slice(nameOf(key).length + 1);
 
-export function isAffectedTar(version) {
+function isBelow(version, floor) {
   const parts = value => (/^(\d+)\.(\d+)\.(\d+)$/.exec(value) ?? fail('TAR_VERSION_UNREADABLE')).slice(1).map(Number);
-  const [have, want] = [parts(version), parts(TAR_FIXED_FROM)];
+  const [have, want] = [parts(version), parts(floor)];
   const index = have.findIndex((value, i) => value !== want[i]);
   return index >= 0 && have[index] < want[index];
 }
+export const isAffectedTar = version => isBelow(version, TAR_FIXED_FROM);
 
 /** Grafo resuelto: aristas `desde > hasta` e importadores separados en produccion y desarrollo. */
 export function parseLockGraph(text) {
@@ -281,7 +281,7 @@ const variableFindings = pairs => pairs.filter(([name, value]) => {
 const assignment = word => { const at = word.indexOf('='); return at < 0 ? [word, ''] : [word.slice(0, at), word.slice(at + 1)]; };
 
 /** `state`: `absent` (sin tar), `corrected` (solo versiones corregidas) o `affected`. `findings`: vacio si las condiciones evaluadas se mantienen. */
-export function evaluateTarExposure(sources) {
+export function evaluateTarExposure(sources, evaluatedChain = EVALUATED_CHAIN) {
   const findings = []; const add = (where, codes) => { for (const code of codes) findings.push(`${where}: ${code}`); };
   const graph = parseLockGraph(sources.lockfile); const { scripts = {} } = sources.packageJson;
   const tars = [...graph.edges.keys()].filter(key => nameOf(key) === 'tar');
@@ -291,7 +291,8 @@ export function evaluateTarExposure(sources) {
   const lock = 'frontend/pnpm-lock.yaml';
   add(lock, [...reachable(graph.edges, graph.production)].filter(key => nameOf(key) === 'tar').map(key => `TAR_IN_PRODUCTION_DEPENDENCIES:${bare(key)}`));
   const chain = affected ? chainTo(graph, affectedTars) : [];
-  add(lock, chain.filter(edge => !EVALUATED_CHAIN.includes(edge)).map(edge => `CHAIN_NOT_EVALUATED:${edge}`));
+  add(lock, chain.filter(edge => !evaluatedChain.includes(edge)).map(edge => `CHAIN_NOT_EVALUATED:${edge}`));
+  add(lock, [...graph.edges.keys()].filter(key => Object.hasOwn(VERSION_FLOORS, nameOf(key)) && isBelow(versionOf(key), VERSION_FLOORS[nameOf(key)])).map(key => `VERSION_BELOW_FLOOR:${bare(key)}`));
   for (const [key, node] of Object.entries(graph.packages)) {
     if (!/^\{integrity: sha512-[A-Za-z0-9+/]{86}==\}$/.test(node.resolution ?? '')) add(lock, [`PACKAGE_WITHOUT_REGISTRY_INTEGRITY:${key}`]);
     if (/\btar\b/.test(JSON.stringify(node.bundledDependencies ?? ''))) add(lock, [`TAR_BUNDLED:${key}`]);
