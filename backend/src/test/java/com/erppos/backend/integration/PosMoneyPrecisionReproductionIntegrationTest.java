@@ -248,7 +248,7 @@ class PosMoneyPrecisionReproductionIntegrationTest extends AbstractHttpIntegrati
         var before = snapshot(f);
         mockMvc.perform(post("/api/v1/cash-registers/{id}/close", f.cash())
                 .with(session(f.token())).contentType(MediaType.APPLICATION_JSON)
-                .content("{\"countedAmount\":0.001}")).andExpect(status().isUnprocessableEntity());
+                .content("{\"countedAmount\":0.001}")).andExpect(status().isUnprocessableContent());
         assertEquals(before, snapshot(f));
         ensureNoOpenCash(f.token());
         assertEquals(0, jdbc.queryForObject("""
@@ -261,7 +261,7 @@ class PosMoneyPrecisionReproductionIntegrationTest extends AbstractHttpIntegrati
         var sessionsBeforeOpen = jdbc.queryForList(sessionsQuery);
         mockMvc.perform(post("/api/v1/cash-registers/open").with(session(f.token()))
                 .contentType(MediaType.APPLICATION_JSON).content("{\"openingAmount\":0.001}"))
-                .andExpect(status().isUnprocessableEntity());
+                .andExpect(status().isUnprocessableContent());
         assertEquals(sessionsBeforeOpen, jdbc.queryForList(sessionsQuery),
                 "Rejected opening must leave existing cash sessions unchanged and create none");
     }

@@ -66,7 +66,7 @@ class CategoryIntegrationTest extends AbstractHttpIntegrationTest {
                         .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(updatePayload.toString()))
-                .andExpect(status().isUnprocessableEntity());
+                .andExpect(status().isUnprocessableContent());
 
         ObjectNode statusPayload = objectMapper.createObjectNode();
         statusPayload.put("active", false);
@@ -75,6 +75,6 @@ class CategoryIntegrationTest extends AbstractHttpIntegrationTest {
                         .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(statusPayload.toString()))
-                .andExpect(status().isUnprocessableEntity());
+                .andExpect(status().isUnprocessableContent());
     }
 }

@@ -94,7 +94,7 @@ abstract class CleanupHarness extends HttpFixtureSupport {
     @RestControllerAdvice @TestComponent @Order(-15)
     static class Advice {
         @ExceptionHandler(CleanupBusinessRuleException.class)
-        @ResponseStatus(org.springframework.http.HttpStatus.UNPROCESSABLE_ENTITY)
+        @ResponseStatus(org.springframework.http.HttpStatus.UNPROCESSABLE_CONTENT)
         Map<String,String> reason(CleanupBusinessRuleException ex) { return Map.of("message",ex.getMessage()); }
     }
 

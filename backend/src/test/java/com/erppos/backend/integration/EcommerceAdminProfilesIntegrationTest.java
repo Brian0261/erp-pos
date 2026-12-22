@@ -378,7 +378,7 @@ class EcommerceAdminProfilesIntegrationTest extends AbstractHttpIntegrationTest 
         mockMvc.perform(post("/api/v1/ecommerce-admin/products/{productId}/publish", productId)
                         .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON))
-                .andExpect(status().isUnprocessableEntity());
+                .andExpect(status().isUnprocessableContent());
     }
 
     @Test

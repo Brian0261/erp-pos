@@ -284,7 +284,7 @@ class ProductCleanupPreviewIntegrationTest extends CleanupHarness {
                         .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(executePayload(adminToken, productId, "ELIMINAR PRUEBAS").toString()))
-                .andExpect(status().isUnprocessableEntity())
+                .andExpect(status().isUnprocessableContent())
                 .andExpect(jsonPath("$.message").exists());
 
         Long remaining = jdbcTemplate.queryForObject("select count(*) from products where id = ?", Long.class, productId);
@@ -306,7 +306,7 @@ class ProductCleanupPreviewIntegrationTest extends CleanupHarness {
                         .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(executePayload(adminToken, productId, "BORRAR").toString()))
-                .andExpect(status().isUnprocessableEntity())
+                .andExpect(status().isUnprocessableContent())
                 .andExpect(jsonPath("$.message").value("confirmationText must be exactly ELIMINAR PRUEBAS"));
 
         assertEquals(before, snapshotCounts());
@@ -397,7 +397,7 @@ class ProductCleanupPreviewIntegrationTest extends CleanupHarness {
                         .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload.toString()))
-                .andExpect(status().isUnprocessableEntity())
+                .andExpect(status().isUnprocessableContent())
                 .andExpect(jsonPath("$.message").value("At least one productId or sku is required"));
     }
 
@@ -410,7 +410,7 @@ class ProductCleanupPreviewIntegrationTest extends CleanupHarness {
                         .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(executePayload(adminToken, 999999L, "ELIMINAR PRUEBAS").toString()))
-                .andExpect(status().isUnprocessableEntity())
+                .andExpect(status().isUnprocessableContent())
                 .andExpect(jsonPath("$.message").value("Some requested products were not found in the catalog. No matching products were found for the requested identifiers."));
 
         assertEquals(before, snapshotCounts());
@@ -437,7 +437,7 @@ class ProductCleanupPreviewIntegrationTest extends CleanupHarness {
                         .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(executePayload(adminToken, targetProductId, "ELIMINAR PRUEBAS").toString()))
-                .andExpect(status().isUnprocessableEntity())
+                .andExpect(status().isUnprocessableContent())
                 .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("mixed sale")));
 
         assertEquals(before, snapshotCounts());
@@ -464,7 +464,7 @@ class ProductCleanupPreviewIntegrationTest extends CleanupHarness {
                         .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(executePayload(adminToken, targetProductId, "ELIMINAR PRUEBAS").toString()))
-                .andExpect(status().isUnprocessableEntity())
+                .andExpect(status().isUnprocessableContent())
                 .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("mixed purchase order")));
 
         assertEquals(before, snapshotCounts());
@@ -495,7 +495,7 @@ class ProductCleanupPreviewIntegrationTest extends CleanupHarness {
                         .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(executePayload(adminToken, targetProductId, "ELIMINAR PRUEBAS").toString()))
-                .andExpect(status().isUnprocessableEntity())
+                .andExpect(status().isUnprocessableContent())
                 .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("mixed purchase receipt")));
 
         assertEquals(before, snapshotCounts());
@@ -518,7 +518,7 @@ class ProductCleanupPreviewIntegrationTest extends CleanupHarness {
                         .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(executePayload(adminToken, productId, "ELIMINAR PRUEBAS").toString()))
-                .andExpect(status().isUnprocessableEntity())
+                .andExpect(status().isUnprocessableContent())
                 .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("electronic document")));
 
         assertEquals(before, snapshotCounts());

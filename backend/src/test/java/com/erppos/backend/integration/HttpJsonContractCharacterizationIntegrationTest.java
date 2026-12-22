@@ -36,7 +36,7 @@ import tools.jackson.databind.node.ObjectNode;
  * <p>Las formas esperadas son literales (observadas en la linea 3.5.16 con datos sinteticos). No se congela el ORDEN
  * de las propiedades de las respuestas (no es contrato de cliente); si importa, lo cubre
  * {@link OperationProtocolContractIntegrationTest} (hash de intencion). Para B5b la unica adaptacion mecanica
- * prevista es el paquete de {@code JsonNode} ({@code tools.jackson.databind} a {@code tools.jackson.databind}) y los
+ * prevista es el paquete de {@code JsonNode} ({@code com.fasterxml.jackson.databind} a {@code tools.jackson.databind}) y los
  * nombres de recorrido ({@code fields()} a {@code properties()}).
  *
  * <p>HALLAZGOS PREEXISTENTES congelados tal cual (NO se corrigen en B5a; reportados fuera de alcance): varios errores

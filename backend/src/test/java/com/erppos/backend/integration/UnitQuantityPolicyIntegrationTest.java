@@ -38,7 +38,7 @@ class UnitQuantityPolicyIntegrationTest extends AbstractHttpIntegrationTest {
                 .contentType(MediaType.APPLICATION_JSON).content(payload.toString())).andExpect(status().isBadRequest());
         payload.put("quantityPolicy", "LEGACY_UNCLASSIFIED");
         mockMvc.perform(post("/api/v1/units").with(session(token))
-                .contentType(MediaType.APPLICATION_JSON).content(payload.toString())).andExpect(status().isUnprocessableEntity());
+                .contentType(MediaType.APPLICATION_JSON).content(payload.toString())).andExpect(status().isUnprocessableContent());
         payload.put("quantityPolicy", "DECIMAL_2");
         MvcResult result = mockMvc.perform(post("/api/v1/units").with(session(token))
                 .contentType(MediaType.APPLICATION_JSON).content(payload.toString())).andExpect(status().isCreated()).andReturn();
@@ -53,7 +53,7 @@ class UnitQuantityPolicyIntegrationTest extends AbstractHttpIntegrationTest {
         }
         payload.put("quantityPolicy", "LEGACY_UNCLASSIFIED");
         mockMvc.perform(put("/api/v1/units/{id}", id).with(session(token))
-                .contentType(MediaType.APPLICATION_JSON).content(payload.toString())).andExpect(status().isUnprocessableEntity());
+                .contentType(MediaType.APPLICATION_JSON).content(payload.toString())).andExpect(status().isUnprocessableContent());
         assertEquals("DECIMAL_2", jdbc.queryForObject("SELECT quantity_policy FROM units WHERE id=?", String.class, id));
         String cashier = login(CAJERO_EMAIL, CAJERO_PASSWORD);
         mockMvc.perform(put("/api/v1/units/{id}", id).with(session(cashier))

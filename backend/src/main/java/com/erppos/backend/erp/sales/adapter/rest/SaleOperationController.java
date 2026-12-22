@@ -29,7 +29,7 @@ public class SaleOperationController {
         var outcome = useCase.prepare(new PrepareSaleOperationCommand(r.protocolVersion(),
                 r.origin(),r.operationId(),command,r.quoteId(),quote,r.receiptIntent()));
         if (outcome instanceof SaleOperationPreparationResult.Rejected rejected)
-            return ResponseEntity.unprocessableEntity().header("Cache-Control", "no-store")
+            return ResponseEntity.unprocessableContent().header("Cache-Control", "no-store")
                     .body(SalePreparationRejectedResponse.from(rejected));
         var durable = (SaleOperationPreparationResult.Durable) outcome;
         return ResponseEntity.created(java.net.URI.create("/api/v1/sales/operations/"+r.operationId()))

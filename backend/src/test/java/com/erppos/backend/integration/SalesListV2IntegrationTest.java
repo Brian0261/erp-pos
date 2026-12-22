@@ -244,7 +244,7 @@ class SalesListV2IntegrationTest {
         http.perform(request(warehouseUser, URL)).andExpect(status().isForbidden());
         http.perform(get(URL).with(user("unresolved").roles("ADMIN"))).andExpect(status().isForbidden());
         assertTrue(listQueries().isEmpty());
-        http.perform(request(cashierA, "/api/v1/sales/" + cashierBSale)).andExpect(status().isUnprocessableEntity());
+        http.perform(request(cashierA, "/api/v1/sales/" + cashierBSale)).andExpect(status().isUnprocessableContent());
     }
 
     @ParameterizedTest
@@ -271,9 +271,9 @@ class SalesListV2IntegrationTest {
                 .andExpect(status().isBadRequest());
         http.perform(request(admin, URL).param("page", "0", "1")).andExpect(status().isBadRequest());
         http.perform(request(admin, URL).param("from", "2031-02-02").param("to", "2031-02-01"))
-                .andExpect(status().isUnprocessableEntity());
+                .andExpect(status().isUnprocessableContent());
         http.perform(request(admin, URL).param("hasElectronicDocument", "false").param("documentStatus", "SENT"))
-                .andExpect(status().isUnprocessableEntity());
+                .andExpect(status().isUnprocessableContent());
         assertTrue(listQueries().isEmpty());
     }
 

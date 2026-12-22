@@ -57,7 +57,7 @@ class BtRulesIntegrationTest extends AbstractHttpIntegrationTest {
                         .with(session(adminToken))
                         .contentType("application/json")
                         .content("{\"productId\":" + productId + ",\"warehouseId\":" + warehouseId + ",\"quantity\":3,\"reason\":\"BT-003 second stock\"}"))
-                .andExpect(status().isUnprocessableEntity())
+                .andExpect(status().isUnprocessableContent())
                 .andReturn();
 
         assertTrue(secondInitialStock.getResponse().getStatus() != 500);

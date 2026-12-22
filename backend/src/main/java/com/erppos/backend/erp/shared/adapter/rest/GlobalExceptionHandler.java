@@ -59,6 +59,9 @@ public class GlobalExceptionHandler {
 
     private static final Logger LOGGER = LoggerFactory.getLogger(GlobalExceptionHandler.class);
 
+    /** PREPROD-GATE-1 B5b-2b: etiqueta publica del 422 de regla de negocio. Spring 7 llama "Unprocessable Content" al estado. */
+    private static final String BUSINESS_RULE_ERROR = "Unprocessable Entity";
+
     private final ErrorResponseFactory errorResponseFactory;
 
     public GlobalExceptionHandler(ErrorResponseFactory errorResponseFactory) {
@@ -251,8 +254,8 @@ public class GlobalExceptionHandler {
 
     @ExceptionHandler({CatalogBusinessRuleException.class, InventoryBusinessRuleException.class, PurchaseBusinessRuleException.class, SalesBusinessRuleException.class, QuoteBusinessRuleException.class, BillingBusinessRuleException.class, ReportBusinessRuleException.class, IntegrationBusinessRuleException.class, EcommerceBusinessRuleException.class})
     public ResponseEntity<ApiError> handleBusinessRule(RuntimeException ex, HttpServletRequest request) {
-        return ResponseEntity.status(HttpStatus.UNPROCESSABLE_ENTITY)
-                .body(errorResponseFactory.build(request, HttpStatus.UNPROCESSABLE_ENTITY, ex.getMessage()));
+        return ResponseEntity.status(HttpStatus.UNPROCESSABLE_CONTENT)
+                .body(errorResponseFactory.build(request, HttpStatus.UNPROCESSABLE_CONTENT, BUSINESS_RULE_ERROR, ex.getMessage()));
     }
 
     @ExceptionHandler(AuthorizationDeniedException.class)
@@ -345,15 +348,14 @@ public class GlobalExceptionHandler {
         return traceId == null ? "N/A" : traceId;
     }
 
+    // Los ResponseStatusException 422 llegan como UNPROCESSABLE_CONTENT (HttpStatus.valueOf) y usan el codigo generico: no hay
+    // productor en produccion y el comportamiento se conserva (Http422ContractTest).
     private String publicErrorCode(HttpStatus status) {
         if (status == HttpStatus.BAD_REQUEST) {
             return "PUBLIC_INVALID_REQUEST";
         }
         if (status == HttpStatus.NOT_FOUND) {
             return "PUBLIC_RESOURCE_NOT_FOUND";
-        }
-        if (status == HttpStatus.UNPROCESSABLE_ENTITY) {
-            return "PUBLIC_UNPROCESSABLE_REQUEST";
         }
         return "PUBLIC_INTERNAL_ERROR";
     }
@@ -364,9 +366,6 @@ public class GlobalExceptionHandler {
         }
         if (status == HttpStatus.NOT_FOUND) {
             return "Public resource not found";
-        }
-        if (status == HttpStatus.UNPROCESSABLE_ENTITY) {
-            return "Public request cannot be processed";
         }
         return "Unexpected public error";
     }

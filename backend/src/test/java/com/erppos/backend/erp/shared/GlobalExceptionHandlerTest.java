@@ -48,9 +48,10 @@ class GlobalExceptionHandlerTest {
     void shouldMapQuoteBusinessRuleExceptionTo422() {
         ResponseEntity<ApiError> response = exceptionHandler.handleBusinessRule(new QuoteBusinessRuleException("Quote is expired and cannot be converted"), request);
 
-        assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, response.getStatusCode());
+        assertEquals(HttpStatus.UNPROCESSABLE_CONTENT, response.getStatusCode());
         assertNotNull(response.getBody());
         assertEquals(422, response.getBody().status());
+        assertEquals("Unprocessable Entity", response.getBody().error());
         assertEquals("Quote is expired and cannot be converted", response.getBody().message());
     }
 
