@@ -27,6 +27,9 @@ $harden$;
 -- 2b) Se cierra la ventana de V33: el propietario restringido no conserva CREATE sobre el esquema (solo la tenia para recibir rutinas).
 REVOKE CREATE ON SCHEMA public FROM inktoy_credential_owner;
 
+-- 2c) CONNECT de las cuentas nominales, por su grupo funcional (H-29; igual que 10-provision-identities.sh, para bases ya inicializadas).
+GRANT CONNECT ON DATABASE inktoy TO inktoy_credential_approver, inktoy_credential_operator;
+
 -- 3) Privilegios EXPLICITOS del rol web (DML; sin DDL). Se otorgan sobre lo existente tras cada migracion.
 GRANT USAGE ON SCHEMA public TO inktoy_web;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO inktoy_web;
@@ -55,6 +58,18 @@ BEGIN
     END IF;
     IF EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname LIKE 'inktoy\_credential\_%' AND (rolcanlogin OR rolsuper OR rolcreaterole OR rolcreatedb OR rolreplication OR rolbypassrls)) THEN
         RAISE EXCEPTION 'HARDEN_FAILED: un rol de grupo de mantenimiento tiene login o atributos administrativos';
+    END IF;
+    IF NOT has_database_privilege('inktoy_credential_approver', 'inktoy', 'CONNECT') OR NOT has_database_privilege('inktoy_credential_operator', 'inktoy', 'CONNECT') THEN
+        RAISE EXCEPTION 'HARDEN_FAILED: un grupo funcional de mantenimiento no puede conectarse';
+    END IF;
+    IF EXISTS (SELECT 1 FROM pg_catalog.pg_database d CROSS JOIN LATERAL aclexplode(coalesce(d.datacl, acldefault('d', d.datdba))) a
+                WHERE d.datname = 'inktoy' AND a.privilege_type = 'CONNECT' AND a.grantee <> d.datdba
+                  AND a.grantee NOT IN ('inktoy_web'::regrole, 'inktoy_backup'::regrole, 'inktoy_credential_approver'::regrole, 'inktoy_credential_operator'::regrole)) THEN
+        RAISE EXCEPTION 'HARDEN_FAILED: CONNECT concedido fuera de los roles previstos';
+    END IF;
+    IF EXISTS (SELECT 1 FROM pg_catalog.pg_auth_members m WHERE m.roleid IN ('inktoy_credential_approver'::regrole, 'inktoy_credential_operator'::regrole)
+                GROUP BY m.member HAVING count(DISTINCT m.roleid) > 1) THEN
+        RAISE EXCEPTION 'HARDEN_FAILED: una cuenta nominal es aprobadora y operadora a la vez';
     END IF;
     IF EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'inktoy_web' AND (rolsuper OR rolcreaterole OR rolcreatedb OR rolreplication OR rolbypassrls)) THEN
         RAISE EXCEPTION 'HARDEN_FAILED: el rol web tiene atributos administrativos';

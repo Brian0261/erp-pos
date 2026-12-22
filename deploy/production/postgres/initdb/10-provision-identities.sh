@@ -44,6 +44,8 @@ GRANT pg_read_all_settings TO inktoy_backup;
 CREATE DATABASE inktoy OWNER inktoy_migrator ENCODING 'UTF8' TEMPLATE template0 LOCALE_PROVIDER libc LC_COLLATE 'C.UTF-8' LC_CTYPE 'C.UTF-8';
 REVOKE ALL ON DATABASE inktoy FROM PUBLIC;
 GRANT CONNECT ON DATABASE inktoy TO inktoy_web, inktoy_backup;
+-- Las cuentas nominales de V33 heredan CONNECT de su grupo FUNCIONAL (H-29). `emergency` no lo tiene: no sustituye a un grupo funcional.
+GRANT CONNECT ON DATABASE inktoy TO inktoy_credential_approver, inktoy_credential_operator;
 -- Nadie mas se conecta a la base de plantilla ni a `postgres` salvo el superusuario local.
 REVOKE ALL ON DATABASE postgres FROM PUBLIC;
 
