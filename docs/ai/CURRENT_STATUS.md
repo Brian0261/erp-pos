@@ -2,6 +2,10 @@
 
 ## Estado actual
 
+### PREPROD-GATE-1 · Cierre local previo al VPS e infraestructura OVHcloud + AWS · PASS (local) · A-14 FAIL · 2026-12-23
+
+Sobre `2056c297` (PR #109 en borrador, sin integrar). **B-18 corregido:** `migrate.sh` espera con límite al PostgreSQL definitivo y cierra toda la ventana del migrador ante cualquier fallo. **H-31 corregido:** `validate-config.sh` rechaza un certificado y una clave que no son pareja. **Decisión del propietario:** OVHcloud como servidor principal y AWS para copias, métricas, avisos y control de costos; nada contratado ni creado. Quedan abiertos R-1, B-28 y todo lo que exige el VPS. **A-14 FAIL**; P1 y P2 PARTIAL; PREPROD-GATE-1 abierta. Detalle en [QA §5.23](../qa/PREPROD_GATE_1_QA.md) y [runbook §5.1 y §6](../deployment/PREPROD_VPS_RUNBOOK.md).
+
 ### PREPROD-GATE-1 P1/P2 · Bloque 3: cierre correctivo local · PASS (local) · A-14 FAIL · 2026-12-22
 
 Sobre `b902c879` (PR #109 en borrador, sin integrar). **H-29 corregido:** las cuentas nominales de PostgreSQL se conectan con los permisos mínimos y R3, R5 y R6 pasan con los scripts oficiales, sin permisos manuales. **H-30 corregido:** el ejecutor de mantenimiento de credenciales no se podía construir desde Spring Boot 4. La construcción del backend usa la descarga de Maven con reintentos y verificación; la etapa local del frontend queda sin avisos HIGH (no afecta a A-14); la prueba fiscal intermitente es determinista. B-17 y B-18 ensayadas en local; lo real sigue pendiente. Las 75 filas de PostgreSQL no cambian y **no se aprobó ninguna excepción**. **A-14 FAIL**; P1 y P2 PARTIAL; PREPROD-GATE-1 abierta. Detalle en [QA §5.22](../qa/PREPROD_GATE_1_QA.md).

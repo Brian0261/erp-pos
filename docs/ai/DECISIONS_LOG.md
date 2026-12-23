@@ -73,6 +73,14 @@ Contexto del piloto: uso exclusivo en la papelería del propietario, unas 5–6 
 
 ## Decisiones vigentes
 
+### PREPROD-GATE-1 — OVHcloud como servidor principal y AWS como complemento; B-18 y H-31 (2026-12-23) — D-045
+
+- **Decisión del propietario:** OVHcloud VPS-1 como candidato inicial (VPS-2 si P3 lo justifica) y, en AWS, S3 para pgBackRest, CloudWatch, SNS, IAM, Budgets y CloudTrail. Backblaze B2 pasa a alternativa; Route 53, sin decidir. La aplicación sigue en OVHcloud. Precisa D-027 en el destino de copias; el resto de D-027 se mantiene.
+- **Decisión técnica:** `migrate.sh` espera al servidor definitivo y no solo al *healthcheck*, que también acepta el servidor temporal de la primera inicialización. La comprobación de pareja de `validate-config.sh` cubre Nginx y PostgreSQL. Para las métricas se propone una publicación focal desde `monitor.sh` en lugar del agente de CloudWatch.
+- **Motivo:** bajo costo, copias fuera del proveedor del servidor y avisos que no dependan del VPS.
+- **Impacto:** dos scripts de operación, dos archivos de pruebas y documentación. Sin cambios en la aplicación, V1–V34, compose, imágenes, workflows, política ni excepciones.
+- **Estado:** B-18 y H-31 **PASS (local)**, pendientes de CI. Infraestructura: **propuesta**, sin contratar ni crear. A-14 **FAIL**; P1 y P2 **PARTIAL**; PREPROD-GATE-1 abierta. Fuente: autorización «Cierre local y preparación de infraestructura OVHcloud + AWS» y [QA §5.23](../qa/PREPROD_GATE_1_QA.md).
+
 ### PREPROD-GATE-1 P1/P2 — Bloque 3: cierre correctivo local (2026-12-22) — D-044
 
 - **Decisión (propietario):** corregir H-29 con privilegios mínimos, la descarga de Maven, BusyBox en la etapa local y la prueba fiscal intermitente; ensayar B-17 y B-18; publicar en commits separados y un único push, con el PR #109 en borrador. No aprueba riesgos, excepciones, integración ni despliegue.

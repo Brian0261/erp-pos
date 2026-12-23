@@ -6,6 +6,7 @@ Estado (2026-12-17): **documento operativo preparado en P0–P1. Ningún paso se
 
 - Dos locales, 3–4 usuarios simultáneos, hasta 14 h/día. Un solo escritor comercial.
 - Candidato inicial: **OVHcloud VPS-1** (2 vCores, 4 GB, 40 GB NVMe); alternativa **VPS-2** (4 vCores, 8 GB, 75 GB NVMe). VPS-2 **no** se asume que elimine los riesgos de rendimiento: se mide con el mismo protocolo (P3). La PC física del propietario solo sirve como entorno de **ensayo aislado**.
+- **Decisión del propietario (2026-12-23):** OVHcloud es el servidor principal y AWS aporta solo servicios complementarios: S3 (copias), CloudWatch, SNS, IAM, Budgets y CloudTrail. La aplicación sigue en OVHcloud. No se ha contratado ni creado nada; la contratación depende de confirmar la oferta y la capacidad definitiva, de P3. No son requisitos del lanzamiento EC2, RDS, ECS, EKS, Lambda, EventBridge, Systems Manager ni Terraform; Route 53 queda como opción de DNS sin decidir.
 - **Antes de contratar, verificar con el proveedor** (no se verificó): precio final, impuestos, región, renovación, compromiso mínimo, copia incluida (y si es restaurable por el cliente), ampliación y cancelación. Si la ampliación implica una migración, aplica la sección 7.
 - Portabilidad: Ubuntu Server LTS x86_64, Docker Engine + Compose, PostgreSQL 16 autogestionado; configuración y datos independientes del proveedor, sin SDK ni servicios exclusivos. Servicios de copias externos solo por protocolo S3 estándar.
 
@@ -76,16 +77,69 @@ Validación en el VPS (P1_ENTORNO_REAL_PENDIENTE): `verify-exposure.sh --local` 
 | RTO | ≤ 4 h | Restauración cronometrada (R8) |
 | PITR | 14 días | Retención full×3 semanales (≈ 21 d) + diff×7 |
 
-- **pgBackRest 2.60.2** (candidato) con repositorio cifrado `aes-256-cbc`, destino S3 compatible (**R2** o **B2** por evaluar; **no se contrató ni creó ningún bucket**). Criterios para elegir: retención y bloqueo de objetos/protección contra borrado, credenciales **separadas** de las del servidor (una credencial que solo escribe y otra solo del restaurador), región, costo de salida de datos, y cifrado con clave fuera del proveedor.
+- **pgBackRest 2.60.2** (candidato) con repositorio cifrado `aes-256-cbc`, destino **Amazon S3** (propuesta preferente, §5.1; Backblaze B2 queda como alternativa; **no se contrató ni creó ningún bucket**).
 - **Dos temporizadores distintos:** `archive_timeout` de PostgreSQL (60 s: fuerza un segmento) y `archive-timeout` de pgBackRest (espera del archivado). `archive-async=n` y **sin** `archive-push-queue-max`: una cola con tope **descarta** WAL notificando éxito.
 - **Fallos a contemplar** (probados con un fallo de archivado provocado): red caída, destino indisponible, WAL acumulado en `pg_wal` (puede llenar el disco: vigilar `df` y `max_wal_size`), segmentos perdidos, retraso. PostgreSQL conserva los segmentos hasta que se archivan; el monitor alarma por `repo_wal_gap`; tras reparar, `pgbackrest verify` debe terminar en 0.
 - **Copia lógica independiente** cifrada (`backup-logical.sh`, `age` + `rclone`, dependencias aisladas del VPS; **no** se instalaron en la estación del propietario). `verify-backup.sh --logical-dump` la comprueba.
 - La copia del proveedor (OVH) es **solo complementaria**.
 - Una restauración acreditada exige: PITR a un instante, roles `inktoy*` y propiedad de funciones V33 intactos, privilegios del rol web y `auth_sessions` coherente. Tras restaurar, **revocación global** (SESSION_CUTOVER_RUNBOOK §5).
 
+### 5.1 Amazon S3 como destino de pgBackRest (propuesta, sin crear)
+
+La arquitectura no cambia: S3 es un destino más del protocolo que ya usa la plantilla. `provision-config.sh --s3-endpoint s3.<región>.amazonaws.com --s3-region <región> --s3-bucket <nombre sin puntos> --s3-uri-style host`. Esto **no** activa el almacenamiento S3 de imágenes del backend (sigue deshabilitado; R-1 y B-28 no cambian: pgBackRest no usa el SDK de AWS).
+
+| Tema | Propuesta |
+| --- | --- |
+| Región | La más cercana al VPS que **no** comparta zona metropolitana con él. Con el VPS en Norteamérica, `us-east-2` (Ohio) |
+| Bucket | Exclusivo, privado, con los cuatro bloqueos de acceso público, sin ACL y con política que deniega todo lo que no sea TLS |
+| Cifrado | El de pgBackRest (`aes-256-cbc`, clave fuera de AWS) más el SSE-S3 por defecto. Sin KMS: añade costo y otra clave que se puede perder |
+| Versionado | Activado (lo exige Object Lock) |
+| Object Lock | Retención por defecto de 28 días, modo *governance* durante los ensayos. Un PITR de 14 días puede necesitar una copia completa de hasta 21 días; el resto es margen. *Compliance* no lo puede retirar nadie, ni la cuenta raíz: decidirlo solo tras R9 |
+| Ciclo de vida | Borrar versiones no vigentes a los 30 días, marcadores de borrado huérfanos y cargas incompletas a los 7 días |
+
+**Compatibilidad con la expiración** (código de pgBackRest 2.60.2 y documentación de S3; **sin probar contra S3**): toda subida lleva `Content-MD5`, que S3 exige cuando hay retención; `expire` borra sin indicar versión, y eso en S3 solo añade un marcador aunque el objeto esté bloqueado. La copia expira para pgBackRest y la versión protegida permanece hasta que la retira el ciclo de vida. Una restauración puede leer el repositorio como estaba en una fecha con `--repo-target-time`.
+
+| Identidad | Permisos | Dónde vive |
+| --- | --- | --- |
+| Copias | `ListBucket`, `GetObject`, `PutObject`, `DeleteObject`, solo en su bucket. **Sin** `DeleteObjectVersion`, `BypassGovernanceRetention` ni cambios de configuración del bucket | Solo en el VPS (`pgbackrest-secrets.conf`, `0600`) |
+| Recuperación | `ListBucket`, `ListBucketVersions`, `GetObject`, `GetObjectVersion`. Solo lectura | Fuera del VPS, con el propietario |
+
+**Si desaparece el VPS** hacen falta, y ninguno puede estar solo en él: la identidad de recuperación, la frase de cifrado de pgBackRest (H-18), la imagen PostgreSQL del release y su manifiesto, y la configuración sin secretos. Sin la frase, las copias no se pueden leer.
+
+**Pruebas en R8:** (1) `stanza-create`, `check`, copia completa y diferencial; (2) con la identidad de copias, borrar una versión concreta debe fallar; (3) `expire` termina bien y la versión anterior sigue existiendo; (4) RPO y RTO cronometrados; (5) corte de red y alarma de WAL sin proteger; (6) solicitudes y volumen reales de un día. **En R9:** en otra máquina, restaurar solo con lo custodiado fuera; repetirlo tras ocultar las copias con marcadores de borrado, usando `--repo-target-time`.
+
+**Costo** (tarifas oficiales de `us-east-2`, diciembre de 2026): 0,023 USD por GB y mes, 0,005 USD por 1 000 escrituras o listados y 0,0004 USD por 1 000 lecturas; la entrada es gratis y la salida también hasta 100 GB al mes. Con un segmento de WAL por minuto y la consulta del monitor cada minuto, la estimación es de **1 a 3 USD al mes**, casi todo solicitudes. Se corrige con la medición (6).
+
 ## 6. Observabilidad mínima (P6)
 
 `monitor.sh` (temporizador) emite OK/WARN/CRIT para: `repo_wal_gap` (CRIT con ≥ 2 segmentos, o 1 durante más de 240 s, sin proteger fuera del VPS), `pg_archiver_failing` (solo referencia), tamaño de `pg_wal`, antigüedad de la última copia y de la última completa, disco, memoria disponible y *swap* (colchón, no RAM), salud de cada contenedor, días de vigencia del certificado y sincronización NTP; con ausencia de CRIT llama a un *heartbeat* externo (`--heartbeat-url-file`, *dead-man switch*: la falta de latidos avisa aunque el VPS esté caído). Sin Prometheus ni Grafana. Las líneas `security.audit` en stdout rotan (10 MB × 5): el registro **durable** es `auth_security_events` en PostgreSQL (copiado por PITR); el envío de registros fuera del VPS queda `DIFERIR_CON_CONDICIONES` (A-11).
+
+### 6.1 CloudWatch y SNS (propuesta, sin crear)
+
+**Publicación focal, no el agente.** `monitor.sh` ya mide casi todo cada minuto; el agente oficial mediría de nuevo CPU, memoria y disco, seguiría sin conocer el WAL ni las copias y dejaría otro proceso permanente en un VPS de 4 GB. Falta un script pequeño que envíe en una sola solicitud por minuto, saliente y por HTTPS, las métricas siguientes, y añadir la de CPU. **No está escrito**: requiere autorización.
+
+| Métrica | Alarma |
+| --- | --- |
+| Comprobaciones en CRIT | ≥ 1 durante 3 min, o **sin datos durante 5 min** (los datos ausentes cuentan como fallo: cubre la caída del VPS y sustituye al latido externo) |
+| CPU usada | ≥ 90 % durante 15 min |
+| Memoria disponible | ≤ 8 % durante 5 min |
+| Disco usado (el mayor) | ≥ 85 % |
+| Servicios que no están sanos | ≥ 1 durante 3 min |
+| Antigüedad del WAL sin proteger fuera | > 240 s |
+| Tamaño de `pg_wal` | ≥ 3 000 MB |
+| Horas desde la última copia | ≥ 49 |
+| Días desde la última completa | ≥ 14 |
+| Días de vigencia del certificado | ≤ 21 |
+
+Son 10 métricas y 10 alarmas, justo el nivel gratuito permanente (también 1 millón de solicitudes y 5 GB de registros; SNS, 1 000 correos al mes). Un segundo entorno a la vez lo superaría: 0,30 USD por métrica y 0,10 USD por alarma al mes. Un tema de SNS con dos destinatarios, que deben confirmar la suscripción. **Registros:** en el piloto, solo las líneas de `monitor.sh`; nada de los contenedores, SSH ni WireGuard, que contienen usuarios, direcciones o datos comerciales. No se abre ningún puerto ni cambia WireGuard, SSH, FIDO2 o el firewall.
+
+### 6.2 Cuenta de AWS (propuesta, sin crear)
+
+- **Plan de pago desde el alta.** Una cuenta nueva en el plan gratuito se cierra a los 6 meses o al agotar los créditos, y con ella las copias.
+- **Raíz:** dos llaves FIDO2, sin claves de acceso y sin uso diario. **Administrador:** usuario nominal de consola con MFA y sin claves de acceso.
+- **Máquinas:** tres identidades independientes. Copias y recuperación (§5.1) y **monitorización**, que solo puede publicar métricas en el espacio de nombres de InkToy. Rotación cada 90 días y ante cualquier sospecha.
+- **CloudTrail:** el historial de eventos (90 días, por región) ya viene activo y sin costo. Para conservar más, un registro de eventos de administración hacia un bucket propio, distinto del de copias; la primera copia no se cobra, el almacenamiento sí.
+- **Budgets:** 5 USD al mes con avisos al 50 %, 80 % y 100 % real y al 100 % previsto. **No es un límite:** avisa con horas de retraso y no detiene el gasto.
 
 ## 7. Migración a otro host y rollback
 
@@ -133,7 +187,7 @@ No es un reemplazo directo. `rds_superuser` **no** es superusuario. V33 exige cr
 
 El certificado de Nginx depende del dominio (pendiente de decisión): Let's Encrypt con **DNS-01** (no requiere abrir el puerto 80 a internet) o CA privada (`make-internal-pki.sh`; la clave de la CA fuera del servidor, y la CA instalada en cada dispositivo). Ni el nombre del dominio ni el certificado están decididos. Los certificados sintéticos solo se usan en ensayos aislados. **Desde B4 Nginx corre como `101:101`, sin capacidades y con puertos internos 8080/8443** (los publicados siguen siendo 80/443): tras cada emisión o renovación, `nginx-tls/privkey.pem` debe quedar `101:101` modo `0400` y `fullchain.pem` `root:root 0644` (`apply-secret-permissions.sh`; `validate-config.sh` exige el contrato exacto, UID `101`, GID `101` y modo `0400`, y falla con `NGINX_KEY_OWNER`/`NGINX_KEY_GROUP`/`NGINX_KEY_MODE` si no). El gancho de renovación instala los archivos con esa propiedad y recarga con `docker compose exec frontend nginx -s reload` (se ejecuta como 101; `nginx -t` antes). Un certificado renovado con otro propietario impide que Nginx lea la clave: no relajar el modo (`0640`/`0644`) ni añadir capacidades para «arreglarlo». **Alcance de la evidencia local (B4, cierre focal):** se probó la recarga con un segundo par sintético (el certificado servido cambia solo tras `nginx -t` + `nginx -s reload`; un par incoherente lo rechaza `nginx -t`) y el rechazo de SNI desconocido sin entregar certificado; **no** se probó una renovación real por una CA ni el gancho de renovación en el VPS: sigue pendiente (obligación B-17).
 
-**Tras cada renovación, en este orden:** copiar clave y certificado **sobre** los archivos existentes (no sustituirlos por otros con `mv`: un contenedor que monta el archivo seguiría viendo el antiguo) → `apply-secret-permissions.sh` → `validate-config.sh` → `nginx -t` dentro del contenedor (detecta una clave que no corresponde al certificado) → `nginx -s reload` → comprobar el certificado servido. Si algo falla, Nginx sigue sirviendo el anterior: no reiniciar hasta corregirlo. Para el certificado de PostgreSQL, `pg_reload_conf()` en lugar de los pasos de Nginx.
+**Tras cada renovación, en este orden:** copiar clave y certificado **sobre** los archivos existentes (no sustituirlos por otros con `mv`: un contenedor que monta el archivo seguiría viendo el antiguo) → `apply-secret-permissions.sh` → `validate-config.sh` (rechaza con `NGINX_KEY_CERT_MISMATCH` o `PG_KEY_CERT_MISMATCH` una clave que no corresponde al certificado, y con `*_CERT_INVALID` o `*_KEY_INVALID` un archivo inservible) → `nginx -t` dentro del contenedor → `nginx -s reload` → comprobar el certificado servido. Si algo falla, Nginx sigue sirviendo el anterior: no reiniciar hasta corregirlo. Para el certificado de PostgreSQL, `pg_reload_conf()` en lugar de los pasos de Nginx.
 
 ## 9. Sesiones, restauración y regímenes
 
@@ -145,4 +199,4 @@ Antes de cargar un release en el VPS: escanear **ese** release (`deploy/producti
 
 ## 10. Pendientes que bloquean la habilitación real (no el trabajo local)
 
-Proveedor y datos contractuales (sección 1) · dominio y certificado · dispositivos, titulares y llaves FIDO2 · destino de copias (R2/B2) · destino de los registros · herramienta de escaneo de vulnerabilidades · renovación real de certificados con reaplicación de permisos, clave y certificado finales, exposición efectiva y mecanismos de despliegue en el VPS (B-17) y orden de arranque de PostgreSQL ante `migrate.sh` (B-18) · medición P3 (VPS-1 frente a VPS-2) · decisión nominal de cada riesgo residual. Ver la matriz.
+Contratación en OVHcloud (sección 1) y alta en AWS (§6.2) · dominio y certificado · dispositivos, titulares y llaves FIDO2 · creación y prueba del destino de copias (§5.1) · métricas y alertas (§6.1) · herramienta de escaneo de vulnerabilidades · renovación real de certificados con reaplicación de permisos, clave y certificado finales, exposición efectiva y mecanismos de despliegue en el VPS (B-17) · medición P3 (VPS-1 frente a VPS-2) · decisión nominal de cada riesgo residual. Ver la matriz.

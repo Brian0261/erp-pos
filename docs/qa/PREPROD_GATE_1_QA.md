@@ -611,6 +611,28 @@ Límite: los reintentos están acotados a 80 s; un rechazo prolongado del origen
 
 **B-18 (local).** En la primera inicialización en frío `migrate.sh` falla (`rc=2`) sin daño: el migrador queda sin acceso. Con el orden documentado termina a la primera. Esperar a PostgreSQL en el propio script (una línea) lo resuelve en ambos casos; probado en una copia, **pendiente de decisión**.
 
+### 5.23 Cierre local previo al VPS: B-18 y H-31 (2026-12-23, local)
+
+Base `2056c297`. Solo cambian dos scripts de operación y se añaden dos archivos de pruebas; imágenes, migraciones, compose y aplicación, intactos. Datos y certificados sintéticos.
+
+**B-18.** La propuesta del Bloque 3 (`up --wait`) **no bastaba**: en la primera inicialización la imagen aplica `initdb/` sobre un servidor temporal que ya responde al *healthcheck* y luego se detiene. Con ese paso alargado 25 s, la propuesta falla. `migrate.sh` espera ahora, con un límite de 180 s, al servidor definitivo (el temporal arranca sin `listen_addresses`). Al reproducirlo apareció otro defecto: tras un fallo se retiraba `LOGIN`, pero el migrador conservaba la membresía del propietario V33 y este el `CREATE` sobre `public`. Ahora se cierra todo, también si falla la propia habilitación, y si no se puede cerrar se dice (`MIGRATE_WINDOW_OPEN`).
+
+| Caso (PostgreSQL real, compose productivo) | Script anterior | Solo `--wait` | Script nuevo |
+| --- | --- | --- | --- |
+| Volumen vacío | falla (`rc=2`) | — | `MIGRATE_OK` |
+| Volumen vacío, `initdb` 25 s más lento | — | falla; ventana a medio cerrar | `MIGRATE_OK` |
+| En frío con datos; PostgreSQL ya iniciado | — | — | `MIGRATE_OK` (2 de 2) |
+| PostgreSQL no arranca | — | — | `MIGRATE_ERROR`, sin habilitar nada |
+| Límite agotado; reintento sin borrar nada | — | — | `MIGRATE_ERROR` a los 16 s (límite de prueba, 15 s); después `MIGRATE_OK` |
+| Migración rechazada (*checksum* alterado) | — | — | `MIGRATE_FAILED`, ventana cerrada |
+| PostgreSQL muere a media migración | — | — | `MIGRATE_FAILED`, ventana cerrada tras el reinicio; reintento `MIGRATE_OK` |
+
+En todos los casos con éxito: 34 migraciones, 0 fallidas, la misma huella de *checksums* y el migrador sin acceso, membresías, sesiones ni `CREATE`.
+
+**H-31.** `validate-config.sh` compara la clave pública del certificado con la de la clave privada, para Nginx y para PostgreSQL. No imprime material ni pide frases. Rechaza pareja ajena, media renovación, cadena en orden incorrecto, texto, archivo truncado, DER, clave pública o cifrada, y la falta de `openssl`. Las comprobaciones anteriores no cambian. La vigencia no la comprueba este script, sino `monitor.sh` (aviso a 21 días). Ensayo con la pila completa (B-17 repetido): la clave nueva con el certificado viejo se rechaza **antes** de recargar, igual que `nginx -t`; Nginx sigue con el anterior; con la segunda pareja completa se acepta y se sirve el certificado nuevo sin reinicios.
+
+**Pruebas nuevas en la CI:** `migrate-window.test.mjs` (9; el script oficial con un `docker` simulado, incluidos los cortes por señal) y `tls-key-pair.test.mjs` (8; no exigen root). Controles negativos: 15 mutaciones, todas detectadas; una sobrevivió al principio y obligó a endurecer la prueba.
+
 ## Hallazgos de la QA
 
 | ID | Hallazgo | Severidad | Tratamiento |
@@ -645,7 +667,7 @@ Límite: los reintentos están acotados a 80 s; un rechazo prolongado del origen
 | H-28 | **Fuera de alcance (no corregido):** el Debian Security Tracker lista CVE-2026-137717 como corregido en sid (1.22.1-2/1.22.3-1) y trixie `deb13u1` como vulnerable, lo que contradice a MIT (corrección en 1.22.4) y a la versión instalada (`deb13u2`) | Baja | Se usó la fuente del fabricante; revisar en B7 |
 | H-29 | **Corregido en local (§5.22).** Antes: `provision-nominal-role.sh` crea cuentas nominales que no pueden conectarse a la base (los grupos de credenciales no tienen permiso de conexión) y no admite añadir el grupo de emergencia a una cuenta existente, imprescindible para intervenir cuentas ADMIN | **Alta** (bloquea R5 y R6 en el VPS; falla cerrado, sin exposición) | Con ambos permisos concedidos a mano en la base desechable, el flujo completo funciona. Corrección: conexión concedida solo a los grupos `approver` y `operator`, y emergencia añadida o retirada de forma explícita |
 | H-30 | **Corregido en local (§5.22).** El ejecutor de mantenimiento de credenciales no se podía construir desde Spring Boot 4 (lista de bibliotecas desfasada) | **Alta** (impedía las altas y restablecimientos con doble control; falla cerrado) | `CredentialMaintenanceBundleTest` lo protege en la CI |
-| H-31 | `validate-config.sh` no comprueba que la clave y el certificado de Nginx sean pareja | Baja (Nginx no arranca con un par incoherente y conserva el anterior al recargar) | Ejecutar `nginx -t` tras cada renovación (runbook §8). No se modificó el validador |
+| H-31 | **Corregido en local (§5.23).** `validate-config.sh` no comprobaba que la clave y el certificado fueran pareja | Baja (Nginx no arranca con un par incoherente y conserva el anterior al recargar) | Comparación de claves públicas, también para PostgreSQL. `nginx -t` se mantiene tras cada renovación (runbook §8) |
 | H-30 | La prueba de la nota interna contaba lecturas antes de que el detalle se cargara (carrera; `ci` 51136856989 en rojo) | Baja (solo pruebas) | Corregido: espera a que la venta esté en pantalla; aserciones sin cambios (§5.21) |
 | H-B5a-1 | **Corregida solo la familia «cuerpo de solicitud ilegible» en el cierre de B5b-1 (400 saneado: JSON malformado/truncado, muy anidado, fecha inválida en un miembro, contenido sobrante, cuerpo ausente); el resto sigue fuera de alcance.** Errores de cliente que terminan en **500 genérico** (`Unexpected error`, sin filtrar datos): JSON malformado, `Content-Type` no soportado, id no numérico, fecha inválida, ruta autenticada inexistente, barra final, `Accept` inválido, archivo de importación inválido. Congelados en `HttpJsonContract…` y `MultipartLimitContract…` | Baja–media | Decidir **después** de B5b (B-24) |
 | H-B5a-2 | **Resuelto en el cierre de B5b-1 por decisión del propietario:** el contenido sobrante tras el JSON se aceptaba (201); Jackson 3 lo rechaza por defecto y ahora responde **400** «Invalid request body» (no se relajó la configuración) | Baja | Cerrado; `HttpJsonContract…` y `UnreadableRequestBodyContract…` lo fijan |
