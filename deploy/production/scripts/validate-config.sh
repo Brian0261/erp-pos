@@ -16,6 +16,16 @@ failures=0
 fail() { echo "FAIL $1"; failures=$((failures + 1)); }
 need_file() { [ -f "$1" ] || fail "FILE_MISSING:$2"; }
 envval() { grep -E "^$1=" "$envfile" | tail -1 | cut -d= -f2-; }
+# H-31: el certificado y su clave deben ser PAREJA (misma clave publica); si no, el servicio no arranca o rechaza la recarga. Se comprueba el PRIMER
+# certificado del archivo, que es el que presentan Nginx y PostgreSQL. La clave no se imprime ni se guarda: solo se compara su parte publica. Una clave
+# cifrada es invalida aqui (el servicio no puede pedir la frase). Ausentes o vacios: los informan need_file y *_EMPTY.
+tls_pair() { # certificado clave prefijo
+  local cert_pub="" key_pub=""
+  [ -f "$1" ] && [ -f "$2" ] || return 0
+  cert_pub="$(openssl x509 -inform PEM -in "$1" -noout -pubkey 2>/dev/null)" || fail "$3_CERT_INVALID"
+  key_pub="$(openssl pkey -inform PEM -in "$2" -passin pass: -pubout 2>/dev/null </dev/null)" || fail "$3_KEY_INVALID"
+  [ -z "$cert_pub" ] || [ -z "$key_pub" ] || [ "$cert_pub" = "$key_pub" ] || fail "$3_KEY_CERT_MISMATCH"
+}
 
 [ -f "$envfile" ] || { echo "FAIL ENV_FILE_MISSING"; exit 1; }
 for v in INKTOY_DATA_DIR INKTOY_CONFIG_DIR INKTOY_SECRETS_DIR INKTOY_BACKEND_IMAGE INKTOY_FRONTEND_IMAGE INKTOY_POSTGRES_IMAGE \
@@ -77,6 +87,10 @@ if [ -f "$nginx_key" ]; then
   [ "$(stat -c '%g' "$nginx_key")" = 101 ] || fail "NGINX_KEY_GROUP"
   [ "$(stat -c '%a' "$nginx_key")" = 400 ] || fail "NGINX_KEY_MODE"
 fi
+if command -v openssl >/dev/null 2>&1; then
+  [ -f "$nginx_key" ] && [ ! -s "$nginx_key" ] || tls_pair "$secrets/nginx-tls/fullchain.pem" "$nginx_key" NGINX
+  tls_pair "$secrets/pg-tls/server.crt" "$secrets/pg-tls/server.key" PG
+else fail "OPENSSL_MISSING"; fi
 [ -f "$secrets/pg-tls/ca.key" ] && fail "CA_KEY_ON_SERVER"   # la clave de la CA privada se guarda OFFLINE, nunca en el servidor
 
 # Configuracion de PostgreSQL y pgBackRest (politicas que no deben regresar).
