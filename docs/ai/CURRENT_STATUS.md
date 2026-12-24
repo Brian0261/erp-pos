@@ -2,6 +2,10 @@
 
 ## Estado actual
 
+### PREPROD-GATE-1 · H-32 corregido y transición a la infraestructura real · PASS (local) · A-14 FAIL · 2026-12-24
+
+Sobre `14ed6b0e` (PR #109 en borrador, sin integrar; `ci` y Qodana en verde). **H-32 corregido:** tras un arranque de PostgreSQL, una escritura espera como máximo 61 s hasta archivarse, no 300 s; la comprobación de salud ya no acepta el servidor temporal de la primera inicialización (H-38). **RPO y RTO siguen sin acreditar** hasta restaurar desde S3. Listos el [procedimiento de AWS](../deployment/PREPROD_AWS_PROCEDURE.md), con comprobación real de permisos, y la [preparación del piloto](../deployment/PREPROD_PILOT_PREPARATION.md). Nada configurado en el VPS ni creado en AWS. Los 26 CVE de PostgreSQL siguen sin corrección publicada: **A-14 FAIL**, sin excepciones. Existe ya un SDK de AWS que corrige R-1 y B-28; falta autorizarlo. P1 y P2 PARTIAL; PREPROD-GATE-1 abierta. Detalle en [QA §5.25](../qa/PREPROD_GATE_1_QA.md) y [orden del bloque 4](../deployment/PREPROD_BLOCK4_EXECUTION.md).
+
 ### PREPROD-GATE-1 · Observabilidad de P6 y preparación del bloque 4 · PASS (local) · A-14 FAIL · 2026-12-24
 
 Sobre `551c53ef` (PR #109 en borrador, sin integrar; `ci` y Qodana en verde). **VPS-1 contratado; nada configurado ni validado en él, y nada creado en AWS.** Escrito y probado en local el publicador de métricas para CloudWatch, con diez alarmas y tres identidades de permisos mínimos. Al ensayar el orden real de instalación se corrigieron defectos que habrían aparecido en el servidor (H-33 a H-36) y tres del monitor. **H-32 abierto:** tras cada arranque de PostgreSQL el primer archivado forzado tarda 5 min. `security-scan`: **79 filas** (1 CRITICAL, 78 HIGH), por un aviso nuevo; sin excepciones. **A-14 FAIL**; R-1 y B-28 abiertos; P1 y P2 PARTIAL; PREPROD-GATE-1 abierta. Detalle en [QA §5.24](../qa/PREPROD_GATE_1_QA.md) y [orden del bloque 4](../deployment/PREPROD_BLOCK4_EXECUTION.md).

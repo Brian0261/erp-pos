@@ -671,6 +671,46 @@ Base `551c53ef`. Datos, claves y certificados sintéticos; ninguna conexión con
 
 **No acreditado:** nada de lo que depende de AWS, OVHcloud, una llave FIDO2, un dominio o un dispositivo reales. El ensayo comparte el núcleo de Docker Desktop, no el del VPS.
 
+### 5.25 H-32 corregido y transición a la infraestructura real (2026-12-24, local)
+
+Base `14ed6b0e`. Datos sintéticos; sin conexión con AWS ni con el VPS. La aplicación, V1–V34, las imágenes, los workflows, la política y las excepciones no cambian. **El RPO no está acreditado:** falta restaurar desde S3 (R8).
+
+**Causa.** El *checkpointer* de PostgreSQL nace durante la recuperación. En ese momento ignora `archive_timeout`, duerme `checkpoint_timeout` (300 s) y nada lo despierta al terminar. El código es el mismo en 16.16, en la rama 16 y en la de desarrollo: actualizar no lo evita.
+
+**Corrección.** La comprobación de salud del compose consulta PostgreSQL en lugar de usar `pg_isready` y pide **una** recarga de configuración si la última es anterior al *checkpointer* actual. Usa la misma sesión local que ya abría: ningún rol, permiso, archivo ni proceso nuevo, y las mismas dos líneas de registro por comprobación.
+
+| Alternativa (tiempos reducidos: 5 s y 30 s) | Primer cambio de segmento | Tras una caída interna |
+| --- | --- | --- |
+| Sin cambios | 30,5 s | — |
+| Recarga única después de arrancar | 5,7 s | **31,9 s: el defecto vuelve** |
+| `CHECKPOINT` único después de arrancar | 4,9 s | No lo cubre |
+| **Recarga desde la comprobación de salud** | 6,0 s | 7,1 s |
+
+También sirve `checkpoint_timeout = 60s`: con tiempos reales, primer cambio a los 60 s y a los 61 s tras una caída, y el mismo WAL que con 300 s a 5 transacciones por segundo (14 MB en 200 s). No se eligió porque cambia un ajuste de rendimiento de forma permanente antes de medir P3; queda como alternativa si un día PostgreSQL se arranca sin esta comprobación.
+
+| Con los tiempos reales (60 s y 300 s), compose productivo y pgBackRest | Espera máxima de una escritura hasta archivarse |
+| --- | --- |
+| Antes: arranque en frío, con actividad | **294 s**; los siguientes segmentos, 61 s |
+| Antes, con una recarga manual y caída interna | **300 s** |
+| Primera inicialización | 61 s |
+| Reinicio del contenedor | 60 s |
+| Arranque en frío con dos escrituras aisladas | 59 s y 23 s |
+| Caída interna (proceso servidor con SIGKILL) | 60 s |
+| Contenedor terminado con SIGKILL | 61 s |
+| Repositorio inaccesible desde antes de arrancar, reparado a los 100 s | 120 s; `verify` en 0 |
+
+**Ensayo de pérdida:** reinicio, una marca por segundo, pérdida del servidor a los 200 s y restauración solo desde el repositorio local. Antes: 196 marcas escritas, **0 recuperadas, 201 s perdidos**. Ahora: **22 s**. En un servidor restaurado, la recarga espera a la promoción y el primer cambio llega 3 s después (con `archive_timeout` de 5 s).
+
+**Límites.** Con el repositorio caído, la espera crece lo que dure el corte. La recarga depende de que Docker ejecute la comprobación (cada 10 s). Los tiempos son de un equipo de escritorio.
+
+**H-38, hallado al medir.** `up --wait` daba por sano el servidor **temporal** de la primera inicialización. Reproducido con un `initdb/` lento: sano a los 7 s y `pgbackrest check` con código 87; en otra ejecución falló `stanza-create`. Es el orden de la fase 10. Ahora la comprobación exige el servidor definitivo: sano a los 31 s y todo a la primera. `migrate.sh` conserva su propia espera (B-18): 34 migraciones y `MIGRATE_OK` a la primera, y una segunda ejecución sin cambios.
+
+**Prueba permanente:** `ArchiveTimeoutRearmIntegrationTest` lee la orden del compose y la ejecuta sobre PostgreSQL 16.16: defecto presente sin ella, rearme tras arrancar y tras una caída interna, una sola recarga por arranque y rechazo del servidor temporal. Cuatro mutaciones (volver a `pg_isready`, sin recarga, recarga en cada comprobación, sin exigir el servidor definitivo), todas detectadas.
+
+**AWS.** `verify-permissions.sh` comprueba con solicitudes reales lo que cada identidad puede y no puede; un rechazo solo cuenta con `403 AccessDenied`. Contra un S3 falso con TLS y firma reales: 4 pruebas y 11 mutaciones detectadas; una sobrevivió al principio y obligó a añadir un caso. Procedimiento: [PREPROD_AWS_PROCEDURE](../deployment/PREPROD_AWS_PROCEDURE.md).
+
+**A-14.** Los 26 CVE abiertos de PostgreSQL siguen sin corrección en Debian 13 y no hay paquetes actualizables (0 de 133). La imagen base tiene un digest nuevo que no retira ninguna fila: no se reconstruye. **R-1 y B-28:** AWS SDK 2.61.6 incorpora por primera vez la copia corregida de Jackson (2.21.10); no se aplica sin autorización.
+
 ## Hallazgos de la QA
 
 | ID | Hallazgo | Severidad | Tratamiento |
@@ -706,12 +746,14 @@ Base `551c53ef`. Datos, claves y certificados sintéticos; ninguna conexión con
 | H-29 | **Corregido en local (§5.22).** Antes: `provision-nominal-role.sh` crea cuentas nominales que no pueden conectarse a la base (los grupos de credenciales no tienen permiso de conexión) y no admite añadir el grupo de emergencia a una cuenta existente, imprescindible para intervenir cuentas ADMIN | **Alta** (bloquea R5 y R6 en el VPS; falla cerrado, sin exposición) | Con ambos permisos concedidos a mano en la base desechable, el flujo completo funciona. Corrección: conexión concedida solo a los grupos `approver` y `operator`, y emergencia añadida o retirada de forma explícita |
 | H-30 | **Corregido en local (§5.22).** El ejecutor de mantenimiento de credenciales no se podía construir desde Spring Boot 4 (lista de bibliotecas desfasada) | **Alta** (impedía las altas y restablecimientos con doble control; falla cerrado) | `CredentialMaintenanceBundleTest` lo protege en la CI |
 | H-31 | **Corregido en local (§5.23).** `validate-config.sh` no comprobaba que la clave y el certificado fueran pareja | Baja (Nginx no arranca con un par incoherente y conserva el anterior al recargar) | Comparación de claves públicas, también para PostgreSQL. `nginx -t` se mantiene tras cada renovación (runbook §8) |
-| H-32 | **Abierto (§5.24).** Tras cada arranque de PostgreSQL, `archive_timeout` no actúa hasta el primer despertar del *checkpointer*: el primer segmento forzado sale a los 5 min y no a los 60 s | Media (RPO en el límite de 5 min tras un reinicio; con mucha actividad el segmento se llena antes) | Sin cambios: afecta a la configuración de PostgreSQL. Opciones: `pg_reload_conf()` después de arrancar (ensayado) o `checkpoint_timeout` de 3–4 min. Decide el propietario; se mide en R8 |
+| H-32 | **Corregido en local (§5.25).** Tras cada arranque de PostgreSQL, `archive_timeout` no actuaba hasta el primer despertar del *checkpointer*: el primer segmento forzado salía a los 5 min y no a los 60 s | Media (RPO en el límite de 5 min tras un reinicio) | Una recarga por arranque desde la comprobación de salud, con prueba de integración. Falta comprobarlo en R8, desde S3 |
 | H-33 | **Corregido en local (§5.24).** `monitor.sh` daba un CRIT falso de WAL con actividad continua, leía como sanas consultas fallidas e ignoraba un certificado ausente | Media (avisos falsos o ausentes) | Corregido y probado también con PostgreSQL y pgBackRest reales |
 | H-34 | **Corregido en local (§5.24).** Con `10.77.0.1/24` en `wg0`, un dispositivo dado de alta en caliente no recibía respuesta hasta reiniciar el túnel de todos | Media (falla cerrado) | `/22`, que abarca los dos planos |
 | H-35 | **Corregido en local (§5.24).** `50-inktoy.conf` se lee después de `50-cloud-init.conf`, y sshd conserva el primer valor: la contraseña podía quedar permitida | Baja (`AuthenticationMethods publickey` la impide igualmente y `verify-exposure.sh` lo detecta) | Renombrado a `10-inktoy.conf` |
 | H-36 | **Corregido en local (§5.24).** `inktoy-firewall.sh remove` exigía `INKTOY_EXT_IF`, que no usa: la vuelta atrás de emergencia fallaba | Media (una vuelta atrás programada habría fallado y podía dejar fuera del servidor durante la instalación) | `remove` ya no la exige; prueba propia |
 | H-37 | **Corregido en local (§5.24).** Los scripts que arranca systemd estaban versionados sin permiso de ejecución: las unidades habrían fallado (`203/EXEC`) y Docker no habría arrancado | Media (falla cerrado) | Permiso versionado y prueba que lo exige; se transportan con `git archive` |
+| H-38 | **Corregido en local (§5.25).** `up --wait` daba por sano el servidor temporal de la primera inicialización; `stanza-create` o `check` podían fallar justo después | Baja (solo en la instalación; falla de forma visible y sin daño) | La comprobación de salud exige el servidor definitivo |
+| H-39 | **Fuera de alcance (no corregido).** Al migrar, el registro de PostgreSQL muestra `too many connections for role "inktoy_migrator"`: su límite es 3 y la aplicación intenta abrir más | Informativa (la migración termina bien) | Al revisar los registros de la fase 11, no confundirlo con un fallo |
 | H-30 | La prueba de la nota interna contaba lecturas antes de que el detalle se cargara (carrera; `ci` 51136856989 en rojo) | Baja (solo pruebas) | Corregido: espera a que la venta esté en pantalla; aserciones sin cambios (§5.21) |
 | H-B5a-1 | **Corregida solo la familia «cuerpo de solicitud ilegible» en el cierre de B5b-1 (400 saneado: JSON malformado/truncado, muy anidado, fecha inválida en un miembro, contenido sobrante, cuerpo ausente); el resto sigue fuera de alcance.** Errores de cliente que terminan en **500 genérico** (`Unexpected error`, sin filtrar datos): JSON malformado, `Content-Type` no soportado, id no numérico, fecha inválida, ruta autenticada inexistente, barra final, `Accept` inválido, archivo de importación inválido. Congelados en `HttpJsonContract…` y `MultipartLimitContract…` | Baja–media | Decidir **después** de B5b (B-24) |
 | H-B5a-2 | **Resuelto en el cierre de B5b-1 por decisión del propietario:** el contenido sobrante tras el JSON se aceptaba (201); Jackson 3 lo rechaza por defecto y ahora responde **400** «Invalid request body» (no se relajó la configuración) | Baja | Cerrado; `HttpJsonContract…` y `UnreadableRequestBodyContract…` lo fijan |

@@ -13,6 +13,17 @@ Reglas para todo el bloque:
 - Hasta terminar la fase 5 se mantiene **siempre** abierta la sesión inicial y se prueba cada cambio con otra nueva.
 - La salida de las órdenes (direcciones, nombres, claves públicas) se guarda en privado, no en este repositorio.
 
+## Quién puede hacer cada cosa
+
+| Solo el propietario o los titulares | El agente, con autorización y acceso por el túnel | El agente, ya, sin acceso |
+| --- | --- | --- |
+| Panel de OVHcloud: verificación en dos pasos, consola, modo de rescate, instantánea | Fases 1, 3, 5 y 6: inventario, WireGuard, firewall y Docker, con la vuelta atrás programada | Rellenar plantillas, construir y escanear el release, preparar los datos sintéticos |
+| Contraseñas, PIN y toque de las llaves, frase de cifrado, claves de AWS | Fase 4, con el titular delante de su llave; fase 9, salvo teclear secretos | Restaurar y medir fuera del VPS con datos sintéticos |
+| Cuenta de AWS, bucket, usuarios, alarmas y confirmación de correos | Fases 10 a 13 en el servidor: copias, migraciones, ensayos, mediciones | Analizar los resultados y actualizar la matriz |
+| DNS, compras y cada autorización | — | — |
+
+El agente no recibe ni teclea ningún secreto: los pasos que los necesitan los ejecuta la persona en su propia sesión.
+
 ## Fase 0 · Datos y decisiones antes de entrar (P)
 
 | Hace falta | Para qué fase |
@@ -23,8 +34,8 @@ Reglas para todo el bloque:
 | Lista de equipos: nombre, local y tipo (caja o administración) | 3 |
 | **Decisión sobre la puerta A-14.** Hoy el release no la supera (79 filas) y el runbook §9 bis impide cargarlo. Para ensayar con datos sintéticos en un entorno cerrado hace falta un permiso expreso y limitado a eso; no es una excepción ni cambia la política | 8 |
 | Nombre del ERP en el DNS y tipo de certificado | 9 |
-| Cuenta de AWS en plan de pago, raíz protegida, región y nombre del bucket | 10 |
-| Decisión sobre H-32 (primer archivado tras reiniciar PostgreSQL) | 12 |
+| Cuenta de AWS en plan de pago, raíz protegida, presupuesto, región y nombre del bucket ([procedimiento](PREPROD_AWS_PROCEDURE.md) §1 a §3) | 10 |
+| Autorización de la retención de 28 días en S3 ([procedimiento](PREPROD_AWS_PROCEDURE.md#5--retención-de-28-días-propuesta-pendiente-de-autorización-expresa) §5) | 10 |
 
 ## Fase 1 · Inventario, solo lectura (O)
 
@@ -155,6 +166,8 @@ bash deploy/production/security/trivy-scan.sh scan …                          
 
 Copiar por el túnel los `.tar`, `release-manifest.json` y `SHA256SUMS`; en el servidor, `sha256sum -c SHA256SUMS`, `docker load -i …` y comprobar que `docker image inspect <id del manifiesto>` resuelve cada imagen (H-15). **Puerta:** los tres identificadores coinciden y existe la decisión de la fase 0 sobre A-14. **Parar si** falta esa decisión.
 
+Qué se pide al propietario, con estas palabras: «Autorizo cargar en el VPS el release `<commit>` para los ensayos R1–R9 y P3, solo con datos sintéticos, sin acceso público y hasta `<fecha>`». No es una excepción de seguridad, no cambia la política ni el resultado de A-14 y no sirve para datos reales ni para el piloto.
+
 ## Fase 9 · Configuración y secretos (O; P la frase de cifrado)
 
 ```bash
@@ -184,23 +197,11 @@ En el equipo de compilación se rellenan las plantillas, que no contienen secret
 bash deploy/production/aws/render.sh --environment preprod --region <REGION> --account-id <CUENTA> --bucket <BUCKET> --vps-ipv4 <IPV4_PUBLICA> --out <DIR_FUERA_DEL_REPO>
 ```
 
-El propietario sube los JSON a CloudShell, con su usuario administrador y MFA:
-
-```bash
-B=<BUCKET>; R=<REGION>
-aws s3api create-bucket --bucket $B --region $R --create-bucket-configuration LocationConstraint=$R --object-lock-enabled-for-bucket
-aws s3api put-public-access-block --bucket $B --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
-aws s3api put-bucket-policy --bucket $B --policy file://bucket-policy.json
-aws s3api put-object-lock-configuration --bucket $B --object-lock-configuration file://bucket-object-lock.json
-aws s3api put-bucket-lifecycle-configuration --bucket $B --lifecycle-configuration file://bucket-lifecycle.json
-for u in backup recovery monitor; do aws iam create-user --user-name inktoy-preprod-$u; aws iam put-user-policy --user-name inktoy-preprod-$u --policy-name inktoy --policy-document file://iam-$u-policy.json; done
-```
-
-Las claves de acceso se crean en la consola, una a una, y se escriben directamente donde van a vivir: la de `backup` en `pgbackrest-secrets.conf`, la de `monitor` en el archivo de la fase 13 y la de `recovery` **fuera del VPS**, en el gestor. Las dos primeras solo valen desde la IPv4 del VPS.
+El propietario crea el bucket y las identidades con el [procedimiento de AWS](PREPROD_AWS_PROCEDURE.md) (§4 a §6). Las claves se escriben directamente donde van a vivir: `backup` en `pgbackrest-secrets.conf`, `monitor` en el archivo de la fase 13 y `recovery` **fuera del VPS**.
 
 ```bash
 dc() { sudo docker compose --env-file /etc/inktoy/inktoy.env --env-file /etc/inktoy/profile.env -f /opt/inktoy/docker-compose.yml "$@"; }
-dc up -d --wait postgres
+dc up -d --wait postgres          # vuelve cuando responde el servidor definitivo, también en la primera inicialización
 dc exec -T -u postgres postgres pgbackrest --stanza=inktoy stanza-create
 sudo /opt/inktoy/scripts/backup-pgbackrest.sh --env-file /etc/inktoy/inktoy.env --profile-file /etc/inktoy/profile.env --type full
 sudo sh -c 'cp /opt/inktoy/systemd/inktoy-backup-full.* /opt/inktoy/systemd/inktoy-backup-diff.* /etc/systemd/system/ && systemctl daemon-reload && systemctl enable --now inktoy-backup-full.timer inktoy-backup-diff.timer'
@@ -208,8 +209,8 @@ sudo sh -c 'cp /opt/inktoy/systemd/inktoy-backup-full.* /opt/inktoy/systemd/inkt
 
 | Prueba con el bucket real | Esperado |
 | --- | --- |
-| `delete-object` con `--version-id`, con la identidad `backup` | `AccessDenied` |
-| `backup` desde otra IP | `AccessDenied` |
+| `verify-permissions.sh` con `backup` y `monitor` en el VPS y con `recovery` fuera ([§7](PREPROD_AWS_PROCEDURE.md#7--pruebas-negativas)) | `PERMISSIONS_OK` en las tres |
+| Simulador de IAM: otra dirección y cambios de configuración | Nada permitido |
 | `pgbackrest expire` | Termina bien y las versiones anteriores siguen existiendo |
 | `pgbackrest verify` | Código 0 |
 
@@ -226,24 +227,51 @@ El temporizador de la copia lógica (`inktoy-backup-logical`) **no se habilita**
 | R5 | T1 y T2, runbook §2.1 | Sin permisos manuales; la autoaprobación se rechaza |
 | R6 | T1 y T2 | Los dos casos, con la emergencia añadida y retirada |
 | R7 | Cajero y ADMIN sintéticos, caja abierta | Cierre cuadrado y W1 |
-| R8 | Fase 12 | Contenido idéntico, RPO y RTO **medidos** |
-| R9 | Segundo servidor, solo con lo custodiado fuera | Operativo; repetido tras ocultar las copias con marcadores de borrado, con `--repo-target-time` |
+| R8 | Fase 12, restaurando fuera del VPS | Contenido idéntico y RPO **medido** |
+| R9 | Segundo servidor, solo con lo custodiado fuera; RTO **medido** | Operativo; repetido tras ocultar las copias con marcadores de borrado, con `--repo-target-time` |
+
+**Secuencia, para no repetir preparativos:**
+
+| Sesión | Qué se agrupa | Quién |
+| --- | --- | --- |
+| 1 | R1 a R4, B-18 (`migrate.sh` a la primera) y B-20 | O y E |
+| 2 | R5, R6 y recuperación de administradores | T1, T2 y E |
+| 3 | R7: turno sintético completo, cierre con diferencia, W1 y conciliación contra el papel | Cajero, ADMIN y E |
+| 4 | Ráfaga y carga sostenida de P3, que también provocan la alarma de CPU y dan el volumen real de S3 | E |
+| 5 | Tres cortes de RPO, que también provocan las alarmas de WAL y de «sin datos» | O y E |
+| 6 | R9 y RTO, con el VPS principal apagado | O, T1, T2 y E |
+
+Las sesiones 1 a 5 no necesitan otro servidor. **El segundo VPS se contrata solo cuando 1 a 5 estén superadas** y con autorización propia. En R9 el servidor nuevo tiene otra IPv4: antes de habilitar sus copias hay que renovar las políticas de `backup` y `monitor` ([§6](PREPROD_AWS_PROCEDURE.md#6--tres-identidades-independientes-p)); hasta entonces se restaura con `recovery`.
 
 **Tras restaurar, siempre en este orden:** servidor anterior apagado y sin red → restaurar → cuentas nominales → revocación global de sesiones → operaciones `PREPARED` conciliadas una a una → caja, ventas y stock contra el papel → `amcheck` → abrir el tráfico. Nunca dos servidores aceptando ventas.
 
 ## Fase 12 · Medir RPO y RTO, B-20 y P3 (E)
 
-**RPO.** Un proceso inserta cada 10 s una marca con la hora. En un momento no anunciado se corta la salida de PostgreSQL y se da el servidor por perdido. Se restaura en otra máquina solo desde S3: RPO = hora del corte − última marca recuperada. Tres veces como mínimo, **una de ellas en los primeros 5 min tras reiniciar PostgreSQL** (H-32: ahí el primer cambio de segmento tarda 5 min y no 1). Aceptación: ≤ 5 min en todas.
+**RPO.** En una base aparte (`create database rpo`, tabla `marca(at timestamptz default clock_timestamp())`) un proceso inserta una marca cada segundo. En un momento no anunciado se corta la salida de PostgreSQL y se da el servidor por perdido. Se restaura **solo desde S3**, fuera del VPS y con la identidad de recuperación ([§8](PREPROD_AWS_PROCEDURE.md#8--restaurar-fuera-del-vps-con-la-identidad-de-recuperación-o)): RPO = hora del corte − última marca recuperada. Tres veces como mínimo: con actividad normal, con actividad baja y **a los 3 o 4 min de reiniciar PostgreSQL** (H-32: corregido en local, falta comprobarlo aquí). Aceptación: ≤ 5 min en todas. Si S3 no responde, el RPO crece lo que dure el corte: lo avisa la alarma de WAL.
 
 **RTO.** El reloj empieza al declarar la pérdida y termina cuando un usuario sintético inicia sesión y ve su caja: incluye crear el servidor, las fases 3 a 9 y la restauración. Aceptación: ≤ 4 h.
 
-**B-20.** Lista de procesos, capacidades efectivas y puertos de cada contenedor en el VPS, contra las condiciones de cada dictamen. La evidencia es privada.
+**B-20.** Procesos, capacidades efectivas y puertos de cada contenedor en el VPS, contra las condiciones de cada dictamen. La evidencia es privada.
+
+```bash
+for c in $(sudo docker ps -q); do
+  sudo docker inspect -f '{{.Name}} usuario={{.Config.User}} solo_lectura={{.HostConfig.ReadonlyRootfs}} quitadas={{.HostConfig.CapDrop}} anadidas={{.HostConfig.CapAdd}} {{.HostConfig.SecurityOpt}} puertos={{json .NetworkSettings.Ports}}' $c
+  sudo grep -E '^(CapEff|CapBnd|NoNewPrivs|Seccomp):' /proc/$(sudo docker inspect -f '{{.State.Pid}}' $c)/status; sudo docker top $c -eo pid,user,args
+done
+```
+
+| Obligación | Comprobación en el VPS | Se cumple si |
+| --- | --- | --- |
+| B-20 | La orden anterior | Sin root; `CapEff` y `CapBnd` a cero; `NoNewPrivs: 1`; `Seccomp: 2`; solo lectura; PostgreSQL solo en `127.0.0.1`; ningún proceso ajeno al servicio |
+| B-20 | Consumidores de XML y componentes ausentes, según el expediente privado | Igual que en la imagen escaneada: mismo identificador que el manifiesto |
+| B-19 | Cruce de los resultados de B-20 con cada expediente | Cada condición marcada como cumplida o incumplida. La decisión por CVE sigue siendo del propietario |
+| B-22 | El día de la fase 8: base de Trivy actualizada y rastreador de Debian para los CVE abiertos | Filas iguales o menos. Si hay corrección publicada, se reconstruye antes de cargar |
 
 **P3.** Umbrales sin cambios (A-01 a A-05): ráfaga de 3–4 cajas y carga sostenida, con memoria, disco y `steal` anotados. VPS-2 solo si falla por CPU o memoria con evidencia.
 
 ## Fase 13 · CloudWatch y SNS (P crea; O activa)
 
-En CloudShell. El nombre del tema debe ser ese: es el que llevan las alarmas.
+En CloudShell. El nombre del tema debe ser ese: es el que llevan las alarmas. Antes de crearlas, probar el camino con `aws sns publish --topic-arn $T --subject InkToy --message prueba`.
 
 ```bash
 T=$(aws sns create-topic --name inktoy-preprod-alertas --query TopicArn --output text)
@@ -272,6 +300,8 @@ journalctl -u inktoy-monitor -u inktoy-metrics -n 60 --no-pager      # METRICS_P
 **Puerta:** cada aviso llega a los dos destinatarios, con la demora anotada, y el de «sin datos» funciona con el VPS apagado. **Vuelta atrás:** borrar `/etc/inktoy/cloudwatch-credentials`; InkToy no lo nota.
 
 ## Fase 14 · Pendientes de P4, P5 y P6
+
+Lo que se puede adelantar sin el VPS, las contingencias, la lista del piloto y los criterios GO/NO-GO están en [PREPROD_PILOT_PREPARATION.md](PREPROD_PILOT_PREPARATION.md). En el servidor quedan:
 
 - **P4 (fiscal):** comprobar que la emisión está **DISABLED** en el VPS y que no hay salida hacia SUNAT; escribir y ensayar con T1 el registro manual en SOL y su conciliación diaria con las ventas.
 - **P5 (dispositivos):** Chrome y Edge en cada caja, impresora y lector reales, corte de red a mitad de un cobro, impresora sin papel, y baja de un dispositivo en 15 min o menos.

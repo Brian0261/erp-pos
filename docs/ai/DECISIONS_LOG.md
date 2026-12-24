@@ -73,6 +73,15 @@ Contexto del piloto: uso exclusivo en la papelería del propietario, unas 5–6 
 
 ## Decisiones vigentes
 
+### PREPROD-GATE-1 — H-32 corregido y transición a la infraestructura real (2026-12-24) — D-047
+
+- **Decisión del propietario:** autorizó corregir H-32 si se validaba y preparar OVHcloud, AWS, los ensayos y P4–P6. Siguen sin autorizar el acceso al VPS, los recursos de AWS, la retención de Object Lock, el DNS, otras contrataciones, los datos reales y la integración del PR.
+- **Decisión técnica:** la comprobación de salud de PostgreSQL exige el servidor definitivo y pide una recarga de configuración por arranque. Se descartó una recarga única, porque el defecto vuelve tras una caída interna, y se dejó `checkpoint_timeout = 60s` como alternativa. Las medidas de RPO se restauran fuera del VPS con la identidad de recuperación, así que el segundo servidor solo hace falta para R9.
+- **Motivo:** tras reiniciar PostgreSQL se podían perder hasta 5 min de ventas, justo en el límite del RPO.
+- **Impacto:** una comprobación en el compose, una prueba de integración, un comprobador de permisos de AWS y dos documentos. Sin cambios en la aplicación, V1–V34, imágenes, workflows, política ni excepciones.
+- **Abierto:** permiso para ensayar en el VPS un release que no supera A-14, retención de 28 días y actualización del SDK de AWS (R-1 y B-28).
+- **Estado:** **PASS (local)**, pendiente de CI y del VPS. A-14 **FAIL**; RPO y RTO sin acreditar; P1 y P2 **PARTIAL**; PREPROD-GATE-1 abierta. Fuente: autorización «Transición acelerada del Bloque 4» y [QA §5.25](../qa/PREPROD_GATE_1_QA.md).
+
 ### PREPROD-GATE-1 — Métricas en CloudWatch y preparación del bloque 4 (2026-12-24) — D-046
 
 - **Decisión del propietario:** contrató el OVHcloud VPS-1 y autorizó escribir el publicador de métricas. Siguen sin autorizar el acceso al VPS, los recursos de AWS, el DNS, el despliegue y la integración del PR.
