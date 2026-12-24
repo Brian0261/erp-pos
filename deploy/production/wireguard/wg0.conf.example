@@ -7,9 +7,11 @@
 #     aplica firewall/inktoy-firewall.sh; aqui `AllowedIPs` fija una sola direccion /32 por dispositivo (un dispositivo no puede
 #     suplantar la direccion de otro: el kernel descarta paquetes cuyo origen no este en AllowedIPs del par).
 #   - El servidor NO hace NAT ni enruta a internet para los clientes: sin PostUp/PostDown de MASQUERADE.
-#   - WireGuard NO es MFA: es posesion de una clave. El MFA efectivo del plano administrativo lo da SSH con llave FIDO2 + PIN (ssh/50-inktoy.conf).
+#   - WireGuard NO es MFA: es posesion de una clave. El MFA efectivo del plano administrativo lo da SSH con llave FIDO2 + PIN (ssh/10-inktoy.conf).
+#   - /22 (10.77.0.0 a 10.77.3.255) y no /24: debe abarcar los dos planos. Un dispositivo dado de alta EN CALIENTE no recibe ruta propia; con /24 el
+#     servidor contestaria por la interfaz publica y el dispositivo no funcionaria hasta reiniciar el tunel de todos (comprobado).
 [Interface]
-Address = 10.77.0.1/24
+Address = 10.77.0.1/22
 ListenPort = 51820
 PrivateKey = <CLAVE_PRIVADA_DEL_SERVIDOR>
 SaveConfig = false

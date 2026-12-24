@@ -14,7 +14,7 @@
 # contenedor publicado) y NO esta ligada a Docker: reiniciar Docker no retira ni reaplica el firewall. Docker no arranca si `check` falla
 # (ExecStartPre del drop-in: fail-closed) y monitor.sh vigila lo mismo cada minuto (H-17).
 #
-# Uso: INKTOY_EXT_IF=ens3 inktoy-firewall.sh apply|print|remove      |      inktoy-firewall.sh check   (solo lectura; no exige INKTOY_EXT_IF)
+# Uso: INKTOY_EXT_IF=ens3 inktoy-firewall.sh apply|print|remove      |      inktoy-firewall.sh check   (solo lectura; ni check ni remove exigen INKTOY_EXT_IF)
 set -Eeuo pipefail
 cmd="${1:-print}"
 
@@ -36,7 +36,9 @@ if [ "$cmd" = check ]; then
   exit "$bad"
 fi
 
-EXT_IF="${INKTOY_EXT_IF:?INKTOY_EXT_IF (interfaz publica, p. ej. ens3)}"
+# `remove` no necesita la interfaz: es la vuelta atras de emergencia (systemd-run) y debe funcionar sin el entorno de la unidad.
+[ "$cmd" = remove ] || : "${INKTOY_EXT_IF:?INKTOY_EXT_IF (interfaz publica, p. ej. ens3)}"
+EXT_IF="${INKTOY_EXT_IF:-}"
 WG_IF="${INKTOY_WG_IF:-wg0}"; WG_PORT="${INKTOY_WG_PORT:-51820}"; WG_SERVER_IP="${INKTOY_WG_SERVER_IP:-10.77.0.1}"
 CASH_NET="${INKTOY_WG_CASH_NET:-10.77.1.0/24}"; ADMIN_NET="${INKTOY_WG_ADMIN_NET:-10.77.2.0/24}"
 HTTP_PORT="${INKTOY_HTTP_PORT:-80}"; HTTPS_PORT="${INKTOY_HTTPS_PORT:-443}"; SSH_PORT="${INKTOY_SSH_PORT:-22}"
