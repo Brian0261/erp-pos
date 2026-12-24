@@ -73,6 +73,15 @@ Contexto del piloto: uso exclusivo en la papelería del propietario, unas 5–6 
 
 ## Decisiones vigentes
 
+### PREPROD-GATE-1 — Métricas en CloudWatch y preparación del bloque 4 (2026-12-24) — D-046
+
+- **Decisión del propietario:** contrató el OVHcloud VPS-1 y autorizó escribir el publicador de métricas. Siguen sin autorizar el acceso al VPS, los recursos de AWS, el DNS, el despliegue y la integración del PR.
+- **Decisión técnica:** publicación focal con `curl` y SigV4 en una unidad aparte, sin SDK, CLI ni agente; diez métricas sin dimensiones y diez alarmas; solo la del estado general trata los datos ausentes como fallo. Umbrales de certificado 14 y 10 días en lugar de 21 y 7, por el paso de Let's Encrypt a 64 y 45 días. Credenciales de máquina limitadas a la IPv4 del VPS, salvo la de recuperación.
+- **Motivo:** avisos que no dependan del VPS, sin otro proceso permanente ni riesgo para la operación.
+- **Impacto:** `monitor.sh`, una unidad y un script nuevos, plantillas de AWS, tres correcciones de acceso al servidor (H-34 a H-36), permisos de ejecución y pruebas. Sin cambios en la aplicación, V1–V34, compose, imágenes, workflows, política ni excepciones.
+- **Abierto:** H-32 (primer archivado tras arrancar PostgreSQL) y el permiso para ensayar en el VPS un release que no supera A-14.
+- **Estado:** **PASS (local)**, pendiente de CI y del VPS. A-14 **FAIL** (79 filas); R-1 y B-28 abiertos; P1 y P2 **PARTIAL**; PREPROD-GATE-1 abierta. Fuente: autorización «Preparación del Bloque 4 y observabilidad de P6» y [QA §5.24](../qa/PREPROD_GATE_1_QA.md).
+
 ### PREPROD-GATE-1 — OVHcloud como servidor principal y AWS como complemento; B-18 y H-31 (2026-12-23) — D-045
 
 - **Decisión del propietario:** OVHcloud VPS-1 como candidato inicial (VPS-2 si P3 lo justifica) y, en AWS, S3 para pgBackRest, CloudWatch, SNS, IAM, Budgets y CloudTrail. Backblaze B2 pasa a alternativa; Route 53, sin decidir. La aplicación sigue en OVHcloud. Precisa D-027 en el destino de copias; el resto de D-027 se mantiene.

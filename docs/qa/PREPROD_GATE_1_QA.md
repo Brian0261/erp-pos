@@ -633,6 +633,44 @@ En todos los casos con éxito: 34 migraciones, 0 fallidas, la misma huella de *c
 
 **Pruebas nuevas en la CI:** `migrate-window.test.mjs` (9; el script oficial con un `docker` simulado, incluidos los cortes por señal) y `tls-key-pair.test.mjs` (8; no exigen root). Controles negativos: 15 mutaciones, todas detectadas; una sobrevivió al principio y obligó a endurecer la prueba.
 
+### 5.24 Observabilidad de P6 y ensayo local del bloque 4 (2026-12-24, local)
+
+Base `551c53ef`. Datos, claves y certificados sintéticos; ninguna conexión con AWS ni con el VPS. La aplicación, las migraciones, el compose, las imágenes, los workflows y la política no cambian.
+
+**CI oficial de `551c53ef`:** `ci` (run 51416636900) y Qodana (run 51416637107) en verde. `security-scan` (run 51416636977): escaneo completo, `FAIL_POLICY` con **79 filas** (1 CRITICAL, 78 HIGH; 26 CVE), frente a 75. Las 4 nuevas son un solo aviso publicado después; la imagen PostgreSQL conserva los mismos 133 paquetes. El expediente es privado y no hay excepciones.
+
+**Publicador de métricas** (`publish-metrics.sh`, `inktoy-metrics.service`; diseño en el runbook §6.1):
+
+| Caso | Resultado |
+| --- | --- |
+| Normal | Una solicitud con las diez métricas; un verificador independiente reproduce la firma, y antes la del ejemplo publicado por AWS |
+| AWS responde 503, limita, redirige o acepta y calla | Un intento, motivo en el registro y sin reintentos |
+| Red caída, DNS, conexión rechazada, certificado ajeno | `NETWORK` o `TLS`; nada enviado |
+| Credencial errónea, desconocida, mal formada o ausente | Motivo sin clave, cuenta ni usuario |
+| Métrica ausente, muestra vieja o archivo alterado | Se omite y se dice; una muestra de más de 90 s o con un nombre ajeno no se envía |
+| Bajo systemd 255 real | Publica tras una pasada sana y tras un CRIT; con Docker colgado no repite la muestra anterior; con AWS caído el monitor sigue igual; sin configuración no hace nada; no puede leer `/srv/inktoy` ni la credencial original |
+
+**`monitor.sh` corregido (H-33).** Al convertir sus lecturas en alarmas aparecieron tres defectos: (a) con actividad continua el reloj del WAL sin proteger no se reiniciaba nunca y habría dado un CRIT falso a los 4 min; ahora cuenta desde el segmento sin proteger más antiguo; (b) una consulta fallida se leía como `0` u `OK -1`; ahora es CRIT y la métrica se omite; (c) un certificado ausente se ignoraba, y faltar el archivo del latido impedía todo el monitor. **Con PostgreSQL 16.16 y pgBackRest 2.60.2 reales** (compose productivo, repositorio local): sano, actividad continua, repositorio que deja de aceptar, reparación, base detenida y arranque dan lo esperado; `verify` termina en 0. Contra un S3 inalcanzable `pgbackrest info` **termina en 0** y solo lo dice su estado 99: también se detecta. Las consultas que se agotan se cortan a los 20 s.
+
+**H-32, medido con la configuración oficial:** primer cambio forzado de segmento a los 303 s del arranque; los siguientes, a los 361 y 422 s.
+
+**Ensayo del orden de instalación** (Ubuntu 24.04 con systemd, WireGuard, sshd, `iptables` y Docker 29.10.2 reales en contenedores desechables; una máquina hace de servidor y otras tres de caja, administración y exterior). Las órdenes del [bloque 4](../deployment/PREPROD_BLOCK4_EXECUTION.md) se extrajeron del documento y se ejecutaron tal cual:
+
+| Comprobación | Resultado |
+| --- | --- |
+| Desde fuera, IPv4 e IPv6; también forzando la ruta a la IP privada | Nada responde; un contenedor publicado por error en `0.0.0.0` tampoco |
+| Caja / administración por el túnel | HTTPS y 80 / además SSH. PostgreSQL, nunca. Entre dispositivos, sin tráfico |
+| Alta y baja de un dispositivo en caliente | Funciona tras corregir H-34; la baja corta el acceso en el acto |
+| SSH con una llave sin FIDO2 | Rechazada; solo se ofrece `publickey`. **Una llave FIDO2 real no se probó** |
+| Docker al instalarse, al reiniciarlo y en frío | Conserva `DOCKER-USER`; los túneles vuelven en unos 17 s |
+| Sin firewall o con la cadena desenganchada | Docker no arranca; SSH sigue disponible |
+| Vuelta atrás programada de SSH y del firewall | Se ejecuta sola si no se cancela (el firewall, tras corregir H-36) |
+| `verify-exposure.sh --local` y `validate-config.sh` | PASS |
+
+**Pruebas nuevas en la CI:** `metrics-publisher` (11), `monitor-metrics` (11), `cloudwatch-config` (9) y `host-access` (3). Controles negativos: 25 mutaciones, todas detectadas; dos sobrevivieron al principio y obligaron a endurecer las pruebas. `qa:selftest` completo en Linux: 358 pruebas, 357 correctas, 0 fallos y 1 omitida que exige root; como root, 366 de 366.
+
+**No acreditado:** nada de lo que depende de AWS, OVHcloud, una llave FIDO2, un dominio o un dispositivo reales. El ensayo comparte el núcleo de Docker Desktop, no el del VPS.
+
 ## Hallazgos de la QA
 
 | ID | Hallazgo | Severidad | Tratamiento |
@@ -668,6 +706,12 @@ En todos los casos con éxito: 34 migraciones, 0 fallidas, la misma huella de *c
 | H-29 | **Corregido en local (§5.22).** Antes: `provision-nominal-role.sh` crea cuentas nominales que no pueden conectarse a la base (los grupos de credenciales no tienen permiso de conexión) y no admite añadir el grupo de emergencia a una cuenta existente, imprescindible para intervenir cuentas ADMIN | **Alta** (bloquea R5 y R6 en el VPS; falla cerrado, sin exposición) | Con ambos permisos concedidos a mano en la base desechable, el flujo completo funciona. Corrección: conexión concedida solo a los grupos `approver` y `operator`, y emergencia añadida o retirada de forma explícita |
 | H-30 | **Corregido en local (§5.22).** El ejecutor de mantenimiento de credenciales no se podía construir desde Spring Boot 4 (lista de bibliotecas desfasada) | **Alta** (impedía las altas y restablecimientos con doble control; falla cerrado) | `CredentialMaintenanceBundleTest` lo protege en la CI |
 | H-31 | **Corregido en local (§5.23).** `validate-config.sh` no comprobaba que la clave y el certificado fueran pareja | Baja (Nginx no arranca con un par incoherente y conserva el anterior al recargar) | Comparación de claves públicas, también para PostgreSQL. `nginx -t` se mantiene tras cada renovación (runbook §8) |
+| H-32 | **Abierto (§5.24).** Tras cada arranque de PostgreSQL, `archive_timeout` no actúa hasta el primer despertar del *checkpointer*: el primer segmento forzado sale a los 5 min y no a los 60 s | Media (RPO en el límite de 5 min tras un reinicio; con mucha actividad el segmento se llena antes) | Sin cambios: afecta a la configuración de PostgreSQL. Opciones: `pg_reload_conf()` después de arrancar (ensayado) o `checkpoint_timeout` de 3–4 min. Decide el propietario; se mide en R8 |
+| H-33 | **Corregido en local (§5.24).** `monitor.sh` daba un CRIT falso de WAL con actividad continua, leía como sanas consultas fallidas e ignoraba un certificado ausente | Media (avisos falsos o ausentes) | Corregido y probado también con PostgreSQL y pgBackRest reales |
+| H-34 | **Corregido en local (§5.24).** Con `10.77.0.1/24` en `wg0`, un dispositivo dado de alta en caliente no recibía respuesta hasta reiniciar el túnel de todos | Media (falla cerrado) | `/22`, que abarca los dos planos |
+| H-35 | **Corregido en local (§5.24).** `50-inktoy.conf` se lee después de `50-cloud-init.conf`, y sshd conserva el primer valor: la contraseña podía quedar permitida | Baja (`AuthenticationMethods publickey` la impide igualmente y `verify-exposure.sh` lo detecta) | Renombrado a `10-inktoy.conf` |
+| H-36 | **Corregido en local (§5.24).** `inktoy-firewall.sh remove` exigía `INKTOY_EXT_IF`, que no usa: la vuelta atrás de emergencia fallaba | Media (una vuelta atrás programada habría fallado y podía dejar fuera del servidor durante la instalación) | `remove` ya no la exige; prueba propia |
+| H-37 | **Corregido en local (§5.24).** Los scripts que arranca systemd estaban versionados sin permiso de ejecución: las unidades habrían fallado (`203/EXEC`) y Docker no habría arrancado | Media (falla cerrado) | Permiso versionado y prueba que lo exige; se transportan con `git archive` |
 | H-30 | La prueba de la nota interna contaba lecturas antes de que el detalle se cargara (carrera; `ci` 51136856989 en rojo) | Baja (solo pruebas) | Corregido: espera a que la venta esté en pantalla; aserciones sin cambios (§5.21) |
 | H-B5a-1 | **Corregida solo la familia «cuerpo de solicitud ilegible» en el cierre de B5b-1 (400 saneado: JSON malformado/truncado, muy anidado, fecha inválida en un miembro, contenido sobrante, cuerpo ausente); el resto sigue fuera de alcance.** Errores de cliente que terminan en **500 genérico** (`Unexpected error`, sin filtrar datos): JSON malformado, `Content-Type` no soportado, id no numérico, fecha inválida, ruta autenticada inexistente, barra final, `Accept` inválido, archivo de importación inválido. Congelados en `HttpJsonContract…` y `MultipartLimitContract…` | Baja–media | Decidir **después** de B5b (B-24) |
 | H-B5a-2 | **Resuelto en el cierre de B5b-1 por decisión del propietario:** el contenido sobrante tras el JSON se aceptaba (201); Jackson 3 lo rechaza por defecto y ahora responde **400** «Invalid request body» (no se relajó la configuración) | Baja | Cerrado; `HttpJsonContract…` y `UnreadableRequestBodyContract…` lo fijan |

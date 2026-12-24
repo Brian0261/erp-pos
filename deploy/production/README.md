@@ -1,6 +1,6 @@
 # deploy/production — infraestructura como código de preproducción/producción (PREPROD-GATE-1 P1)
 
-**Estado: local, sin desplegar.** Nada de esto se ha ejecutado en un VPS, con certificados, dominios, dispositivos o copias reales. Evidencia y límites: [PREPROD_GATE_1_QA.md](../../docs/qa/PREPROD_GATE_1_QA.md). Obligaciones y estados: [PREPROD_GATE_1_OBLIGATIONS.md](../../docs/deployment/PREPROD_GATE_1_OBLIGATIONS.md). Operación: [PREPROD_VPS_RUNBOOK.md](../../docs/deployment/PREPROD_VPS_RUNBOOK.md).
+**Estado: local, sin desplegar.** El VPS está contratado, pero nada de esto se ha ejecutado en él ni con certificados, dominios, dispositivos, copias o recursos de AWS reales. Orden de instalación: [PREPROD_BLOCK4_EXECUTION.md](../../docs/deployment/PREPROD_BLOCK4_EXECUTION.md). Evidencia y límites: [PREPROD_GATE_1_QA.md](../../docs/qa/PREPROD_GATE_1_QA.md). Obligaciones y estados: [PREPROD_GATE_1_OBLIGATIONS.md](../../docs/deployment/PREPROD_GATE_1_OBLIGATIONS.md). Operación: [PREPROD_VPS_RUNBOOK.md](../../docs/deployment/PREPROD_VPS_RUNBOOK.md).
 
 Diseño portable: Ubuntu Server LTS x86_64 + Docker Engine/Compose + PostgreSQL 16 autogestionado. Sin SDK ni servicio exclusivo de un proveedor: sirve en un VPS (OVHcloud VPS-1 como candidato, VPS-2 como alternativa), en AWS EC2 o en un servidor propio. No incluye Storefront, Kubernetes, Grafana ni Prometheus.
 
@@ -12,10 +12,13 @@ Diseño portable: Ubuntu Server LTS x86_64 + Docker Engine/Compose + PostgreSQL 
 | `profiles/vps-1.env`, `vps-2.env` | Mismas claves, valores iniciales **a validar** en P3 (no acreditados) |
 | `inktoy.env.example` | Variables obligatorias (`:?`); sin valores por defecto inseguros |
 | `postgres/` | Imagen (PostgreSQL 16 + pgBackRest por digest), `postgresql.conf`, `pg_hba.conf` (`hostssl`, SCRAM, `reject` final), `initdb/10-provision-identities.sh`, `harden-after-migration.sql`, plantilla de pgBackRest |
-| `scripts/` | `build-release.sh`, `provision-config.sh`, `apply-secret-permissions.sh`, `make-internal-pki.sh`, `validate-config.sh`, `migrate.sh`, `backup-pgbackrest.sh`, `backup-logical.sh`, `verify-backup.sh`, `monitor.sh`, `provision-nominal-role.sh`, `lib.sh` |
+| `scripts/` | `build-release.sh`, `provision-config.sh`, `apply-secret-permissions.sh`, `make-internal-pki.sh`, `validate-config.sh`, `migrate.sh`, `backup-pgbackrest.sh`, `backup-logical.sh`, `verify-backup.sh`, `monitor.sh`, `publish-metrics.sh`, `provision-nominal-role.sh`, `lib.sh` |
+| `aws/` | Alarmas de CloudWatch, políticas de IAM (copias, recuperación, monitorización) y protección del bucket, como plantillas; `render.sh` las rellena **sin** hablar con AWS |
+| `cloudwatch.env.example` | Región y espacio de nombres de las métricas (sin secretos) |
+| `docker/` | `daemon.json` |
 | `firewall/` | `inktoy-firewall.sh` (un solo mecanismo: iptables sobre nf_tables, `DOCKER-USER`) y `verify-exposure.sh` |
 | `wireguard/`, `ssh/` | Planos de acceso por dispositivo, alta/baja (`wg-device.sh`) y SSH solo en `wg0` con FIDO2 |
-| `systemd/` | Temporizadores de copias, monitor y firewall; `docker.service.d` y `ssh.service.d` |
+| `systemd/` | Temporizadores de copias y monitor, firewall y publicación de métricas (`inktoy-metrics.service`, sin privilegios; la lanza el monitor); `docker.service.d` y `ssh.service.d` |
 | `qa/` | Solo QA local: `qa-prepare.sh`, `docker-compose.qa.yml`, `firewall-static-check.sh` |
 | `../../frontend/nginx.production.conf`, `nginx-hsts.conf` | Nginx productivo (etapa `production` del Dockerfile frontend) |
 
@@ -47,6 +50,8 @@ El servicio `frontend` ejecuta Nginx como `101:101` (UID/GID del usuario `nginx`
 
 ## Reglas que este directorio garantiza
 
+- Los programas que arranca systemd están versionados como ejecutables. Para llevarlos al servidor se usa `git archive` (conserva el permiso), no una copia desde Windows.
+- Un fallo de CloudWatch no detiene ni retrasa `monitor.sh` ni a InkToy, y una lectura imposible nunca se publica como un cero.
 - No se modifican V1–V34 ni sus checksums; el migrador no es superusuario ni tiene `CREATEROLE`; el rol web no tiene privilegios administrativos.
 - Los secretos se montan como archivos y se leen por `configtree` **con el nombre de la propiedad de Spring** (`spring.datasource.password`, `app.security.auth.throttle-key`); un archivo con otro nombre no se aplica.
 - Archivado síncrono (`archive-async=n`) y sin `archive-push-queue-max`: PostgreSQL conserva el WAL si el destino falla. La alarma fiable es `repo_wal_gap` de `monitor.sh`.

@@ -2,6 +2,10 @@
 
 ## Estado actual
 
+### PREPROD-GATE-1 · Observabilidad de P6 y preparación del bloque 4 · PASS (local) · A-14 FAIL · 2026-12-24
+
+Sobre `551c53ef` (PR #109 en borrador, sin integrar; `ci` y Qodana en verde). **VPS-1 contratado; nada configurado ni validado en él, y nada creado en AWS.** Escrito y probado en local el publicador de métricas para CloudWatch, con diez alarmas y tres identidades de permisos mínimos. Al ensayar el orden real de instalación se corrigieron defectos que habrían aparecido en el servidor (H-33 a H-36) y tres del monitor. **H-32 abierto:** tras cada arranque de PostgreSQL el primer archivado forzado tarda 5 min. `security-scan`: **79 filas** (1 CRITICAL, 78 HIGH), por un aviso nuevo; sin excepciones. **A-14 FAIL**; R-1 y B-28 abiertos; P1 y P2 PARTIAL; PREPROD-GATE-1 abierta. Detalle en [QA §5.24](../qa/PREPROD_GATE_1_QA.md) y [orden del bloque 4](../deployment/PREPROD_BLOCK4_EXECUTION.md).
+
 ### PREPROD-GATE-1 · Cierre local previo al VPS e infraestructura OVHcloud + AWS · PASS (local) · A-14 FAIL · 2026-12-23
 
 Sobre `2056c297` (PR #109 en borrador, sin integrar). **B-18 corregido:** `migrate.sh` espera con límite al PostgreSQL definitivo y cierra toda la ventana del migrador ante cualquier fallo. **H-31 corregido:** `validate-config.sh` rechaza un certificado y una clave que no son pareja. **Decisión del propietario:** OVHcloud como servidor principal y AWS para copias, métricas, avisos y control de costos; nada contratado ni creado. Quedan abiertos R-1, B-28 y todo lo que exige el VPS. **A-14 FAIL**; P1 y P2 PARTIAL; PREPROD-GATE-1 abierta. Detalle en [QA §5.23](../qa/PREPROD_GATE_1_QA.md) y [runbook §5.1 y §6](../deployment/PREPROD_VPS_RUNBOOK.md).
