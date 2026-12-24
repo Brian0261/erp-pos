@@ -13,7 +13,7 @@ Diseño portable: Ubuntu Server LTS x86_64 + Docker Engine/Compose + PostgreSQL 
 | `inktoy.env.example` | Variables obligatorias (`:?`); sin valores por defecto inseguros |
 | `postgres/` | Imagen (PostgreSQL 16 + pgBackRest por digest), `postgresql.conf`, `pg_hba.conf` (`hostssl`, SCRAM, `reject` final), `initdb/10-provision-identities.sh`, `harden-after-migration.sql`, plantilla de pgBackRest |
 | `scripts/` | `build-release.sh`, `provision-config.sh`, `apply-secret-permissions.sh`, `make-internal-pki.sh`, `validate-config.sh`, `migrate.sh`, `backup-pgbackrest.sh`, `backup-logical.sh`, `verify-backup.sh`, `monitor.sh`, `publish-metrics.sh`, `provision-nominal-role.sh`, `lib.sh` |
-| `aws/` | Alarmas de CloudWatch, políticas de IAM (copias, recuperación, monitorización) y protección del bucket, como plantillas; `render.sh` las rellena **sin** hablar con AWS |
+| `aws/` | Alarmas de CloudWatch, políticas de IAM (copias, recuperación, monitorización) y protección del bucket, como plantillas; `render.sh` las rellena **sin** hablar con AWS; `verify-permissions.sh` comprueba con solicitudes reales qué puede y qué no puede cada identidad ([procedimiento](../../docs/deployment/PREPROD_AWS_PROCEDURE.md)) |
 | `cloudwatch.env.example` | Región y espacio de nombres de las métricas (sin secretos) |
 | `docker/` | `daemon.json` |
 | `firewall/` | `inktoy-firewall.sh` (un solo mecanismo: iptables sobre nf_tables, `DOCKER-USER`) y `verify-exposure.sh` |

@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
-import { createHash, createHmac, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:https';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { sigV4 } from './sigv4.mjs';
 
 // PREPROD-GATE-1 P6. COMPORTAMIENTO de publish-metrics.sh contra un CloudWatch FALSO y local: TLS real, curl real y firma SigV4 comprobada con una
 // implementacion independiente (la de este archivo), anclada al ejemplo publicado por AWS. Sin AWS, sin credenciales reales y sin red externa.
@@ -17,14 +18,6 @@ const SCRIPT = join(REPO, 'deploy', 'production', 'scripts', 'publish-metrics.sh
 const skipReason = process.platform !== 'linux' ? 'requires Linux (bash, curl with --aws-sigv4): run it in the QA Linux image' : false;
 const NAMES = ['BackupAgeSeconds', 'ChecksInCrit', 'CpuUsedPercent', 'DiskUsedPercent', 'FullBackupAgeSeconds', 'MemoryAvailablePercent', 'PgWalMegabytes', 'TlsCertDaysLeft', 'UnhealthyServices', 'UnprotectedWalSeconds'];
 
-const sha = value => createHash('sha256').update(value).digest('hex');
-const hmac = (key, value) => createHmac('sha256', key).update(value).digest();
-const sigV4 = ({ secret, method, path, query, headers, signed, body, date, scope }) => {
-  const canonical = [method, path, query, ...signed.map(name => `${name}:${headers[name].trim().replace(/ +/g, ' ')}`), '', signed.join(';'), sha(body)].join('\n');
-  const [day, region, service] = scope.split('/');
-  const key = hmac(hmac(hmac(hmac(`AWS4${secret}`, day), region), service), 'aws4_request');
-  return hmac(key, ['AWS4-HMAC-SHA256', date, scope, sha(canonical)].join('\n')).toString('hex');
-};
 // Credencial sintetica por ejecucion: nada con forma de clave queda escrito en el repositorio.
 const KEY = `AKIA${randomBytes(16).toString('hex').toUpperCase().slice(0, 16)}`;
 const SECRET = randomBytes(30).toString('base64');
