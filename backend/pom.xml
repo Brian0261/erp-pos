@@ -28,10 +28,10 @@
 	</scm>
 	<properties>
 		<java.version>17</java.version>
-		<!-- PREPROD-GATE-1 P1 B5b-2a (R-1): todos los modulos AWS comparten esta version. 2.61.3 sombrea jackson-core 2.21.8 dentro de
-		     third-party-jackson-core (2.25.70 sombreaba 2.15.2). CVE-2026-142547 (corregido en 2.21.10) PERSISTE en ese sombreado: riesgo residual
-		     abierto, fuera del alcance de jackson-2-bom; revisar el jackson.version de cada nueva version del SDK antes de actualizar. -->
-		<aws.sdk.version>2.61.3</aws.sdk.version>
+		<!-- PREPROD-GATE-1 P1 (R-1, B-28): todos los modulos AWS comparten esta version. El SDK sombrea su propia copia de jackson-core dentro de
+		     third-party-jackson-core, fuera del alcance de jackson-2-bom: 2.61.3 traia 2.21.8 (afectada por CVE-2026-142547) y 2.61.7 trae 2.21.10
+		     (corregida). Al actualizar, comprobar el jackson.version de aws-sdk-java-pom; AwsSdkClasspathGuardTest impide retroceder. -->
+		<aws.sdk.version>2.61.7</aws.sdk.version>
 		<!-- PREPROD-GATE-1 P1 (A-14, B-28): Spring Boot 4.2.1 gestiona Jackson 3.1.9 y jackson-2-bom 2.21.9, ambos anteriores a la
 		     correccion de CVE-2026-142547 (jackson-core, ByteQuadsCanonicalizer; corregido en 3.1.10 y 2.21.10). Estas propiedades son el
 		     mecanismo documentado de Spring Boot para adelantar solo estos BOM dentro de su MISMA linea (parche). Retirarlas cuando el BOM de

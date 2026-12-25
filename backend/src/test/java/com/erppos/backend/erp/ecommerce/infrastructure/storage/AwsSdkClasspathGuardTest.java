@@ -18,8 +18,8 @@ import static org.assertj.core.api.Assertions.assertThat;
  * <ul>
  *   <li>El unico cliente HTTP del SDK disponible es {@code url-connection-client} (el que fija
  *   {@link S3EcommerceImageStorageConfiguration}); {@code apache5-client} y {@code netty-nio-client} quedan excluidos en el POM.</li>
- *   <li>El SDK y el jackson-core que sombrea no retroceden por debajo de lo acreditado. CVE-2026-142547 (jackson-core, corregido
- *   en 2.21.10) sigue presente en el sombreado de 2.61.3: estas guardas impiden una regresion, no declaran el riesgo resuelto.</li>
+ *   <li>El SDK no retrocede por debajo de lo acreditado y el jackson-core que sombrea queda fuera de los rangos afectados por
+ *   CVE-2026-142547 (R-1, B-28): corregido en 2.21.10 y, para las lineas 2.22 y 2.23, solo en 2.23.1. El escaner no ve esa copia.</li>
  * </ul>
  */
 class AwsSdkClasspathGuardTest {
@@ -37,12 +37,13 @@ class AwsSdkClasspathGuardTest {
 
     @Test
     void sdkAndShadedJacksonDoNotRegressBelowTheAccreditedVersions() {
-        assertThat(compare(VersionInfo.SDK_VERSION, "2.61.3")).as("AWS SDK %s", VersionInfo.SDK_VERSION).isGreaterThanOrEqualTo(0);
+        assertThat(compare(VersionInfo.SDK_VERSION, "2.61.7")).as("AWS SDK %s", VersionInfo.SDK_VERSION).isGreaterThanOrEqualTo(0);
 
         Version shaded = PackageVersion.VERSION;
         assertThat(shaded.getMajorVersion()).as("jackson-core sombreado %s", shaded).isEqualTo(2);
-        assertThat(shaded.compareTo(new Version(2, 21, 8, null, null, null))).as("jackson-core sombreado %s", shaded)
-                .isGreaterThanOrEqualTo(0);
+        // compare() y no Version.compareTo(): este ordena antes por grupo y artefacto, y frente a una version sin ellos siempre da "mayor".
+        String fixed = shaded.getMinorVersion() <= 21 ? "2.21.10" : "2.23.1";
+        assertThat(compare(shaded.toString(), fixed)).as("jackson-core sombreado %s, corregido desde %s", shaded, fixed).isGreaterThanOrEqualTo(0);
     }
 
     private static int compare(String actual, String minimum) {
