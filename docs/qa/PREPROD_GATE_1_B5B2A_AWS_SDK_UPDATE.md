@@ -47,6 +47,8 @@ Las dos pruebas que caracterizaban la línea base (4 intentos y validación del 
 
 ## 6. R-1 (jackson-core sombreado en `third-party-jackson-core`)
 
+> **2026-12-25:** el SDK pasa a 2.61.7, que incluye la copia corregida (2.21.10). Lo que sigue describe 2.61.3. Resultado y condiciones de cierre: [QA §5.26](PREPROD_GATE_1_QA.md).
+
 - De los cuatro avisos de `jackson-core` que afectaban a la copia sombreada 2.15.2, tres quedan corregidos con 2.21.8. **CVE-2026-142547 (GHSA-qfgh-52x5-cx93, corregido en 2.21.10) persiste.** Estado: **mitigado parcialmente, no resuelto**; riesgo residual abierto, sin VEX, excepción ni declaración de no aplicabilidad, y sin reconstruir ni parchear JAR de AWS.
 - La alcanzabilidad se analizó de forma estática (bytecode de las 123 bibliotecas) y dinámica (una ejecución real); el detalle queda en el respaldo privado. Es evidencia acotada, no prueba: no cubre reflexión, otras configuraciones del SDK o del despliegue, futuras rutas de código ni la carga real. Con `provider=none` (por defecto) no se crea ningún cliente S3.
 - Trivy identifica `third-party-jackson-core` por SHA-1 pero no asocia avisos de `jackson-core` a su contenido sombreado (tampoco reportó nada sobre 2.25.70, que tenía cuatro): la ausencia de alertas no garantiza la ausencia de vulnerabilidades en componentes sombreados.

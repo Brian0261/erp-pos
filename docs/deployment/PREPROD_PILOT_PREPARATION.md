@@ -1,8 +1,37 @@
 # Preparación del piloto: P4, P5 y P6 (PREPROD-GATE-1)
 
-Estado (2026-12-24): **preparación; nada iniciado ni aprobado.** No añade funciones al ERP ni fija fecha. Reúne lo que se puede adelantar sin el VPS; los procedimientos que ya existen se enlazan y no se repiten.
+Estado (2026-12-25): **preparación; nada iniciado ni aprobado.** No añade funciones al ERP ni fija fecha. Reúne lo que se puede adelantar sin el VPS; los procedimientos que ya existen se enlazan y no se repiten.
 
 **P** propietario · **C** contador · **O** operador · **T1/T2** titulares.
+
+## 0 · Lo que falta de P2 a P6
+
+Ninguna fase tiene PASS: preparar no es ensayar. **Bloquea** significa que sin ello no hay piloto.
+
+| Fase | Tarea | Quién la hace | Qué espera | ¿Bloquea el piloto? |
+| --- | --- | --- | --- | --- |
+| P2 | R1 a R4, B-18 y B-20 en el servidor | Agente, con acceso autorizado | Grupos E y F | Sí |
+| P2 | R5 y R6, altas nominales y pérdida de administradores | T1 y T2, con el agente | Dos personas | Sí |
+| P2 | R7, turno sintético completo | Cajero y ADMIN, con el agente | Sesión 1 | Sí |
+| P2 | R8, tres cortes y restauración desde S3 | Agente | Fase 12 | Sí: RPO |
+| P2 | R9 en otro servidor | O, T1 y T2, con el agente | R1 a R8 y segundo VPS | Sí: RTO |
+| P3 | Ráfaga y carga sostenida en el VPS-1 | Agente | Fase 12 | Sí, salvo decisión nominal |
+| P3 | VPS-2 | Propietario | Que P3 falle por CPU o memoria | No |
+| P4 | Preguntas fiscales (§2) | Contador | **Nada: puede ir ya** | Sí |
+| P4 | Emisión `DISABLED` y sin salida hacia SUNAT en el servidor | Agente | Grupo E | Sí |
+| P4 | Contingencia y conciliación ensayadas (§2) | T1 y propietario | ERP local; **puede ir ya** | Sí |
+| P5 | Impresoras, lectores, navegadores y corte de red (§4) | Propietario | **Equipos: puede ir ya**; se repite por el túnel | Sí |
+| P5 | Catálogo en la plantilla (§5) | Propietario | **Nada: puede ir ya**; se carga tras el GO | Sí |
+| P5 | Conteo y stock inicial (§5) | Dos personas | GO e instalación limpia | Sí, el día del arranque |
+| P6 | Diez alarmas recibidas por dos personas | Propietario y agente | Grupo F | Sí |
+| P6 | Criterios de suspensión firmados y responsables (§6) | Propietario | **Nada: puede ir ya** | Sí |
+| P6 | Destino de los registros (A-11) | Propietario | Una decisión | Sí, antes de abrir a clientes |
+| P6 | Decisión por cada CVE sin corrección (B-19) | Propietario | B-20 en el servidor | Sí: A-14 |
+| — | Una decisión nominal por cada riesgo residual (C-06): entre otros, MFA dentro del ERP, ASVS 7.2.4, R-7, R-8, R-15, C3-A/B y W1 | Propietario | Resultados de R1 a R9 y P3 | Sí la decisión; no el desarrollo |
+| — | Copia lógica en un segundo proveedor (parte de B-04) | Propietario | Decidir si se aplaza mientras la retención de S3 esté activa | Sí la decisión; no la contratación |
+| — | Contrato de errores (B-24) y registro propio de CloudTrail | — | — | No |
+
+Lo que el agente puede hacer sin acceso, en cuanto tenga los datos del panel: proponer la región, rellenar las plantillas de AWS y del servidor, construir y escanear el release del día y preparar los datos sintéticos.
 
 ## 1 · Qué se puede adelantar ya
 

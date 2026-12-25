@@ -1,6 +1,6 @@
 # AWS como complemento: procedimiento exacto (PREPROD-GATE-1)
 
-Estado (2026-12-24): **preparado; nada creado.** No autoriza a crear recursos ni a activar nada de pago. El porqué está en el [runbook §5.1 y §6](PREPROD_VPS_RUNBOOK.md#51-amazon-s3-como-destino-de-pgbackrest-sin-crear); el momento de cada paso, en el [Bloque 4](PREPROD_BLOCK4_EXECUTION.md) (fases 0, 10 y 13).
+Estado (2026-12-25): **preparado; nada creado.** No autoriza a crear recursos ni a activar nada de pago. El porqué está en el [runbook §5.1 y §6](PREPROD_VPS_RUNBOOK.md#51-amazon-s3-como-destino-de-pgbackrest-sin-crear); el momento de cada paso, en el [Bloque 4](PREPROD_BLOCK4_EXECUTION.md) (fases 0, 10 y 12).
 
 **P** propietario · **O** operador. Las órdenes de AWS se escriben en CloudShell, con el usuario administrador y MFA. Las plantillas, el comprobador de permisos y la restauración se probaron en local con servicios falsos; **nada se ha probado contra AWS**.
 
@@ -9,6 +9,18 @@ Estado (2026-12-24): **preparado; nada creado.** No autoriza a crear recursos ni
 | Métricas y alarmas | 10 y 10, las del nivel gratuito permanente |
 | Registros enviados a AWS | Ninguno |
 | Servicios | S3, IAM, CloudWatch (métricas y alarmas), SNS, Budgets. Sin KMS, sin agente, sin métricas de solicitudes de S3, sin otros |
+
+| Pieza | ¿Hace falta para el piloto? | Desde cuándo |
+| --- | --- | --- |
+| Raíz protegida, administrador con MFA y presupuesto con avisos (§1 y §2) | **Sí** | Antes de crear nada |
+| Bucket privado con versionado, e identidades `backup` y `recovery` (§4 y §6) | **Sí**: sin ellos no hay recuperación fuera del servidor | Fase 10 |
+| Retención de 28 días (§5) | **Sí**: sin ella, quien controle el VPS puede inutilizar las copias (H-18) | Antes de la primera copia |
+| Frase de cifrado y credencial `recovery` custodiadas fuera del VPS y probadas | **Sí** | Fase 9; se prueba en R8 y R9 |
+| CloudWatch, SNS e identidad `monitor` | **Sí**: es el único aviso que llega con el servidor caído (B-14) | Fase 12, antes de medir |
+| Registro propio de CloudTrail en S3 | Se puede aplazar: el historial de eventos de 90 días viene activado y no cuesta | Tras el piloto |
+| Registros de la aplicación en CloudWatch Logs (A-11) | Decisión del propietario antes de abrir a clientes; no bloquea los ensayos | Antes del piloto |
+| Segundo proveedor para la copia lógica | Hoy forma parte de B-04. Propuesta: aplazarlo mientras la retención esté activa; lo decide el propietario | Decisión antes del piloto |
+| Modo *compliance*, KMS, Route 53, otras regiones y cualquier servicio de cómputo | No | — |
 
 ## 1 · Cuenta y MFA (P)
 
@@ -123,7 +135,7 @@ docker exec $V psql -h /run/postgresql -U inktoy_bootstrap -d rpo -Atc 'select p
 
 ## 9 · Avisos y costo
 
-**Avisos:** fase 13 del Bloque 4. Primero el camino, `aws sns publish --topic-arn $T --subject InkToy --message prueba`, y después cada alarma provocada, con la demora anotada por destinatario.
+**Avisos:** fase 12 del Bloque 4. Primero el camino, `aws sns publish --topic-arn $T --subject InkToy --message prueba`, y después cada alarma provocada, con la demora anotada por destinatario.
 
 | Concepto | Estimación mensual (`us-east-2`, dic. 2026) |
 | --- | --- |

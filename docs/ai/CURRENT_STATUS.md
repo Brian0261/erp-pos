@@ -2,6 +2,10 @@
 
 ## Estado actual
 
+### PREPROD-GATE-1 · AWS SDK 2.61.7 y bloque 4 listo para autorizar · PASS (local) · A-14 FAIL · 2026-12-25
+
+Sobre `1b4eaf42` (PR #109 en borrador, sin integrar). **R-1 y B-28 corregidos, sin cerrar:** el SDK de AWS 2.61.7 trae la copia de Jackson corregida; faltan la CI oficial y un escaneo oficial con cobertura Java completa, porque el índice de Trivy aún no conoce esa versión. Mientras tanto `security-scan` dirá «evaluación incompleta». Los 26 CVE de PostgreSQL siguen sin corrección publicada: **A-14 FAIL**, sin excepciones. Nada configurado en el VPS ni creado en AWS; RPO y RTO sin acreditar. **Lo siguiente es el servidor real:** la [guía del propietario](../deployment/PREPROD_OVH_FIRST_ACCESS.md), los [grupos A a H](../deployment/PREPROD_BLOCK4_EXECUTION.md#grupos-que-se-autorizan-por-separado) y lo que [falta de P2 a P6](../deployment/PREPROD_PILOT_PREPARATION.md#0--lo-que-falta-de-p2-a-p6). Detalle en [QA §5.26](../qa/PREPROD_GATE_1_QA.md).
+
 ### PREPROD-GATE-1 · H-32 corregido y transición a la infraestructura real · PASS (local) · A-14 FAIL · 2026-12-24
 
 Sobre `14ed6b0e` (PR #109 en borrador, sin integrar; `ci` y Qodana en verde). **H-32 corregido:** tras un arranque de PostgreSQL, una escritura espera como máximo 61 s hasta archivarse, no 300 s; la comprobación de salud ya no acepta el servidor temporal de la primera inicialización (H-38). **RPO y RTO siguen sin acreditar** hasta restaurar desde S3. Listos el [procedimiento de AWS](../deployment/PREPROD_AWS_PROCEDURE.md), con comprobación real de permisos, y la [preparación del piloto](../deployment/PREPROD_PILOT_PREPARATION.md). Nada configurado en el VPS ni creado en AWS. Los 26 CVE de PostgreSQL siguen sin corrección publicada: **A-14 FAIL**, sin excepciones. Existe ya un SDK de AWS que corrige R-1 y B-28; falta autorizarlo. P1 y P2 PARTIAL; PREPROD-GATE-1 abierta. Detalle en [QA §5.25](../qa/PREPROD_GATE_1_QA.md) y [orden del bloque 4](../deployment/PREPROD_BLOCK4_EXECUTION.md).

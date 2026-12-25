@@ -14,7 +14,7 @@ Estado (2026-12-24): **VPS contratado; nada configurado ni validado en él.** Ni
 - Dos locales, 3–4 usuarios simultáneos, hasta 14 h/día. Un solo escritor comercial.
 - Contratado: **OVHcloud VPS-1** (2 vCores, 4 GB, 40 GB NVMe); alternativa **VPS-2** (4 vCores, 8 GB, 75 GB NVMe). VPS-2 **no** se asume que elimine los riesgos de rendimiento: se mide con el mismo protocolo (P3). La PC física del propietario solo sirve como entorno de **ensayo aislado**.
 - **Decisión del propietario (2026-12-23):** OVHcloud es el servidor principal y AWS aporta solo servicios complementarios: S3 (copias), CloudWatch, SNS, IAM, Budgets y CloudTrail. La aplicación sigue en OVHcloud. **2026-12-24:** el propietario contrató el VPS-1; el servidor está disponible y sin tocar. Que su capacidad baste lo decide P3, no la compra. En AWS no se ha creado nada. No son requisitos del lanzamiento EC2, RDS, ECS, EKS, Lambda, EventBridge, Systems Manager ni Terraform; Route 53 queda como opción de DNS sin decidir.
-- **Por confirmar en el panel** (propietario): sistema instalado, región efectiva, acceso inicial y opciones de rescate. **Copias incluidas,** según la documentación del proveedor: la Standard es semanal, guarda un solo punto y el cliente puede montarla o restaurarla; la instantánea es una sola y restaurarla borra el estado actual. Ambas quedan en el proveedor: complementan a S3, no lo sustituyen. Si una ampliación implica migrar, aplica la sección 7.
+- **Por confirmar en el panel** (propietario): sistema instalado, región efectiva, acceso inicial y opciones de rescate. **Copias incluidas,** según la documentación del proveedor: la Standard es semanal, guarda un solo punto y el cliente puede montarla o restaurarla; la instantánea es una sola, restaurarla borra el estado actual **y elimina la propia instantánea** (hay que volver a crearla). Ambas quedan en el proveedor: complementan a S3, no lo sustituyen. Si una ampliación implica migrar, aplica la sección 7.
 - Portabilidad: Ubuntu Server LTS x86_64, Docker Engine + Compose, PostgreSQL 16 autogestionado; configuración y datos independientes del proveedor, sin SDK ni servicios exclusivos. Servicios de copias externos solo por protocolo S3 estándar.
 
 ## 2. Instalación limpia (orden)
@@ -96,7 +96,7 @@ Validación en el VPS (P1_ENTORNO_REAL_PENDIENTE): `verify-exposure.sh --local` 
 
 Órdenes exactas, pruebas negativas y medición del costo: [PREPROD_AWS_PROCEDURE.md](PREPROD_AWS_PROCEDURE.md).
 
-La arquitectura no cambia: S3 es un destino más del protocolo que ya usa la plantilla. `provision-config.sh --s3-endpoint s3.<región>.amazonaws.com --s3-region <región> --s3-bucket <nombre sin puntos> --s3-uri-style host`. Esto **no** activa el almacenamiento S3 de imágenes del backend (sigue deshabilitado; R-1 y B-28 no cambian: pgBackRest no usa el SDK de AWS).
+La arquitectura no cambia: S3 es un destino más del protocolo que ya usa la plantilla. `provision-config.sh --s3-endpoint s3.<región>.amazonaws.com --s3-region <región> --s3-bucket <nombre sin puntos> --s3-uri-style host`. Esto **no** activa el almacenamiento S3 de imágenes del backend (sigue deshabilitado). Son tres programas distintos: la aplicación usa el SDK de AWS, pgBackRest su propio cliente de S3 y el publicador de métricas `curl`; R-1 y B-28 solo atañen al primero.
 
 | Tema | Propuesta |
 | --- | --- |

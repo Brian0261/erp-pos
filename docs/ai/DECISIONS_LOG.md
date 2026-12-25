@@ -73,6 +73,15 @@ Contexto del piloto: uso exclusivo en la papelería del propietario, unas 5–6 
 
 ## Decisiones vigentes
 
+### PREPROD-GATE-1 — AWS SDK 2.61.7 y orden definitivo del bloque 4 (2026-12-25) — D-048
+
+- **Decisión del propietario:** autorizó pasar el SDK de AWS de 2.61.3 a 2.61.7, corregir el orden de las fases 12 y 13 y publicar en el PR #109. Siguen sin autorizar el acceso al VPS, los recursos de AWS, las compras, los datos reales y la integración del PR.
+- **Decisión técnica:** se adopta 2.61.7 aunque el índice Java de Trivy aún no la conozca. Ninguna versión tiene a la vez la corrección y el índice al día, y conservar la vulnerable solo para que el escaneo salga completo sería peor. No se cambia el evaluador ni se crea una excepción.
+- **Decisión de método:** los ensayos en el servidor se autorizan por grupos, de la A a la H. A, B, C, D y un arranque de prueba de E no necesitan AWS.
+- **Impacto:** `backend/pom.xml`, una prueba y documentación. Sin cambios en V1–V34, contratos, imágenes base, compose, workflows ni política.
+- **Condición de cierre de R-1 y B-28:** CI oficial en verde y escaneo oficial con cobertura Java 123 de 123. Lo segundo es también puerta de la fase 8.
+- **Estado:** **PASS (local)**, pendiente de CI. A-14 **FAIL**; RPO y RTO sin acreditar; P1 y P2 **PARTIAL**; PREPROD-GATE-1 abierta. Fuente: autorización «Resolución de R-1/B-28» y [QA §5.26](../qa/PREPROD_GATE_1_QA.md).
+
 ### PREPROD-GATE-1 — H-32 corregido y transición a la infraestructura real (2026-12-24) — D-047
 
 - **Decisión del propietario:** autorizó corregir H-32 si se validaba y preparar OVHcloud, AWS, los ensayos y P4–P6. Siguen sin autorizar el acceso al VPS, los recursos de AWS, la retención de Object Lock, el DNS, otras contrataciones, los datos reales y la integración del PR.

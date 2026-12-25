@@ -711,6 +711,37 @@ También sirve `checkpoint_timeout = 60s`: con tiempos reales, primer cambio a l
 
 **A-14.** Los 26 CVE abiertos de PostgreSQL siguen sin corrección en Debian 13 y no hay paquetes actualizables (0 de 133). La imagen base tiene un digest nuevo que no retira ninguna fila: no se reconstruye. **R-1 y B-28:** AWS SDK 2.61.6 incorpora por primera vez la copia corregida de Jackson (2.21.10); no se aplica sin autorización.
 
+### 5.26 AWS SDK 2.61.7, R-1 y B-28, y orden definitivo del bloque 4 (2026-12-25, local)
+
+Base `1b4eaf42`. Datos y credenciales sintéticos; ninguna conexión con AWS ni con el VPS. Cambian `backend/pom.xml`, una prueba y la documentación. V1–V34, imágenes, compose, workflows, política y excepciones no cambian.
+
+**Qué trae 2.61.7.** Es la última versión publicada. La copia interna de Jackson pasa de 2.21.8 a 2.21.10, la primera corregida de su línea para CVE-2026-142547. Cambian de versión los 30 módulos del SDK y ninguna otra dependencia; el JAR sigue en 123 bibliotecas. Sin exclusiones ni *overrides* nuevos.
+
+| Comprobación | 2.61.3 | 2.61.7 |
+| --- | --- | --- |
+| Procedencia de los artefactos | — | SHA-1 de Maven Central y firma PGP válidos |
+| Copia de Jackson frente a la 2.21.10 oficial | Otra versión (2.21.8) | 213 de 213 clases con el mismo código |
+| 2000 nombres JSON preparados para colisionar | **1 solo valor de hash**; 46 veces más lento que el control | 2000 valores distintos; igual que el control |
+| Peticiones que el cliente S3 envía | — | Idénticas |
+| Errores | — | 500: 3 intentos; 403 y 404: 1; servidor mudo: corta en el límite, 3 intentos y error |
+
+- **Escribir, leer y borrar** contra un servidor S3 local que recalcula la firma por su cuenta (cabecera, trozos, cierre y CRC32): contenido idéntico, y rechazo de una clave incorrecta. No es Amazon S3: eso se prueba en la fase 10, y con pgBackRest, no con este SDK. El almacenamiento de imágenes en S3 sigue apagado.
+- **Pruebas:** 1428, 0 fallos (678 unitarias y 750 de integración con PostgreSQL). Ninguna identidad perdida. Las focales de S3 pasan también con una trampa que habría registrado cualquier salida de red: 0 conexiones.
+- **Guarda de versiones.** La comprobación de la copia de Jackson no servía: `Version.compareTo` ordena antes por grupo y artefacto y siempre daba «mayor». Lo descubrió una mutación que sobrevivió. Corregida; las tres mutaciones (SDK anterior, solo Jackson anterior, sin exclusiones) se detectan.
+
+**Escaneo local del release limpio `cc6fcf71`** (bases del mismo día): **79 filas bloqueantes (1 CRITICAL, 78 HIGH), 26 CVE, todas en PostgreSQL**, las mismas por componente y CVE que en `551c53ef`. Backend y frontend: 0. Hay avisos nuevos que no bloquean: 3 CVE MEDIUM en paquetes de Ubuntu de la imagen backend y 3 de SQLite sin severidad en la de PostgreSQL; si reciben HIGH, subirán las filas.
+
+**El veredicto es «evaluación incompleta», no «política».** Trivy reconoce esa biblioteca por su SHA-1, y su índice Java solo llega al SDK 2.61.5: analiza 122 de 123. La que falta es justo `third-party-jackson-core-2.61.7.jar`, comprobada aparte en la tabla. No se toca el evaluador ni se crea una excepción. Con 2.61.3 el índice tardó unos días en ponerse al día.
+
+| Estado | R-1 (copia de Jackson en el SDK) | B-28 (CVE-2026-142547) |
+| --- | --- | --- |
+| Vulnerabilidad | Corregida | Corregida en las tres copias: 3.1.10, 2.21.10 del BOM y 2.21.10 del SDK |
+| Para cerrarla | CI oficial en verde y escaneo oficial con 123 de 123 | Lo mismo |
+
+**Bloque 4.** Las fases 12 y 13 estaban al revés: las alarmas tienen que existir antes de medir el RPO. Ahora 12 = CloudWatch y SNS, 13 = RPO, RTO, B-20 y P3. Los grupos A a H se autorizan por separado.
+
+**Arranque sin S3 (grupo E), ensayado con las imágenes del release:** con un repositorio inalcanzable y claves de ejemplo, `migrate.sh` termina en 55 s (34 migraciones, `HARDEN_OK`, 0 de 4 semillas activas), los tres servicios quedan sanos, la página responde 200 y la API 401. PostgreSQL no archiva y conserva el WAL. Después se borran los datos, se pone el repositorio válido y la instalación definitiva sale a la primera, con WAL archivado y 0 fallos.
+
 ## Hallazgos de la QA
 
 | ID | Hallazgo | Severidad | Tratamiento |
@@ -754,6 +785,7 @@ También sirve `checkpoint_timeout = 60s`: con tiempos reales, primer cambio a l
 | H-37 | **Corregido en local (§5.24).** Los scripts que arranca systemd estaban versionados sin permiso de ejecución: las unidades habrían fallado (`203/EXEC`) y Docker no habría arrancado | Media (falla cerrado) | Permiso versionado y prueba que lo exige; se transportan con `git archive` |
 | H-38 | **Corregido en local (§5.25).** `up --wait` daba por sano el servidor temporal de la primera inicialización; `stanza-create` o `check` podían fallar justo después | Baja (solo en la instalación; falla de forma visible y sin daño) | La comprobación de salud exige el servidor definitivo |
 | H-39 | **Fuera de alcance (no corregido).** Al migrar, el registro de PostgreSQL muestra `too many connections for role "inktoy_migrator"`: su límite es 3 y la aplicación intenta abrir más | Informativa (la migración termina bien) | Al revisar los registros de la fase 11, no confundirlo con un fallo |
+| H-40 | **No corregido (mejora posterior).** `validate-config.sh` no mira si `pgbackrest-secrets.conf` conserva los valores de ejemplo | Baja (falla de forma visible: `stanza-create` no puede terminar) | Comprobación manual en la fase 10; `provision-config.sh` tampoco sobrescribe un `pgbackrest.conf` existente, y por eso el arranque de prueba lo borra |
 | H-30 | La prueba de la nota interna contaba lecturas antes de que el detalle se cargara (carrera; `ci` 51136856989 en rojo) | Baja (solo pruebas) | Corregido: espera a que la venta esté en pantalla; aserciones sin cambios (§5.21) |
 | H-B5a-1 | **Corregida solo la familia «cuerpo de solicitud ilegible» en el cierre de B5b-1 (400 saneado: JSON malformado/truncado, muy anidado, fecha inválida en un miembro, contenido sobrante, cuerpo ausente); el resto sigue fuera de alcance.** Errores de cliente que terminan en **500 genérico** (`Unexpected error`, sin filtrar datos): JSON malformado, `Content-Type` no soportado, id no numérico, fecha inválida, ruta autenticada inexistente, barra final, `Accept` inválido, archivo de importación inválido. Congelados en `HttpJsonContract…` y `MultipartLimitContract…` | Baja–media | Decidir **después** de B5b (B-24) |
 | H-B5a-2 | **Resuelto en el cierre de B5b-1 por decisión del propietario:** el contenido sobrante tras el JSON se aceptaba (201); Jackson 3 lo rechaza por defecto y ahora responde **400** «Invalid request body» (no se relajó la configuración) | Baja | Cerrado; `HttpJsonContract…` y `UnreadableRequestBodyContract…` lo fijan |
