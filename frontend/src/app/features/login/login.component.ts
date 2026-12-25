@@ -1,6 +1,6 @@
 import { CommonModule } from "@angular/common";
 import { HttpErrorResponse } from "@angular/common/http";
-import { afterEveryRender, afterNextRender, ChangeDetectorRef, Component, DestroyRef, ElementRef, inject } from "@angular/core";
+import { afterEveryRender, afterNextRender, ChangeDetectorRef, Component, DestroyRef, ElementRef, inject, ChangeDetectionStrategy } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { finalize } from "rxjs";
 import { FormBuilder, ReactiveFormsModule, Validators } from "@angular/forms";
@@ -118,6 +118,7 @@ import { AuthService, LoginUncertainError } from "../../core/auth/auth.service";
       </div>
     </section>
   `,
+    changeDetection: ChangeDetectionStrategy.Eager,
     styles: [
         `
       .login-shell {

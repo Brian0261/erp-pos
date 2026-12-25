@@ -1,0 +1,18 @@
+[Unit]
+Description=InkToy firewall (iptables-nft: INPUT + DOCKER-USER, IPv4/IPv6)
+# H-16: se aplica ANTES de Docker, de modo que DOCKER-USER ya filtra cuando se publica el primer puerto. Las reglas identifican las
+# interfaces por NOMBRE, asi que no hace falta esperar a WireGuard ni a la red (cualquier After= retrasaria el firewall).
+# Deliberadamente SIN After/Requires/BindsTo/PartOf sobre docker.service: reiniciar Docker no debe retirar ni reaplicar el firewall
+# (con Requires= cada reinicio de Docker ejecutaba `remove` + `apply` y reabria la ventana). Que Docker no arranque sin firewall
+# lo impone el drop-in de docker.service (ExecStartPre=... check).
+Before=docker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+EnvironmentFile=/etc/inktoy/firewall.env
+ExecStart=/opt/inktoy/firewall/inktoy-firewall.sh apply
+ExecStop=/opt/inktoy/firewall/inktoy-firewall.sh remove
+
+[Install]
+WantedBy=multi-user.target

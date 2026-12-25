@@ -7,20 +7,22 @@ import com.erppos.backend.erp.billing.application.usecase.ElectronicDocumentUseC
 import com.erppos.backend.erp.billing.domain.exception.FiscalIssuanceDisabledException;
 import com.erppos.backend.erp.billing.domain.model.ElectronicDocumentType;
 import com.erppos.backend.erp.billing.domain.model.FiscalIssuanceMode;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
-import org.springframework.boot.test.autoconfigure.web.servlet.MockMvcPrint;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.MockMvcPrint;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -46,6 +48,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 @Timeout(60)
 class FiscalIssuanceIsolationIntegrationTest extends AbstractHttpIntegrationTest {
     @Autowired JdbcTemplate jdbc;
+    @Autowired PlatformTransactionManager transactions;
     @Autowired ElectronicDocumentUseCase documents;
     @MockitoSpyBean FiscalIssuanceGate gate;
 
@@ -69,7 +72,7 @@ class FiscalIssuanceIsolationIntegrationTest extends AbstractHttpIntegrationTest
         MvcResult created = post(f.token(), "/api/v1/billing/documents/from-sale/" + sale1, documentBody("RECEIPT", receipt));
         assertEquals(201, created.getResponse().getStatus());
         long doc = readJson(created).path("id").asLong();
-        assertEquals("DRAFT", readJson(created).path("status").asText());
+        assertEquals("DRAFT", readJson(created).path("status").asString());
 
         disable();
         var before = fiscal(receipt);
@@ -115,11 +118,11 @@ class FiscalIssuanceIsolationIntegrationTest extends AbstractHttpIntegrationTest
             MvcResult local = getJson(login(user[0], user[1]), "/api/v1/billing/issuance-status");
             assertEquals(200, local.getResponse().getStatus());
             assertEquals("no-store", local.getResponse().getHeader(HttpHeaders.CACHE_CONTROL));
-            assertEquals("SIMULATION", readJson(local).path("mode").asText());
+            assertEquals("SIMULATION", readJson(local).path("mode").asString());
         }
         disable();
         MvcResult off = getJson(login(CAJERO_EMAIL, CAJERO_PASSWORD), "/api/v1/billing/issuance-status");
-        assertEquals("DISABLED", readJson(off).path("mode").asText());
+        assertEquals("DISABLED", readJson(off).path("mode").asString());
         assertEquals(1, readJson(off).size(), "Only the mode is exposed");
         assertEquals(403, getJson(login(ALMACENERO_EMAIL, ALMACENERO_PASSWORD), "/api/v1/billing/issuance-status").getResponse().getStatus());
         assertEquals(401, mockMvc.perform(get("/api/v1/billing/issuance-status")).andReturn().getResponse().getStatus());
@@ -141,22 +144,22 @@ class FiscalIssuanceIsolationIntegrationTest extends AbstractHttpIntegrationTest
         assertEquals(422, rejected.getResponse().getStatus());
         assertEquals("no-store", rejected.getResponse().getHeader(HttpHeaders.CACHE_CONTROL));
         JsonNode proof = readJson(rejected);
-        assertEquals("OPERATION_PREPARATION_REJECTED", proof.path("code").asText());
-        assertEquals("NOT_STORED", proof.path("outcome").asText());
-        assertEquals("COMMAND_INVALID", proof.path("reasonCode").asText());
+        assertEquals("OPERATION_PREPARATION_REJECTED", proof.path("code").asString());
+        assertEquals("NOT_STORED", proof.path("outcome").asString());
+        assertEquals("COMMAND_INVALID", proof.path("reasonCode").asString());
         assertEquals(0, countOperation(fresh));
         assertEquals(effects, effects(f));
 
         // 2. The identical, already durable fiscal preparation is replayed as stored, never reported as NOT_STORED.
         MvcResult replay = post(f.token(), "/api/v1/sales/operations", fiscalPrepared);
         assertEquals(201, replay.getResponse().getStatus());
-        assertEquals("PREPARED", readJson(replay).path("state").asText());
+        assertEquals("PREPARED", readJson(replay).path("state").asString());
         assertEquals(stored, operation(previous));
 
         // 3. A different content under that identity still conflicts, with the existing contract.
         MvcResult mismatch = post(f.token(), "/api/v1/sales/operations", prepareBody(previous, "RECEIPT", receipt, "Different buyer"));
         assertEquals(409, mismatch.getResponse().getStatus());
-        assertEquals("OPERATION_CONTENT_MISMATCH", readJson(mismatch).path("code").asText());
+        assertEquals("OPERATION_CONTENT_MISMATCH", readJson(mismatch).path("code").asString());
         assertEquals(stored, operation(previous));
 
         // 4. TICKET keeps working and so does the quote conversion.
@@ -168,7 +171,7 @@ class FiscalIssuanceIsolationIntegrationTest extends AbstractHttpIntegrationTest
         assertEquals(201, post(f.token(), "/api/v1/sales/operations", quotePreparation(quote, conversion)).getResponse().getStatus());
         MvcResult converted = post(f.token(), "/api/v1/quotes/" + quote + "/convert-to-sale", conversion);
         assertEquals(200, converted.getResponse().getStatus());
-        assertEquals("CONVERTED", readJson(converted).path("status").asText());
+        assertEquals("CONVERTED", readJson(converted).path("status").asString());
         assertEquals(2, ((Number) effects(f).get("sales")).intValue(), "The ticket sale and the converted quote are real commercial sales");
     }
 
@@ -183,19 +186,19 @@ class FiscalIssuanceIsolationIntegrationTest extends AbstractHttpIntegrationTest
         var effects = effects(f);
         MvcResult refused = post(f.token(), "/api/v1/sales", command);
         assertEquals(409, refused.getResponse().getStatus());
-        assertEquals("FISCAL_ISSUANCE_DISABLED", readJson(refused).path("code").asText());
+        assertEquals("FISCAL_ISSUANCE_DISABLED", readJson(refused).path("code").asString());
         assertEquals("no-store", refused.getResponse().getHeader(HttpHeaders.CACHE_CONTROL));
         assertEquals(effects, effects(f), "No sale, payment, stock movement or cash effect");
         assertEquals(stored, operation(command), "State, snapshot, fingerprints and intent are untouched");
         assertEquals("PREPARED", stored.get("state"));
         assertEquals(numberBefore, number(receipt));
-        MvcResult read = getJson(f.token(), "/api/v1/sales/operations/" + command.path("operationId").asText());
-        assertEquals("PREPARED", readJson(read).path("state").asText());
+        MvcResult read = getJson(f.token(), "/api/v1/sales/operations/" + command.path("operationId").asString());
+        assertEquals("PREPARED", readJson(read).path("state").asString());
 
         // The cashier may only cancel it; cancellation is the existing explicit action and has no commercial effect.
-        MvcResult cancelled = post(f.token(), "/api/v1/sales/operations/" + command.path("operationId").asText() + "/cancel", null);
+        MvcResult cancelled = post(f.token(), "/api/v1/sales/operations/" + command.path("operationId").asString() + "/cancel", null);
         assertEquals(200, cancelled.getResponse().getStatus());
-        assertEquals("CANCELLED", readJson(cancelled).path("state").asText());
+        assertEquals("CANCELLED", readJson(cancelled).path("state").asString());
         assertEquals(effects, effects(f));
     }
 
@@ -227,8 +230,8 @@ class FiscalIssuanceIsolationIntegrationTest extends AbstractHttpIntegrationTest
         assertEquals(201, replay.getResponse().getStatus());
         assertEquals(sale, readJson(replay).path("id").asLong());
         assertEquals(committed, effects(f), "A completed sale is never executed again");
-        MvcResult detail = getJson(f.token(), "/api/v1/sales/operations/" + command.path("operationId").asText());
-        assertEquals("COMPLETED", readJson(detail).path("state").asText());
+        MvcResult detail = getJson(f.token(), "/api/v1/sales/operations/" + command.path("operationId").asString());
+        assertEquals("COMPLETED", readJson(detail).path("state").asString());
         assertEquals(sale, readJson(detail).path("saleId").asLong());
         assertEquals(200, getJson(f.token(), "/api/v1/sales/" + sale).getResponse().getStatus());
     }
@@ -237,7 +240,7 @@ class FiscalIssuanceIsolationIntegrationTest extends AbstractHttpIntegrationTest
 
     private void assertDisabled(MvcResult result) throws Exception {
         assertEquals(409, result.getResponse().getStatus());
-        assertEquals("FISCAL_ISSUANCE_DISABLED", readJson(result).path("code").asText());
+        assertEquals("FISCAL_ISSUANCE_DISABLED", readJson(result).path("code").asString());
         assertEquals("no-store", result.getResponse().getHeader(HttpHeaders.CACHE_CONTROL));
     }
 
@@ -257,7 +260,7 @@ class FiscalIssuanceIsolationIntegrationTest extends AbstractHttpIntegrationTest
     }
 
     private ObjectNode prepareBody(ObjectNode command, String type, long series, String buyer) {
-        ObjectNode body = objectMapper.createObjectNode().put("protocolVersion", 1).put("origin", "POS").put("operationId", command.path("operationId").asText());
+        ObjectNode body = objectMapper.createObjectNode().put("protocolVersion", 1).put("origin", "POS").put("operationId", command.path("operationId").asString());
         body.set("command", command.deepCopy());
         ObjectNode intent = body.putObject("receiptIntent").put("receiptType", type);
         if (type.equals("TICKET")) intent.putNull("payload");
@@ -292,11 +295,11 @@ class FiscalIssuanceIsolationIntegrationTest extends AbstractHttpIntegrationTest
     }
 
     private int countOperation(ObjectNode command) {
-        return jdbc.queryForObject("select count(*) from sale_operations where operation_id=?", Integer.class, UUID.fromString(command.path("operationId").asText()));
+        return jdbc.queryForObject("select count(*) from sale_operations where operation_id=?", Integer.class, UUID.fromString(command.path("operationId").asString()));
     }
 
     private Map<String, Object> operation(ObjectNode command) {
-        return jdbc.queryForMap("select * from sale_operations where operation_id=?", UUID.fromString(command.path("operationId").asText()));
+        return jdbc.queryForMap("select * from sale_operations where operation_id=?", UUID.fromString(command.path("operationId").asString()));
     }
 
     private Map<String, Object> effects(Fixture f) {
@@ -328,10 +331,29 @@ class FiscalIssuanceIsolationIntegrationTest extends AbstractHttpIntegrationTest
             jdbc.update("insert into company_billing_profile(ruc,legal_name,fiscal_address,environment,active,created_by,updated_by) values('20123456789','Synthetic fiscal isolation','Synthetic address','LOCAL',true,'qa','qa')");
         var existing = jdbc.queryForList("select id from billing_series where environment='LOCAL' and document_type=? and active order by id", Long.class, type);
         if (!existing.isEmpty()) return existing.get(0);
-        String series = (type.equals("RECEIPT") ? "B" : "F") + UUID.randomUUID().toString().replace("-", "").substring(0, 3).toUpperCase();
+        String series = SyntheticBillingSeries.nextFree(jdbc, type, "LOCAL");
         long id = jdbc.queryForObject("insert into billing_series(document_type,series,current_number,environment,active,created_by,updated_by) values(?,?,1,'LOCAL',true,'qa','qa') returning id", Long.class, type, series);
         ownedSeries.add(id);
         return id;
+    }
+
+    @Test void syntheticSeriesNeverReuseTheNameOfAnInactiveOne() {
+        // Todos los nombres ocupados por series INACTIVAS salvo uno: el generador aleatorio anterior chocaba con el indice unico.
+        new TransactionTemplate(transactions).executeWithoutResult(status -> {
+            jdbc.update("update billing_series set active=false where environment='LOCAL' and document_type='RECEIPT'");
+            String free = SyntheticBillingSeries.nextFree(jdbc, "RECEIPT", "LOCAL");
+            jdbc.update("""
+                    insert into billing_series(document_type,series,current_number,environment,active,created_by,updated_by)
+                    select 'RECEIPT','B'||lpad(upper(to_hex(n)),3,'0'),1,'LOCAL',false,'qa','qa' from generate_series(0,4095) n
+                     where 'B'||lpad(upper(to_hex(n)),3,'0')<>? on conflict do nothing""", free);
+            long id = series("RECEIPT");
+            assertEquals(free, jdbc.queryForObject("select series from billing_series where id=? and active", String.class, id));
+            assertEquals(id, series("RECEIPT"), "An active series is reused, never duplicated");
+            jdbc.update("update billing_series set active=false where id=?", id);
+            assertThrows(IllegalStateException.class, () -> series("RECEIPT"));
+            ownedSeries.clear();
+            status.setRollbackOnly();
+        });
     }
 
     /** A series configured for the BETA fiscal environment: it must not reactivate the integrated issuance. */
@@ -357,7 +379,7 @@ class FiscalIssuanceIsolationIntegrationTest extends AbstractHttpIntegrationTest
 
     private ObjectNode quotePreparation(long quote, ObjectNode command) {
         ObjectNode request = objectMapper.createObjectNode().put("protocolVersion", 1).put("origin", "QUOTE")
-                .put("operationId", command.path("operationId").asText()).put("quoteId", quote);
+                .put("operationId", command.path("operationId").asString()).put("quoteId", quote);
         request.set("quoteCommand", command.deepCopy());
         request.putNull("receiptIntent");
         return request;

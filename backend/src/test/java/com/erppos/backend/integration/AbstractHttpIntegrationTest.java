@@ -1,12 +1,12 @@
 package com.erppos.backend.integration;
 
 import static com.erppos.backend.integration.SessionTestSupport.session;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.BeforeEach;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -15,7 +15,8 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
-import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+import com.erppos.backend.testcontainers.TestImages;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -26,7 +27,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 abstract class AbstractHttpIntegrationTest extends HttpFixtureSupport {
-    private static final PostgreSQLContainer<?> POSTGRES = new PostgreSQLContainer<>("postgres:16-alpine");
+    private static final PostgreSQLContainer POSTGRES = new PostgreSQLContainer(TestImages.POSTGRES);
 
     static {
         POSTGRES.start();
@@ -102,12 +103,12 @@ abstract class HttpFixtureSupport {
     /** Explicit input adaptation for consumers whose business assertions predate durable preparation. */
     protected MvcResult prepareSaleFixture(String token, ObjectNode command) throws Exception {
         if (!hasExecutableConfirmation(command, false)) return null;
-        MvcResult existing = mockMvc.perform(get("/api/v1/sales/operations/{id}", command.path("operationId").asText())
+        MvcResult existing = mockMvc.perform(get("/api/v1/sales/operations/{id}", command.path("operationId").asString())
                 .with(session(token))).andReturn();
         if (existing.getResponse().getStatus() == 200) return null;
         if (existing.getResponse().getStatus() != 404) return existing;
         ObjectNode request = objectMapper.createObjectNode().put("protocolVersion", 1).put("origin", "POS")
-                .put("operationId", command.path("operationId").asText());
+                .put("operationId", command.path("operationId").asString());
         request.set("command", command.deepCopy());
         request.putObject("receiptIntent").put("receiptType", "TICKET").putNull("payload");
         MvcResult prepared = mockMvc.perform(post("/api/v1/sales/operations").with(session(token))
@@ -117,12 +118,12 @@ abstract class HttpFixtureSupport {
 
     protected MvcResult prepareQuoteFixture(String token, long quoteId, ObjectNode command) throws Exception {
         if (!hasExecutableConfirmation(command, true)) return null;
-        MvcResult existing = mockMvc.perform(get("/api/v1/sales/operations/{id}", command.path("operationId").asText())
+        MvcResult existing = mockMvc.perform(get("/api/v1/sales/operations/{id}", command.path("operationId").asString())
                 .with(session(token))).andReturn();
         if (existing.getResponse().getStatus() == 200) return null;
         if (existing.getResponse().getStatus() != 404) return existing;
         ObjectNode request = objectMapper.createObjectNode().put("protocolVersion", 1).put("origin", "QUOTE")
-                .put("operationId", command.path("operationId").asText()).put("quoteId", quoteId);
+                .put("operationId", command.path("operationId").asString()).put("quoteId", quoteId);
         request.set("quoteCommand", command.deepCopy());
         MvcResult prepared = mockMvc.perform(post("/api/v1/sales/operations").with(session(token))
                 .contentType(MediaType.APPLICATION_JSON).content(request.toString())).andReturn();
@@ -131,7 +132,7 @@ abstract class HttpFixtureSupport {
 
     private boolean hasExecutableConfirmation(ObjectNode command, boolean quote) {
         if (!command.hasNonNull("operationId") || !command.hasNonNull("warehouseId") || !command.hasNonNull("confirmedTotal")) return false;
-        try { java.util.UUID.fromString(command.path("operationId").asText()); } catch (IllegalArgumentException ex) { return false; }
+        try { java.util.UUID.fromString(command.path("operationId").asString()); } catch (IllegalArgumentException ex) { return false; }
         if (!command.path("items").isArray() || command.path("items").isEmpty()) return false;
         for (JsonNode item : command.path("items")) if (!item.hasNonNull("confirmedUnitPrice") || !item.hasNonNull(quote ? "quoteItemId" : "productId")) return false;
         return true;

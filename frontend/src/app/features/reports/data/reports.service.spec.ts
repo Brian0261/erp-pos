@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { provideHttpClient, withInterceptors } from '@angular/common/http';
+import { provideHttpClient, withInterceptors, withXhr } from '@angular/common/http';
 import { provideHttpClientTesting, HttpTestingController } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { AuthService } from '../../../core/auth/auth.service';
@@ -11,7 +11,7 @@ import { ReportsService } from './reports.service';
 describe('Commercial report bound reads', () => {
   beforeEach(() => TestBed.configureTestingModule({
     providers: [
-      provideHttpClient(withInterceptors([jwtInterceptor])),
+      provideHttpClient(withXhr(), withInterceptors([jwtInterceptor])),
       provideHttpClientTesting(),
       { provide: AuthService, useValue: createAuthDouble({ getSessionId: () => 'synthetic-report-context', requestCredential: () => ({ owner: 'synthetic-report-context', binding: 'synthetic-report-context', csrf: 'synthetic-csrf-token-0001' }) }) },
     ],
@@ -47,7 +47,7 @@ describe('Stock bajo transport compatibility', () => {
   it.each([true, false])('keeps the GET, threshold and DTO with bound context = %s', (bound) => {
     TestBed.configureTestingModule({
       providers: [
-        provideHttpClient(withInterceptors([jwtInterceptor])),
+        provideHttpClient(withXhr(), withInterceptors([jwtInterceptor])),
         provideHttpClientTesting(),
         { provide: AuthService, useValue: createAuthDouble({ getSessionId: () => 'synthetic-service-owner', requestCredential: () => ({ owner: 'synthetic-service-owner', binding: 'synthetic-service-owner', csrf: 'synthetic-csrf-token-0001' }) }) },
       ],
@@ -79,7 +79,7 @@ describe('Cash report transport compatibility', () => {
   it.each([false, true])('preserves the GET, DTO and optional bound context = %s', bound => {
     TestBed.configureTestingModule({
       providers: [
-        provideHttpClient(withInterceptors([jwtInterceptor])),
+        provideHttpClient(withXhr(), withInterceptors([jwtInterceptor])),
         provideHttpClientTesting(),
         { provide: AuthService, useValue: createAuthDouble({ getSessionId: () => 'synthetic-cash-report-owner', requestCredential: () => ({ owner: 'synthetic-cash-report-owner', binding: 'synthetic-cash-report-owner', csrf: 'synthetic-csrf-token-0001' }) }) },
       ],

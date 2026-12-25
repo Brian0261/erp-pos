@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest';
-import { HttpClient, HttpContext, HttpErrorResponse, provideHttpClient, withInterceptors } from '@angular/common/http';
+import { HttpClient, HttpContext, HttpErrorResponse, provideHttpClient, withInterceptors, withXhr } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { AuthService } from '../auth/auth.service';
@@ -19,7 +19,7 @@ describe('Cookie-session request-bound credentials', () => {
   beforeEach(() => {
     readToken = vi.fn<AuthService['getBinding']>().mockReturnValue(original);
     TestBed.configureTestingModule({ providers: [
-      provideHttpClient(withInterceptors([jwtInterceptor])), provideHttpClientTesting(),
+      provideHttpClient(withXhr(), withInterceptors([jwtInterceptor])), provideHttpClientTesting(),
       { provide: AuthService, useValue: createAuthDouble({ getSessionId: readToken, requestCredential: () => {
         const token = readToken();
         return token ? { owner: token, binding: token, csrf: 'synthetic-csrf-token-0001' } : null;
@@ -102,7 +102,7 @@ describe('JWT revocation request (SEC-SESSION-1C)', () => {
   beforeEach(() => {
     handleFailure = vi.fn<AuthService['handleRequestFailure']>();
     TestBed.configureTestingModule({ providers: [
-      provideHttpClient(withInterceptors([jwtInterceptor])), provideHttpClientTesting(),
+      provideHttpClient(withXhr(), withInterceptors([jwtInterceptor])), provideHttpClientTesting(),
       { provide: AuthService, useValue: createAuthDouble({
         getSessionId: () => current, requestCredential: () => ({ owner: current, binding: current, csrf: 'synthetic-csrf-token-0001' }), handleRequestFailure: handleFailure,
       }) },

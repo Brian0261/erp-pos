@@ -1,5 +1,5 @@
 import { describe, expect, it, beforeEach, afterEach, vi, type Mock, type Mocked } from "vitest";
-import { HttpContext, provideHttpClient } from "@angular/common/http";
+import { HttpContext, provideHttpClient, withXhr } from "@angular/common/http";
 import {
   HttpTestingController,
   provideHttpClientTesting,
@@ -91,7 +91,7 @@ describe("PosPageComponent cash and electronic payment policy", () => {
     await TestBed.configureTestingModule({
       imports: [PosPageComponent],
       providers: [
-        provideZonelessChangeDetection(), provideRouter([]), provideHttpClient(), provideHttpClientTesting(),
+        provideZonelessChangeDetection(), provideRouter([]), provideHttpClient(withXhr()), provideHttpClientTesting(),
         { provide: AuthService, useValue: auth },
         { provide: WarehouseService, useValue: { list: () => of([
           { id: 1, code: "QA", name: "Synthetic warehouse", type: "STORE", active: true },
@@ -259,7 +259,7 @@ describe("PosPageComponent monetary reconciliation", () => {
       providers: [
         provideZonelessChangeDetection(),
         provideRouter([]),
-        provideHttpClient(),
+        provideHttpClient(withXhr()),
         provideHttpClientTesting(),
         { provide: AuthService, useValue: createBoundAuthDouble(user) },
         { provide: WarehouseService, useValue: { list: () => of([warehouse]) } },
@@ -488,7 +488,7 @@ describe("PosPageComponent controlled discount correction", () => {
     await TestBed.configureTestingModule({
       imports: [PosPageComponent],
       providers: [
-        provideZonelessChangeDetection(), provideRouter([]), provideHttpClient(), provideHttpClientTesting(),
+        provideZonelessChangeDetection(), provideRouter([]), provideHttpClient(withXhr()), provideHttpClientTesting(),
         { provide: AuthService, useValue: auth },
         { provide: WarehouseService, useValue: { list: () => of([warehouse]) } },
         { provide: CashRegisterService, useValue: cash },

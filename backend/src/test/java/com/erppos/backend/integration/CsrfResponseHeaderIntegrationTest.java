@@ -21,7 +21,7 @@ import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
 import com.erppos.backend.integration.SessionTestSupport.Handle;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 
 import jakarta.servlet.http.Cookie;
 
@@ -67,7 +67,7 @@ class CsrfResponseHeaderIntegrationTest extends AbstractSessionIntegrationTest {
 
         String bootstrap = mockMvc.perform(get("/api/v1/auth/session").with(cookieOnly(handle))).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString();
-        assertEquals(token, json.readTree(bootstrap).path("csrfToken").asText(), "the header is redundant with the bootstrap: same token");
+        assertEquals(token, json.readTree(bootstrap).path("csrfToken").asString(), "the header is redundant with the bootstrap: same token");
     }
 
     @Test

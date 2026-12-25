@@ -1,5 +1,5 @@
 import { coordinatedRequest } from './testing/coordinated-request';
-import { HttpClient, provideHttpClient, withInterceptors } from '@angular/common/http';
+import { HttpClient, provideHttpClient, withInterceptors, withXhr } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { filter, firstValueFrom } from 'rxjs';
@@ -24,7 +24,7 @@ describe('Frontend session instance', () => {
     saved = localStorage.getItem(key);
     localStorage.removeItem(key);
     TestBed.configureTestingModule({ providers: [
-      provideHttpClient(withInterceptors([jwtInterceptor])), provideHttpClientTesting(),
+      provideHttpClient(withXhr(), withInterceptors([jwtInterceptor])), provideHttpClientTesting(),
     ] });
     auth = TestBed.inject(AuthService);
     http = TestBed.inject(HttpTestingController);

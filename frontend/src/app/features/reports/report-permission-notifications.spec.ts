@@ -1,4 +1,4 @@
-import { provideHttpClient } from "@angular/common/http";
+import { provideHttpClient, withXhr } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
 import { TestBed } from "@angular/core/testing";
 import { provideRouter } from "@angular/router";
@@ -31,7 +31,7 @@ describe.each([
   it.each(["denied", "unavailable"] as const)("muestra el aviso tras una respuesta diferida %s", async outcome => {
     localStorage.setItem(storageKey, "synthetic-report-token");
     TestBed.configureTestingModule({ providers: [
-      provideHttpClient(), provideHttpClientTesting(), provideRouter([]),
+      provideHttpClient(withXhr()), provideHttpClientTesting(), provideRouter([]),
     ] });
     const fixture = TestBed.createComponent<{ canView: boolean }>(component);
     const http = TestBed.inject(HttpTestingController);

@@ -2,7 +2,7 @@ import { Subscription } from "rxjs";
 import { createBoundAuthContext } from "../../core/auth/bound-auth-context";
 import { formatCommercialDay, isCommercialDate } from "../../shared/utils/commercial-date";
 import { CommonModule } from "@angular/common";
-import { ChangeDetectorRef, inject, Component, DoCheck, HostListener, OnDestroy, OnInit } from "@angular/core";
+import { ChangeDetectorRef, inject, Component, DoCheck, HostListener, OnDestroy, OnInit, ChangeDetectionStrategy } from "@angular/core";
 import { FormBuilder, ReactiveFormsModule } from "@angular/forms";
 
 import { AuthService } from "../../core/auth/auth.service";
@@ -180,6 +180,7 @@ import { ReportsService } from "./data/reports.service";
       }
     </section>
   `,
+    changeDetection: ChangeDetectionStrategy.Eager,
     styles: [
         `
       .sales-filters {

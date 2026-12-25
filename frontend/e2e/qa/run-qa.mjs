@@ -14,6 +14,10 @@ const frontend = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const root = resolve(frontend, '..');
 const DIAG = '/api/v1/health/e2e-identity';
 const RUN_LABEL = 'inktoy.qa.run';
+// B-23: auxiliary images pinned by index digest (identities credited in B5a): postgres:16-alpine (PostgreSQL 16.16,
+// Alpine 3.25.1) and eclipse-temurin:17-jdk-jammy. Same PostgreSQL reference as backend TestImages.POSTGRES.
+const POSTGRES_IMAGE = 'postgres@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93';
+const JAVA_IMAGE = 'eclipse-temurin@sha256:beabb759e6f9653c843958d1d1f5cecb881dfb85aa6081e2bef099ab1260344e';
 const secret = () => randomBytes(32).toString('hex');
 const assert = (condition, code) => { if (!condition) throw new Error(code); };
 const delay = ms => new Promise(r => setTimeout(r, ms));
@@ -136,11 +140,11 @@ async function main(flags) {
       await cp(join(frontend, 'e2e', folder), join(stage, 'e2e', folder), { recursive: true });
     await docker(['build', '--platform', 'linux/amd64', '--label', `${RUN_LABEL}=${runId}`, '-t', image, '-f', join(stage, 'e2e/qa/Dockerfile'), stage], { timeout: 900000 });
     const runtimeImage = await docker(['image', 'inspect', image, '--format', '{{.Id}}']);
-    for (const name of ['postgres:16-alpine', 'eclipse-temurin:17-jdk-jammy']) {
+    for (const name of [POSTGRES_IMAGE, JAVA_IMAGE]) {
       if ((await command('docker', ['image', 'inspect', name])).code !== 0) await docker(['pull', name], { timeout: 600000 });
     }
-    const pgImage = await docker(['image', 'inspect', 'postgres:16-alpine', '--format', '{{.Id}}']);
-    const javaImage = await docker(['image', 'inspect', 'eclipse-temurin:17-jdk-jammy', '--format', '{{.Id}}']);
+    const pgImage = await docker(['image', 'inspect', POSTGRES_IMAGE, '--format', '{{.Id}}']);
+    const javaImage = await docker(['image', 'inspect', JAVA_IMAGE, '--format', '{{.Id}}']);
     await checked(process.platform === 'win32' ? 'mvnw.cmd' : './mvnw', ['-B', '-DskipTests', 'package', 'dependency:copy-dependencies', '-DincludeScope=test', '-DoutputDirectory=target/e2e-deps'],
       { cwd: join(root, 'backend'), shell: process.platform === 'win32', timeout: 600000, mavenOperation: 'auth_package' });
     const jarEntries = await checked('jar', ['tf', join(root, 'backend/target/backend-0.0.1-SNAPSHOT.jar')]);

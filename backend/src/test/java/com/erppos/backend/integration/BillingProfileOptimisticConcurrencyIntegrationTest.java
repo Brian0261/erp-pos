@@ -1,10 +1,10 @@
 package com.erppos.backend.integration;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import java.util.*;
 import java.util.concurrent.*;
 import org.junit.jupiter.api.*;
-import org.springframework.boot.test.autoconfigure.web.servlet.*;
+import org.springframework.boot.webmvc.test.autoconfigure.*;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import static com.erppos.backend.integration.SessionTestSupport.session;
@@ -32,8 +32,8 @@ class BillingProfileOptimisticConcurrencyIntegrationTest extends AbstractSession
         var r=send(get(PATH));
         assertEquals(404,r.getStatus());
         var data=json.readTree(r.getContentAsString());
-        assertEquals("BILLING_PROFILE_NOT_FOUND",data.get("code").asText());
-        return data.get("absenceRevision").asText();
+        assertEquals("BILLING_PROFILE_NOT_FOUND",data.get("code").asString());
+        return data.get("absenceRevision").asString();
     }
     @Test void oneCreatorThenStaleRevisionAndAbsenceAbaAreRejected() throws Exception {
         user=newUser(true);

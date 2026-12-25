@@ -12,6 +12,7 @@ import {
   Output,
   SimpleChanges,
   inject,
+  ChangeDetectionStrategy
 } from "@angular/core";
 import { FormControl, ReactiveFormsModule } from "@angular/forms";
 import { EMPTY, Subject, of } from "rxjs";
@@ -142,6 +143,7 @@ let productAutocompleteUid = 0;
       }
     </div>
   `,
+    changeDetection: ChangeDetectionStrategy.Eager,
     styles: [
         `
       .product-autocomplete {

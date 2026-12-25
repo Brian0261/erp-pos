@@ -1,4 +1,4 @@
-import { AfterViewInit, Component, ElementRef, input, OnDestroy, output, viewChild } from "@angular/core";
+import { AfterViewInit, Component, ElementRef, input, OnDestroy, output, viewChild, ChangeDetectionStrategy } from "@angular/core";
 
 /** Native modal contains focus and restores it to the invoking control on close. */
 @Component({
@@ -27,6 +27,7 @@ import { AfterViewInit, Component, ElementRef, input, OnDestroy, output, viewChi
       </form>
     </dialog>
   `,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [`
     dialog { color:var(--color-text-primary);background:var(--color-bg-surface);width:min(29rem,94vw);
       max-height:88dvh;overflow:auto;border:1px solid var(--color-border,#9297a3);border-radius:1rem;

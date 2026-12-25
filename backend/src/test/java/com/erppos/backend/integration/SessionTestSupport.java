@@ -5,8 +5,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 import jakarta.servlet.http.Cookie;
 
@@ -60,7 +60,7 @@ public final class SessionTestSupport {
             throw new AssertionError("login did not set the session cookie");
         }
         String cookie = setCookie.substring(prefix.length(), setCookie.indexOf(';'));
-        return new Handle(cookie, state.path("bindingId").asText(), state.path("csrfToken").asText()).value();
+        return new Handle(cookie, state.path("bindingId").asString(), state.path("csrfToken").asString()).value();
     }
 
     /** Peticion tal como la hace el navegador: cookie, vinculacion, CSRF y Origin. */

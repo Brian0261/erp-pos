@@ -1,8 +1,8 @@
 package com.erppos.backend.integration;
 
 import static com.erppos.backend.integration.SessionTestSupport.session;
-import com.fasterxml.jackson.databind.node.ArrayNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.node.ArrayNode;
+import tools.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -284,7 +284,7 @@ class ProductCleanupPreviewIntegrationTest extends CleanupHarness {
                         .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(executePayload(adminToken, productId, "ELIMINAR PRUEBAS").toString()))
-                .andExpect(status().isUnprocessableEntity())
+                .andExpect(status().isUnprocessableContent())
                 .andExpect(jsonPath("$.message").exists());
 
         Long remaining = jdbcTemplate.queryForObject("select count(*) from products where id = ?", Long.class, productId);
@@ -306,7 +306,7 @@ class ProductCleanupPreviewIntegrationTest extends CleanupHarness {
                         .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(executePayload(adminToken, productId, "BORRAR").toString()))
-                .andExpect(status().isUnprocessableEntity())
+                .andExpect(status().isUnprocessableContent())
                 .andExpect(jsonPath("$.message").value("confirmationText must be exactly ELIMINAR PRUEBAS"));
 
         assertEquals(before, snapshotCounts());
@@ -397,7 +397,7 @@ class ProductCleanupPreviewIntegrationTest extends CleanupHarness {
                         .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(payload.toString()))
-                .andExpect(status().isUnprocessableEntity())
+                .andExpect(status().isUnprocessableContent())
                 .andExpect(jsonPath("$.message").value("At least one productId or sku is required"));
     }
 
@@ -410,7 +410,7 @@ class ProductCleanupPreviewIntegrationTest extends CleanupHarness {
                         .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(executePayload(adminToken, 999999L, "ELIMINAR PRUEBAS").toString()))
-                .andExpect(status().isUnprocessableEntity())
+                .andExpect(status().isUnprocessableContent())
                 .andExpect(jsonPath("$.message").value("Some requested products were not found in the catalog. No matching products were found for the requested identifiers."));
 
         assertEquals(before, snapshotCounts());
@@ -437,7 +437,7 @@ class ProductCleanupPreviewIntegrationTest extends CleanupHarness {
                         .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(executePayload(adminToken, targetProductId, "ELIMINAR PRUEBAS").toString()))
-                .andExpect(status().isUnprocessableEntity())
+                .andExpect(status().isUnprocessableContent())
                 .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("mixed sale")));
 
         assertEquals(before, snapshotCounts());
@@ -464,7 +464,7 @@ class ProductCleanupPreviewIntegrationTest extends CleanupHarness {
                         .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(executePayload(adminToken, targetProductId, "ELIMINAR PRUEBAS").toString()))
-                .andExpect(status().isUnprocessableEntity())
+                .andExpect(status().isUnprocessableContent())
                 .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("mixed purchase order")));
 
         assertEquals(before, snapshotCounts());
@@ -495,7 +495,7 @@ class ProductCleanupPreviewIntegrationTest extends CleanupHarness {
                         .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(executePayload(adminToken, targetProductId, "ELIMINAR PRUEBAS").toString()))
-                .andExpect(status().isUnprocessableEntity())
+                .andExpect(status().isUnprocessableContent())
                 .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("mixed purchase receipt")));
 
         assertEquals(before, snapshotCounts());
@@ -518,7 +518,7 @@ class ProductCleanupPreviewIntegrationTest extends CleanupHarness {
                         .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(executePayload(adminToken, productId, "ELIMINAR PRUEBAS").toString()))
-                .andExpect(status().isUnprocessableEntity())
+                .andExpect(status().isUnprocessableContent())
                 .andExpect(jsonPath("$.message").value(org.hamcrest.Matchers.containsString("electronic document")));
 
         assertEquals(before, snapshotCounts());
@@ -608,7 +608,7 @@ class ProductCleanupPreviewIntegrationTest extends CleanupHarness {
                         guardedPort.deleteProductsByIds(java.util.Set.of(id))));
         String path="/api/v1/admin/test-data-cleanup/products/execute";
         var forged=payload.deepCopy();
-        String original=forged.get("revision").asText();
+        String original=forged.get("revision").asString();
         forged.put("revision",original.substring(0,original.length()-1)+(original.endsWith("a")?"b":"a"));
         mockMvc.perform(post(path).with(session(admin)).contentType(MediaType.APPLICATION_JSON).content(forged.toString()))
                 .andExpect(status().isConflict());
@@ -623,7 +623,7 @@ class ProductCleanupPreviewIntegrationTest extends CleanupHarness {
         } finally { jdbcTemplate.update("update guard.cleanup_origin set run_id=?",run); }
         assertEquals(1L,countById("products",id));
         assertEquals(0,jdbcTemplate.queryForObject("select count(*) from sensitive_action_events where action_id=?",
-                Integer.class,java.util.UUID.fromString(payload.get("actionId").asText())));
+                Integer.class,java.util.UUID.fromString(payload.get("actionId").asString())));
     }
 
     private ObjectNode previewPayload(long productId) {

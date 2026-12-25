@@ -8,11 +8,14 @@ ignorePnpmfile: true
 strictDepBuilds: true
 sideEffectsCache: false
 allowBuilds:
-  'esbuild@0.28.1': false
+  'esbuild@0.28.2': false
   '@parcel/watcher@2.6.0': false
-  'lmdb@3.5.1': false
+  'lmdb@3.5.9': false
   'msgpackr-extract@3.0.4': false
   'fsevents@2.3.2': false
   'fsevents@2.3.3': false
 overrides:
-  '@angular/build@21.2.29>vite:prod': '7.3.8'
+  # PREPROD-GATE-1 P1 B6c (A-14, 2026-12-22): dependencia TRANSITIVA de pruebas (vitest); no llega a la imagen de produccion. Sin esta entrada
+  # se resuelve 8.21.3, con un aviso HIGH (CVE-2026-140009, corregido en 8.23.0). `qa:selftest` impide volver a bajar de esa version.
+  # Retirarla cuando la cadena pida una version corregida por si sola.
+  'ws@8': '8.23.0'

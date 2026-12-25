@@ -1,6 +1,6 @@
 import { coordinatedRequest } from "../../core/auth/testing/coordinated-request";
 import '../../core/auth/testing/csrf-contract';
-import { provideHttpClient, withInterceptors } from "@angular/common/http";
+import { provideHttpClient, withInterceptors, withXhr } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
 import { provideZonelessChangeDetection } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
@@ -41,7 +41,7 @@ describe("TransfersPageComponent confirmation ownership", () => {
     TestBed.configureTestingModule({
       providers: [
         provideZonelessChangeDetection(), provideRouter([]),
-        provideHttpClient(withInterceptors([jwtInterceptor])), provideHttpClientTesting(),
+        provideHttpClient(withXhr(), withInterceptors([jwtInterceptor])), provideHttpClientTesting(),
         {
           provide: WarehouseService,
           useValue: { list: () => of([

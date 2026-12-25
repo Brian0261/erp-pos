@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mocked } from "vitest";
-import { provideHttpClient } from "@angular/common/http";
+import { provideHttpClient, withXhr } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
 import { provideZonelessChangeDetection } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
@@ -28,7 +28,7 @@ describe("A owner operation discovery", () => {
       getSessionId: () => token,
       me: () => of({ id: "owner", username: "qa", email: "qa@example.test", roles: ["CAJERO"] }),
     });
-    await TestBed.configureTestingModule({ imports: [SaleOperationRecoveryComponent], providers: [provideZonelessChangeDetection(), provideRouter([]), provideHttpClient(), provideHttpClientTesting(),
+    await TestBed.configureTestingModule({ imports: [SaleOperationRecoveryComponent], providers: [provideZonelessChangeDetection(), provideRouter([]), provideHttpClient(withXhr()), provideHttpClientTesting(),
       { provide: SaleOperationsService, useValue: operations },
       { provide: AuthService, useValue: auth }] }).compileComponents();
     fixture = TestBed.createComponent(SaleOperationRecoveryComponent); panel = fixture.componentInstance; http = TestBed.inject(HttpTestingController); await settle();

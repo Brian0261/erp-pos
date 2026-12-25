@@ -1,5 +1,5 @@
 import { CommonModule } from "@angular/common";
-import { ChangeDetectorRef, Component, DoCheck, ElementRef, HostListener, Injector, OnDestroy, OnInit, ViewChild, afterNextRender, inject } from "@angular/core";
+import { ChangeDetectorRef, Component, DoCheck, ElementRef, HostListener, Injector, OnDestroy, OnInit, ViewChild, afterNextRender, inject, ChangeDetectionStrategy } from "@angular/core";
 import { FormBuilder, ReactiveFormsModule, Validators } from "@angular/forms";
 import { RouterLink } from "@angular/router";
 import { catchError, defer, EMPTY, map, Observable, Subscription, switchMap, throwError, timeout } from "rxjs";
@@ -388,6 +388,7 @@ const RESULT_UNAVAILABLE_NOTICE = "Esta compra ya se registró, pero su detalle 
       }
     </section>
   `,
+    changeDetection: ChangeDetectionStrategy.Eager,
     styleUrl: "./pos-page.component.css",
 })
 export class PosPageComponent implements OnInit, OnDestroy, DoCheck {

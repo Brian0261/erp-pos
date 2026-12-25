@@ -15,13 +15,14 @@ import org.flywaydb.core.api.FlywayException;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
-import org.testcontainers.containers.PostgreSQLContainer;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+import com.erppos.backend.testcontainers.TestImages;
 
 class CredentialMigrationIntegrationTest {
     @Test
     @Timeout(120)
     void upgradesV32WithoutChangingHistoryAndRollsBackALateFailure() throws Exception {
-        try (var pg = new PostgreSQLContainer<>("postgres:16-alpine")) {
+        try (var pg = new PostgreSQLContainer(TestImages.POSTGRES)) {
             pg.start();
             var config = Flyway.configure().dataSource(pg.getJdbcUrl(), pg.getUsername(), pg.getPassword())
                     .placeholders(Map.of("harden_default_seed_users", "true", "harden_default_seed_users_include_admin", "true"));

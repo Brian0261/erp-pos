@@ -15,8 +15,8 @@ import com.erppos.backend.erp.ecommerce.domain.port.ProductAssetRepositoryPort;
 import com.erppos.backend.erp.ecommerce.domain.port.ProductOnlineProfileRepositoryPort;
 import com.erppos.backend.erp.ecommerce.infrastructure.persistence.ProductAssetVariantEntity;
 import com.erppos.backend.erp.ecommerce.infrastructure.persistence.ProductAssetVariantJpaRepository;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
@@ -96,7 +96,7 @@ class StorefrontPublicProductsIntegrationTest extends AbstractHttpIntegrationTes
 
         boolean foundPublished = false;
         for (JsonNode item : items) {
-            String slug = item.path("slug").asText();
+            String slug = item.path("slug").asString();
             if (slug.equals("slug-storefront-" + base + "-pub")) {
                 foundPublished = true;
             }
@@ -131,7 +131,7 @@ class StorefrontPublicProductsIntegrationTest extends AbstractHttpIntegrationTes
         org.junit.jupiter.api.Assertions.assertNotNull(findBySlug(items, targetProduct.slug()));
         org.junit.jupiter.api.Assertions.assertNull(findBySlug(items, otherProduct.slug()));
         for (JsonNode item : items) {
-            org.junit.jupiter.api.Assertions.assertEquals(targetCategory.slug(), item.path("category").path("slug").asText());
+            org.junit.jupiter.api.Assertions.assertEquals(targetCategory.slug(), item.path("category").path("slug").asString());
             org.junit.jupiter.api.Assertions.assertFalse(item.has("categoryId"));
             org.junit.jupiter.api.Assertions.assertFalse(item.has("onlineCategoryId"));
         }
@@ -263,7 +263,7 @@ class StorefrontPublicProductsIntegrationTest extends AbstractHttpIntegrationTes
         JsonNode target = findBySlug(items, product.slug());
         org.junit.jupiter.api.Assertions.assertNotNull(target);
         org.junit.jupiter.api.Assertions.assertEquals(79.9, target.path("price").path("amount").asDouble());
-        org.junit.jupiter.api.Assertions.assertEquals("PEN", target.path("price").path("currency").asText());
+        org.junit.jupiter.api.Assertions.assertEquals("PEN", target.path("price").path("currency").asString());
     }
 
     @Test
@@ -724,7 +724,7 @@ class StorefrontPublicProductsIntegrationTest extends AbstractHttpIntegrationTes
 
     private JsonNode findBySlug(JsonNode items, String slug) {
         for (JsonNode item : items) {
-            if (slug.equals(item.path("slug").asText())) {
+            if (slug.equals(item.path("slug").asString())) {
                 return item;
             }
         }
@@ -748,9 +748,9 @@ class StorefrontPublicProductsIntegrationTest extends AbstractHttpIntegrationTes
     }
 
     private void assertPublicImage(JsonNode image, String url, String altText, String type, int displayOrder) {
-        org.junit.jupiter.api.Assertions.assertEquals(url, image.path("url").asText());
-        org.junit.jupiter.api.Assertions.assertEquals(altText, image.path("altText").asText());
-        org.junit.jupiter.api.Assertions.assertEquals(type, image.path("type").asText());
+        org.junit.jupiter.api.Assertions.assertEquals(url, image.path("url").asString());
+        org.junit.jupiter.api.Assertions.assertEquals(altText, image.path("altText").asString());
+        org.junit.jupiter.api.Assertions.assertEquals(type, image.path("type").asString());
         org.junit.jupiter.api.Assertions.assertEquals(displayOrder, image.path("displayOrder").asInt());
     }
 
@@ -802,8 +802,8 @@ class StorefrontPublicProductsIntegrationTest extends AbstractHttpIntegrationTes
     }
 
     private void assertResponsiveVariant(JsonNode variant, String url, int width, int height) {
-        org.junit.jupiter.api.Assertions.assertEquals(url, variant.path("url").asText());
-        org.junit.jupiter.api.Assertions.assertEquals("image/webp", variant.path("mimeType").asText());
+        org.junit.jupiter.api.Assertions.assertEquals(url, variant.path("url").asString());
+        org.junit.jupiter.api.Assertions.assertEquals("image/webp", variant.path("mimeType").asString());
         org.junit.jupiter.api.Assertions.assertEquals(width, variant.path("width").asInt());
         org.junit.jupiter.api.Assertions.assertEquals(height, variant.path("height").asInt());
         org.junit.jupiter.api.Assertions.assertEquals(4, variant.size());

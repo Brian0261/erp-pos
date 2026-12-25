@@ -1,5 +1,5 @@
 import { AuthService } from "../../core/auth/auth.service";
-import { provideHttpClient } from "@angular/common/http";
+import { provideHttpClient, withXhr } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
 import { ComponentFixture, TestBed } from "@angular/core/testing";
 import { ActivatedRoute, convertToParamMap, provideRouter } from "@angular/router";
@@ -44,7 +44,7 @@ describe("BillingDocumentDetailPageComponent en Zoneless", () => {
     TestBed.configureTestingModule({
       providers: [
         provideRouter([]),
-        provideHttpClient(),
+        provideHttpClient(withXhr()),
         provideHttpClientTesting(),
         fiscalIssuanceProvider(),
         { provide: ActivatedRoute, useValue: { snapshot: {

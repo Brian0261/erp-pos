@@ -33,13 +33,13 @@ class ReportsHardeningIntegrationTest extends AbstractHttpIntegrationTest {
                         .with(session(adminToken))
                         .param("from", "2026-01-01")
                         .param("to", "2026-05-01"))
-                .andExpect(status().isUnprocessableEntity());
+                .andExpect(status().isUnprocessableContent());
 
         mockMvc.perform(get("/api/v1/reports/inventory-movements")
                         .with(session(adminToken))
                         .param("from", "2026-05-10")
                         .param("to", "2026-05-01"))
-                .andExpect(status().isUnprocessableEntity());
+                .andExpect(status().isUnprocessableContent());
     }
 
     @Test
@@ -58,7 +58,7 @@ class ReportsHardeningIntegrationTest extends AbstractHttpIntegrationTest {
                         .with(session(adminToken))
                         .param("threshold", "10")
                         .param("limit", "1001"))
-                .andExpect(status().isUnprocessableEntity());
+                .andExpect(status().isUnprocessableContent());
     }
 
     @Test
@@ -94,7 +94,7 @@ class ReportsHardeningIntegrationTest extends AbstractHttpIntegrationTest {
         mockMvc.perform(get("/api/v1/reports/inventory-movements")
                         .with(session(adminToken))
                         .param("limit", "2001"))
-                .andExpect(status().isUnprocessableEntity());
+                .andExpect(status().isUnprocessableContent());
     }
 }
 

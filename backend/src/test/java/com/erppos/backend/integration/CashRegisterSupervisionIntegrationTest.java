@@ -2,13 +2,13 @@ package com.erppos.backend.integration;
 
 import static com.erppos.backend.integration.SessionTestSupport.origin;
 import static com.erppos.backend.integration.SessionTestSupport.session;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
-import org.springframework.boot.test.autoconfigure.web.servlet.MockMvcPrint;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.MockMvcPrint;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.annotation.DirtiesContext;
@@ -89,11 +89,11 @@ class CashRegisterSupervisionIntegrationTest extends AbstractHttpIntegrationTest
         assertEquals(200, closed.getResponse().getStatus());
         assertNoStore(closed);
         JsonNode body = readJson(closed);
-        assertEquals("CLOSED", body.path("status").asText());
-        assertEquals("ADMINISTRATIVE", body.path("closeMode").asText());
-        assertEquals(admin.id().toString(), body.path("closedByUserId").asText());
-        assertEquals(REASON, body.path("closeReason").asText(), "the reason is stored trimmed");
-        assertEquals(openedBy, body.path("openedByUserId").asText(), "the original owner is preserved");
+        assertEquals("CLOSED", body.path("status").asString());
+        assertEquals("ADMINISTRATIVE", body.path("closeMode").asString());
+        assertEquals(admin.id().toString(), body.path("closedByUserId").asString());
+        assertEquals(REASON, body.path("closeReason").asString(), "the reason is stored trimmed");
+        assertEquals(openedBy, body.path("openedByUserId").asString(), "the original owner is preserved");
         assertEquals(0, new BigDecimal("110.00").compareTo(body.path("expectedCashAmount").decimalValue()), "opening + cash paid - change");
         assertEquals(0, estimate.path("expectedCashEstimate").decimalValue().compareTo(body.path("expectedCashAmount").decimalValue()), "with no concurrent activity the estimate equals the definitive figure");
         assertTrue(find(readJson(get(admin, CASH + "?status=CLOSED&size=100")), cash).path("expectedCashEstimate").isNull(), "closed sessions carry no estimate");
@@ -110,20 +110,20 @@ class CashRegisterSupervisionIntegrationTest extends AbstractHttpIntegrationTest
         // Exactly one winner: a replay (for example after a lost response) never applies a second effect.
         MvcResult replay = w1(admin, cash, "1", "Segundo intento sintetico");
         assertEquals(409, replay.getResponse().getStatus());
-        assertEquals("CASH_REGISTER_ALREADY_CLOSED", readJson(replay).path("code").asText());
+        assertEquals("CASH_REGISTER_ALREADY_CLOSED", readJson(replay).path("code").asString());
         assertEquals(row, jdbc.queryForMap("select * from cash_register_sessions where id=?", cash));
         assertEquals(409, post(owner, CASH + "/" + cash + "/close", "{\"countedAmount\":1}").getResponse().getStatus(), "ordinary close after the winner");
         assertEquals(row, jdbc.queryForMap("select * from cash_register_sessions where id=?", cash));
 
         // The reason is only visible to supervision readers; the owner learns the mode but not who or why.
         JsonNode asOwner = readJson(get(owner, CASH + "/" + cash));
-        assertEquals("ADMINISTRATIVE", asOwner.path("closeMode").asText());
+        assertEquals("ADMINISTRATIVE", asOwner.path("closeMode").asString());
         assertTrue(asOwner.path("closedByUserId").isNull());
         assertTrue(asOwner.path("closeReason").isNull());
         assertFalse(asOwner.toString().contains(REASON));
         JsonNode asSupervisor = readJson(get(actor("SUPERVISOR"), CASH + "/" + cash));
-        assertEquals(REASON, asSupervisor.path("closeReason").asText());
-        assertEquals(admin.id().toString(), asSupervisor.path("closedByUserId").asText());
+        assertEquals(REASON, asSupervisor.path("closeReason").asString());
+        assertEquals(admin.id().toString(), asSupervisor.path("closedByUserId").asString());
         // R0 never lists the reason.
         assertFalse(get(actor("SUPERVISOR"), CASH + "?size=100").getResponse().getContentAsString().contains(REASON));
     }
@@ -149,13 +149,13 @@ class CashRegisterSupervisionIntegrationTest extends AbstractHttpIntegrationTest
         long own = open(admin, "20.00");
         MvcResult self = w1(admin, own, "20", REASON);
         assertEquals(409, self.getResponse().getStatus());
-        assertEquals("CASH_REGISTER_OWNER_CLOSE_REQUIRED", readJson(self).path("code").asText());
+        assertEquals("CASH_REGISTER_OWNER_CLOSE_REQUIRED", readJson(self).path("code").asString());
         assertEquals("OPEN", jdbc.queryForObject("select status from cash_register_sessions where id=?", String.class, own));
         // The ordinary close of the operator's own cash keeps its contract and records OWNER attribution.
         MvcResult ordinary = post(admin, CASH + "/" + own + "/close", "{\"countedAmount\":20}");
         assertEquals(200, ordinary.getResponse().getStatus());
-        assertEquals("OWNER", readJson(ordinary).path("closeMode").asText());
-        assertEquals(admin.id().toString(), readJson(ordinary).path("closedByUserId").asText());
+        assertEquals("OWNER", readJson(ordinary).path("closeMode").asString());
+        assertEquals(admin.id().toString(), readJson(ordinary).path("closedByUserId").asString());
         assertTrue(readJson(ordinary).path("closeReason").isNull());
         var attribution = jdbc.queryForMap("select closed_by_user_id, opened_by_user_id, close_mode, close_reason from cash_register_sessions where id=?", own);
         assertEquals(attribution.get("opened_by_user_id"), attribution.get("closed_by_user_id"));
@@ -171,7 +171,8 @@ class CashRegisterSupervisionIntegrationTest extends AbstractHttpIntegrationTest
                 """, Long.class, owner.id());
         JsonNode detail = readJson(get(admin, CASH + "/" + cash));
         assertTrue(detail.path("closeMode").isNull() && detail.path("closedByUserId").isNull() && detail.path("closeReason").isNull());
-        JsonNode listed = find(readJson(get(admin, CASH + "?status=CLOSED&size=100")), cash);
+        // Two days old and the listing is newest first: other classes share this database and may fill the first page.
+        JsonNode listed = sessions(admin, "status=CLOSED&").stream().filter(item -> item.path("id").asLong() == cash).findFirst().orElse(null);
         assertNotNull(listed); assertTrue(listed.path("closeMode").isNull());
         assertEquals(409, w1(admin, cash, "10", REASON).getResponse().getStatus());
         assertNull(jdbc.queryForObject("select close_mode from cash_register_sessions where id=?", String.class, cash));
@@ -207,7 +208,7 @@ class CashRegisterSupervisionIntegrationTest extends AbstractHttpIntegrationTest
         List<Integer> statuses = results.stream().map(r -> r.getResponse().getStatus()).sorted().toList();
         assertEquals(List.of(200, 409), statuses);
         MvcResult loser = results.stream().filter(r -> r.getResponse().getStatus() == 409).findFirst().orElseThrow();
-        assertEquals("CASH_REGISTER_ALREADY_CLOSED", readJson(loser).path("code").asText());
+        assertEquals("CASH_REGISTER_ALREADY_CLOSED", readJson(loser).path("code").asString());
         var row = jdbc.queryForMap("select * from cash_register_sessions where id=?", cash);
         assertEquals("ADMINISTRATIVE", row.get("close_mode"));
         UUID closer = (UUID) row.get("closed_by_user_id");
@@ -262,7 +263,7 @@ class CashRegisterSupervisionIntegrationTest extends AbstractHttpIntegrationTest
             assertTrue(checkout.getResponse().getStatus() == 409 || checkout.getResponse().getStatus() == 422, "checkout after the close is refused");
             assertEquals(0, sales);
             assertEquals(0, new BigDecimal("100.00").compareTo(expected));
-            assertEquals("PREPARED", jdbc.queryForObject("select state from sale_operations where operation_id=?", String.class, UUID.fromString(command.path("operationId").asText())));
+            assertEquals("PREPARED", jdbc.queryForObject("select state from sale_operations where operation_id=?", String.class, UUID.fromString(command.path("operationId").asString())));
         }
     }
 
@@ -277,7 +278,7 @@ class CashRegisterSupervisionIntegrationTest extends AbstractHttpIntegrationTest
         MvcResult executed = post(owner, "/api/v1/sales", pending.toString());
         assertTrue(executed.getResponse().getStatus() == 409 || executed.getResponse().getStatus() == 422);
         assertEquals(effects, commercial(f, cash), "no sale, payment or stock effect after the close");
-        UUID operation = UUID.fromString(pending.path("operationId").asText());
+        UUID operation = UUID.fromString(pending.path("operationId").asString());
         assertEquals("PREPARED", jdbc.queryForObject("select state from sale_operations where operation_id=?", String.class, operation));
         // The owner can cancel the stale preparation and nothing else changes.
         assertEquals(200, post(owner, "/api/v1/sales/operations/" + operation + "/cancel", null).getResponse().getStatus());
@@ -325,14 +326,14 @@ class CashRegisterSupervisionIntegrationTest extends AbstractHttpIntegrationTest
             assertEquals(body.path("totalItems").asLong(), all.size());
             assertEquals(all.size(), all.stream().map(n -> n.path("id").asLong()).distinct().count());
             List<JsonNode> sorted = new ArrayList<>(all);
-            sorted.sort(Comparator.<JsonNode, String>comparing(n -> n.path("openedAt").asText()).thenComparingLong(n -> n.path("id").asLong()).reversed());
+            sorted.sort(Comparator.<JsonNode, String>comparing(n -> n.path("openedAt").asString()).thenComparingLong(n -> n.path("id").asLong()).reversed());
             assertEquals(sorted.stream().map(n -> n.path("id").asLong()).toList(), all.stream().map(n -> n.path("id").asLong()).toList());
             Set<Long> ids = new HashSet<>(all.stream().map(n -> n.path("id").asLong()).toList());
             assertTrue(ids.containsAll(List.of(k1, k2, k3)));
             for (JsonNode item : all) assertFalse(item.has("closeReason") || item.has("notes"));
             JsonNode own = find(readJson(get(reader, CASH + "?status=CLOSED&size=100")), k2);
-            assertNotNull(own); assertEquals("OWNER", own.path("closeMode").asText()); assertEquals(c2.id().toString(), own.path("closedByUserId").asText());
-            assertEquals(c2.id().toString(), own.path("openedByUserId").asText()); assertTrue(own.path("openedByUsername").asText().startsWith("cash_authz_"));
+            assertNotNull(own); assertEquals("OWNER", own.path("closeMode").asString()); assertEquals(c2.id().toString(), own.path("closedByUserId").asString());
+            assertEquals(c2.id().toString(), own.path("openedByUserId").asString()); assertTrue(own.path("openedByUsername").asString().startsWith("cash_authz_"));
             assertNull(find(readJson(get(reader, CASH + "?status=CLOSED&size=100")), k1));
             assertNotNull(find(readJson(get(reader, CASH + "?status=OPEN&size=100")), k1));
             assertEquals(422, get(reader, CASH + "?status=BOGUS").getResponse().getStatus());
@@ -357,7 +358,7 @@ class CashRegisterSupervisionIntegrationTest extends AbstractHttpIntegrationTest
         assertEquals(201, post(owner, "/api/v1/sales/operations", prepareBody(pending).toString()).getResponse().getStatus());
         ObjectNode cancelled = saleCommand(f);
         assertEquals(201, post(owner, "/api/v1/sales/operations", prepareBody(cancelled).toString()).getResponse().getStatus());
-        assertEquals(200, post(owner, "/api/v1/sales/operations/" + cancelled.path("operationId").asText() + "/cancel", null).getResponse().getStatus());
+        assertEquals(200, post(owner, "/api/v1/sales/operations/" + cancelled.path("operationId").asString() + "/cancel", null).getResponse().getStatus());
         checkout(other, f);
         // Legacy (protocol 0) history: attributable only when its sale is stored.
         UUID legacyWithSale = UUID.randomUUID(), tombstone = UUID.randomUUID();
@@ -373,16 +374,16 @@ class CashRegisterSupervisionIntegrationTest extends AbstractHttpIntegrationTest
         assertEquals(200, response.getResponse().getStatus()); assertNoStore(response);
         JsonNode items = readJson(response).path("items");
         Map<String, JsonNode> byId = new java.util.HashMap<>();
-        for (JsonNode item : items) byId.put(item.path("operationId").asText(), item);
-        assertEquals("PREPARED", byId.get(pending.path("operationId").asText()).path("state").asText());
-        assertEquals(0, new BigDecimal("10.00").compareTo(byId.get(pending.path("operationId").asText()).path("preparedTotal").decimalValue()));
-        assertEquals("CANCELLED", byId.get(cancelled.path("operationId").asText()).path("state").asText());
-        assertTrue(byId.get(cancelled.path("operationId").asText()).path("preparedTotal").isNull());
+        for (JsonNode item : items) byId.put(item.path("operationId").asString(), item);
+        assertEquals("PREPARED", byId.get(pending.path("operationId").asString()).path("state").asString());
+        assertEquals(0, new BigDecimal("10.00").compareTo(byId.get(pending.path("operationId").asString()).path("preparedTotal").decimalValue()));
+        assertEquals("CANCELLED", byId.get(cancelled.path("operationId").asString()).path("state").asString());
+        assertTrue(byId.get(cancelled.path("operationId").asString()).path("preparedTotal").isNull());
         JsonNode completed = byId.get(command(sale));
-        assertEquals("COMPLETED", completed.path("state").asText()); assertEquals(sale, completed.path("saleId").asLong());
+        assertEquals("COMPLETED", completed.path("state").asString()); assertEquals(sale, completed.path("saleId").asLong());
         assertTrue(completed.path("preparedTotal").isNull());
         assertTrue(byId.containsKey(legacyWithSale.toString()), "legacy completed operations with a stored sale are covered");
-        assertEquals("LEGACY", byId.get(legacyWithSale.toString()).path("origin").asText());
+        assertEquals("LEGACY", byId.get(legacyWithSale.toString()).path("origin").asString());
         assertFalse(byId.containsKey(tombstone.toString()), "a legacy tombstone carries no cash reference and cannot be attributed (documented limit)");
         assertEquals(4, items.size());
         // Other owners' operations never leak into this cash.
@@ -390,7 +391,7 @@ class CashRegisterSupervisionIntegrationTest extends AbstractHttpIntegrationTest
         assertEquals(1, foreign);
         assertFalse(items.toString().contains(jdbc.queryForObject("select operation_id::text from sale_operations where actor_user_id=?", String.class, other.id())));
         // Only presentation data: exact key set, no snapshots, customer data or payment references.
-        Set<String> keys = new HashSet<>(); items.get(0).fieldNames().forEachRemaining(keys::add);
+        Set<String> keys = new HashSet<>(); items.get(0).propertyNames().forEach(keys::add);
         assertEquals(Set.of("operationId", "protocolVersion", "origin", "state", "saleId", "saleNumber", "quoteId", "receiptType",
                 "documentStatus", "preparedTotal", "createdAt", "updatedAt"), keys);
         // State filter, pagination and unknown resources.
@@ -403,7 +404,7 @@ class CashRegisterSupervisionIntegrationTest extends AbstractHttpIntegrationTest
         jdbc.update("update sale_operations set sale_id=null where operation_id=?", UUID.fromString(command(sale)));
         JsonNode unavailable = readJson(get(supervisor, CASH + "/" + cash + "/operations?size=100")).path("items");
         boolean found = false;
-        for (JsonNode item : unavailable) if (item.path("operationId").asText().equals(command(sale))) { found = true; assertEquals("COMPLETED", item.path("state").asText()); assertTrue(item.path("saleId").isNull()); }
+        for (JsonNode item : unavailable) if (item.path("operationId").asString().equals(command(sale))) { found = true; assertEquals("COMPLETED", item.path("state").asString()); assertTrue(item.path("saleId").isNull()); }
         assertTrue(found, "RESULT_UNAVAILABLE stays attributable through its captured original cash");
         assertEquals(before, jdbc.queryForMap("select (select count(*) from sales) s, (select count(*) from sale_operations) o"));
     }
@@ -441,7 +442,7 @@ class CashRegisterSupervisionIntegrationTest extends AbstractHttpIntegrationTest
     }
 
     private ObjectNode prepareBody(ObjectNode command) {
-        ObjectNode body = objectMapper.createObjectNode().put("protocolVersion", 1).put("origin", "POS").put("operationId", command.path("operationId").asText());
+        ObjectNode body = objectMapper.createObjectNode().put("protocolVersion", 1).put("origin", "POS").put("operationId", command.path("operationId").asString());
         body.set("command", command.deepCopy());
         body.putObject("receiptIntent").put("receiptType", "TICKET").putNull("payload");
         return body;
@@ -456,7 +457,7 @@ class CashRegisterSupervisionIntegrationTest extends AbstractHttpIntegrationTest
         MvcResult done = post(actor, "/api/v1/sales", command.toString());
         assertEquals(201, done.getResponse().getStatus());
         long sale = readJson(done).path("id").asLong();
-        operationOfSale.put(sale, command.path("operationId").asText());
+        operationOfSale.put(sale, command.path("operationId").asString());
         return sale;
     }
 
@@ -508,10 +509,12 @@ class CashRegisterSupervisionIntegrationTest extends AbstractHttpIntegrationTest
         return null;
     }
 
-    private List<JsonNode> allSessions(Actor reader) throws Exception {
+    private List<JsonNode> allSessions(Actor reader) throws Exception { return sessions(reader, ""); }
+
+    private List<JsonNode> sessions(Actor reader, String filter) throws Exception {
         List<JsonNode> all = new ArrayList<>();
         for (int page = 0; ; page++) {
-            JsonNode body = readJson(get(reader, CASH + "?size=100&page=" + page));
+            JsonNode body = readJson(get(reader, CASH + "?" + filter + "size=100&page=" + page));
             body.path("items").forEach(all::add);
             if (page + 1 >= body.path("totalPages").asInt()) return all;
         }

@@ -1,5 +1,5 @@
 import { CommonModule } from "@angular/common";
-import { AfterViewInit, Component, ElementRef, OnDestroy, ViewChild, computed } from "@angular/core";
+import { AfterViewInit, Component, ElementRef, OnDestroy, ViewChild, computed, ChangeDetectionStrategy } from "@angular/core";
 import { ActivatedRoute, RouterLink } from "@angular/router";
 import { DomSanitizer } from "@angular/platform-browser";
 import { NOTE_CONFIG, NOTE_PROFILES, NoteFormat } from "./note-model";
@@ -119,6 +119,7 @@ import { filtersFromContext, salesContext } from "../sales-presentation";
       </div>
     }
   </section>`,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: "./internal-note-page.component.css",
 })
 export class InternalNotePageComponent implements AfterViewInit, OnDestroy {

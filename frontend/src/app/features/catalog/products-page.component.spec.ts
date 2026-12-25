@@ -1,8 +1,8 @@
 import '../../core/auth/testing/csrf-contract';
 import { AuthService } from "../../core/auth/auth.service";
-import { HttpInterceptorFn, provideHttpClient, withInterceptors } from '@angular/common/http';
+import { HttpInterceptorFn, provideHttpClient, withInterceptors, withXhr } from '@angular/common/http';
 import { HttpTestingController, TestRequest, provideHttpClientTesting } from '@angular/common/http/testing';
-import { Component, Type, ViewChild, provideZonelessChangeDetection } from '@angular/core';
+import { Component, Type, ViewChild, provideZonelessChangeDetection, ChangeDetectionStrategy } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { NavigationEnd, provideRouter, Router } from '@angular/router';
 import { filter, firstValueFrom, throwError } from 'rxjs';
@@ -66,7 +66,7 @@ function setup() {
     };
     TestBed.configureTestingModule({
       providers: [provideZonelessChangeDetection(), provideRouter(routes),
-        provideHttpClient(withInterceptors([jwtInterceptor, noWrite])), provideHttpClientTesting()],
+        provideHttpClient(withXhr(), withInterceptors([jwtInterceptor, noWrite])), provideHttpClientTesting()],
     });
     http = TestBed.inject(HttpTestingController);
   });
@@ -269,13 +269,15 @@ const externalDialog = { title: 'Diálogo ajeno', description: 'Fixture', confir
 
 @Component({
   imports: [ProductsPageComponent, ConfirmDialogComponent],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: '<app-products-page/><app-confirm-dialog/>',
 })
 class CatalogHarness {
   @ViewChild(ProductsPageComponent, {static: true}) view!: ProductsPageComponent;
 }
 
-@Component({template: '<h1>Perfil sintético</h1>'})
+@Component({changeDetection: ChangeDetectionStrategy.Eager,
+template: '<h1>Perfil sintético</h1>'})
 class SyntheticProfilePage {}
 
 describe('ProductsPageComponent action ownership', () => {
@@ -306,7 +308,7 @@ describe('ProductsPageComponent action ownership', () => {
     };
     TestBed.configureTestingModule({providers: [
       provideZonelessChangeDetection(), provideRouter([{path: 'ecommerce-admin/perfiles/:id', component: SyntheticProfilePage}]),
-      provideHttpClient(withInterceptors([boundary, jwtInterceptor, syntheticOnly])), provideHttpClientTesting(),
+      provideHttpClient(withXhr(), withInterceptors([boundary, jwtInterceptor, syntheticOnly])), provideHttpClientTesting(),
     ]});
     http = TestBed.inject(HttpTestingController);
     dialog = TestBed.inject(ConfirmDialogService);

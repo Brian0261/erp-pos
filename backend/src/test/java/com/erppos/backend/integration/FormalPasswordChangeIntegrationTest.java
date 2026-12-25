@@ -26,7 +26,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.util.AopTestUtils;
 import org.springframework.test.web.servlet.MvcResult;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import com.erppos.backend.erp.security.infrastructure.session.JdbcSensitiveActionStore;
 
 class FormalPasswordChangeIntegrationTest extends AbstractSessionIntegrationTest {

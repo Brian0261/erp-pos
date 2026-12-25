@@ -1,6 +1,6 @@
 import { CommonModule } from "@angular/common";
 import { HttpErrorResponse } from "@angular/common/http";
-import { ChangeDetectorRef, Component, DestroyRef, DoCheck, effect, HostListener, inject, OnInit } from "@angular/core";
+import { ChangeDetectorRef, Component, DestroyRef, DoCheck, effect, HostListener, inject, OnInit, ChangeDetectionStrategy } from "@angular/core";
 import { FormBuilder, ReactiveFormsModule, Validators } from "@angular/forms";
 
 import { Subscription } from "rxjs";
@@ -353,6 +353,7 @@ import { CashRegisterResponse } from "./data/sales.models";
       </details>
     </section>
   `,
+    changeDetection: ChangeDetectionStrategy.Eager,
     styles: [
         `
       .cash-page {

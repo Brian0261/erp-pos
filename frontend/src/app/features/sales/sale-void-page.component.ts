@@ -1,6 +1,6 @@
 import { HttpErrorResponse } from "@angular/common/http";
 import { CommonModule } from "@angular/common";
-import { afterNextRender, ChangeDetectorRef, Component, DestroyRef, DoCheck, ElementRef, HostListener, inject, Injector, OnDestroy, OnInit, ViewChild } from "@angular/core";
+import { afterNextRender, ChangeDetectorRef, Component, DestroyRef, DoCheck, ElementRef, HostListener, inject, Injector, OnDestroy, OnInit, ViewChild, ChangeDetectionStrategy } from "@angular/core";
 import { FormBuilder, ReactiveFormsModule, Validators } from "@angular/forms";
 import { ActivatedRoute, Router, RouterLink } from "@angular/router";
 import { firstValueFrom, forkJoin, Observable, Subject, Subscription, takeUntil, timeout } from "rxjs";
@@ -141,6 +141,7 @@ interface VoidScope {
       }
     </section>
   `,
+    changeDetection: ChangeDetectionStrategy.Eager,
     styles: [
         `
       .sale-void-page {

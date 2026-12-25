@@ -6,7 +6,7 @@ import { PosProductResponse } from "../sales/data/sales.models";
 import { immutableRequest } from "../sales/utils/checkout-confirmation";
 import { posLineCents, posPaidCents, posTotalCents } from "../sales/utils/pos-calculations";
 import { decimalText, moneyCents, quantityHundredths, scaledNumber, stockMillis } from "../sales/utils/pos-decimal";
-import { ChangeDetectorRef, Component, OnDestroy, OnInit, inject } from "@angular/core";
+import { ChangeDetectorRef, Component, OnDestroy, OnInit, inject, ChangeDetectionStrategy } from "@angular/core";
 import { FormBuilder, ReactiveFormsModule, Validators } from "@angular/forms";
 import { ActivatedRoute, RouterLink } from "@angular/router";
 import { catchError, defer, EMPTY, forkJoin, map, Observable, of, Subscription, switchMap } from "rxjs";
@@ -403,6 +403,7 @@ interface PaymentLine {
       <p class="ui-alert ui-alert--error" role="alert">{{ errorMessage }}</p>
     }
   `,
+    changeDetection: ChangeDetectionStrategy.Eager,
     styles: [
         `
       .quote-convert-page {

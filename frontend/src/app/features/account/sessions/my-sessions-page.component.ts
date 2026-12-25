@@ -1,4 +1,4 @@
-import { afterNextRender, Component, DestroyRef, inject, Injector, signal, OnInit } from "@angular/core";
+import { afterNextRender, Component, DestroyRef, inject, Injector, signal, OnInit, ChangeDetectionStrategy } from "@angular/core";
 import { ActivatedRoute, Router } from "@angular/router";
 import { NonNullableFormBuilder, ReactiveFormsModule, Validators } from "@angular/forms";
 import { HttpErrorResponse } from "@angular/common/http";
@@ -16,6 +16,7 @@ type Row = SessionEntry & { label: string };
   selector: "app-my-sessions",
   imports: [DatePipe, ConfirmationDialogComponent, ReactiveFormsModule],
   templateUrl: "./my-sessions-page.component.html",
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: "./my-sessions-page.component.css",
 })
 export class MySessionsPageComponent implements OnInit {

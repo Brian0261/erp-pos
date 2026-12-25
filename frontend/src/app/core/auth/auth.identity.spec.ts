@@ -1,6 +1,6 @@
 import { coordinatedRequest } from './testing/coordinated-request';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { HttpClient, HttpErrorResponse, provideHttpClient, withInterceptors } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse, provideHttpClient, withInterceptors, withXhr } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { firstValueFrom } from 'rxjs';
@@ -31,7 +31,7 @@ describe('AuthService identity recovery', () => {
   let saved: [string | null, string | null, string | null];
 
   function boot() {
-    TestBed.configureTestingModule({ providers: [provideHttpClient(withInterceptors([jwtInterceptor])), provideHttpClientTesting()] });
+    TestBed.configureTestingModule({ providers: [provideHttpClient(withXhr(), withInterceptors([jwtInterceptor])), provideHttpClientTesting()] });
     auth = TestBed.inject(AuthService);
     http = TestBed.inject(HttpTestingController);
   }

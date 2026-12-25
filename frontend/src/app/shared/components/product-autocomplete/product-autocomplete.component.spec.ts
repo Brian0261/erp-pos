@@ -1,6 +1,6 @@
-import { provideHttpClient } from "@angular/common/http";
+import { provideHttpClient, withXhr } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
-import { ChangeDetectorRef, Component, provideZonelessChangeDetection, signal } from "@angular/core";
+import { ChangeDetectorRef, Component, provideZonelessChangeDetection, signal, ChangeDetectionStrategy } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import { By } from "@angular/platform-browser";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -15,6 +15,7 @@ type OutputName = "query" | "clear" | "selected" | "focus" | "blur";
 
 @Component({
   imports: [ProductAutocompleteComponent],
+  changeDetection: ChangeDetectionStrategy.Eager,
   template: `
     @for (row of rows(); track row) {
       <section [attr.data-row]="row">
@@ -58,7 +59,7 @@ describe("ProductAutocompleteComponent lookup lifecycle", () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "setInterval", "clearInterval", "Date"] });
     TestBed.configureTestingModule({
       imports: [ProductAutocompleteComponent, RowHost],
-      providers: [provideZonelessChangeDetection(), provideHttpClient(), provideHttpClientTesting()],
+      providers: [provideZonelessChangeDetection(), provideHttpClient(withXhr()), provideHttpClientTesting()],
     });
     http = TestBed.inject(HttpTestingController);
   });

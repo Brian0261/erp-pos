@@ -3,7 +3,7 @@ package com.erppos.backend.integration;
 import static com.erppos.backend.integration.SessionTestSupport.session;
 import com.erppos.backend.erp.catalog.domain.model.Category;
 import com.erppos.backend.erp.catalog.domain.port.CategoryRepositoryPort;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
@@ -66,7 +66,7 @@ class CategoryIntegrationTest extends AbstractHttpIntegrationTest {
                         .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(updatePayload.toString()))
-                .andExpect(status().isUnprocessableEntity());
+                .andExpect(status().isUnprocessableContent());
 
         ObjectNode statusPayload = objectMapper.createObjectNode();
         statusPayload.put("active", false);
@@ -75,6 +75,6 @@ class CategoryIntegrationTest extends AbstractHttpIntegrationTest {
                         .with(session(adminToken))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(statusPayload.toString()))
-                .andExpect(status().isUnprocessableEntity());
+                .andExpect(status().isUnprocessableContent());
     }
 }

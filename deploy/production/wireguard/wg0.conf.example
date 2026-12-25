@@ -1,0 +1,22 @@
+# PREPROD-GATE-1 P1 — wg0 del SERVIDOR (plantilla). Ruta real: /etc/wireguard/wg0.conf (0600, root). NO se versiona la clave privada.
+# `wg-device.sh` regenera este archivo a partir de interface.conf + peers.d/*.conf; no se edita a mano.
+#
+# Diseno:
+#   - UNA identidad por dispositivo (clave propia GENERADA EN EL DISPOSITIVO; el servidor solo conoce la clave publica), con PSK por par.
+#   - Dos planos por direccion: cajas 10.77.1.0/24 (solo HTTPS del ERP) y administracion 10.77.2.0/24 (ademas SSH). El filtrado lo
+#     aplica firewall/inktoy-firewall.sh; aqui `AllowedIPs` fija una sola direccion /32 por dispositivo (un dispositivo no puede
+#     suplantar la direccion de otro: el kernel descarta paquetes cuyo origen no este en AllowedIPs del par).
+#   - El servidor NO hace NAT ni enruta a internet para los clientes: sin PostUp/PostDown de MASQUERADE.
+#   - WireGuard NO es MFA: es posesion de una clave. El MFA efectivo del plano administrativo lo da SSH con llave FIDO2 + PIN (ssh/10-inktoy.conf).
+#   - /22 (10.77.0.0 a 10.77.3.255) y no /24: debe abarcar los dos planos. Un dispositivo dado de alta EN CALIENTE no recibe ruta propia; con /24 el
+#     servidor contestaria por la interfaz publica y el dispositivo no funcionaria hasta reiniciar el tunel de todos (comprobado).
+[Interface]
+Address = 10.77.0.1/22
+ListenPort = 51820
+PrivateKey = <CLAVE_PRIVADA_DEL_SERVIDOR>
+SaveConfig = false
+
+# [Peer]  <- uno por dispositivo (generado)
+# PublicKey = <CLAVE_PUBLICA_DEL_DISPOSITIVO>
+# PresharedKey = <PSK_DEL_PAR>
+# AllowedIPs = 10.77.1.10/32

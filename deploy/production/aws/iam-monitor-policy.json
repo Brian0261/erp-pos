@@ -1,0 +1,19 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "SoloPublicarEnSuEspacio",
+      "Effect": "Allow",
+      "Action": "cloudwatch:PutMetricData",
+      "Resource": "*",
+      "Condition": {
+        "StringEquals": {
+          "cloudwatch:namespace": "InkToy/@ENVIRONMENT@"
+        },
+        "IpAddress": {
+          "aws:SourceIp": "@VPS_IPV4@/32"
+        }
+      }
+    }
+  ]
+}

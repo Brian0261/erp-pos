@@ -1,5 +1,5 @@
 import { CommonModule } from "@angular/common";
-import { ChangeDetectorRef, inject, Component, OnDestroy, OnInit } from "@angular/core";
+import { ChangeDetectorRef, inject, Component, OnDestroy, OnInit, ChangeDetectionStrategy } from "@angular/core";
 import {
   AbstractControl,
   FormBuilder,
@@ -158,6 +158,7 @@ import { WarehouseService } from "./data/warehouse.service";
       }
     </section>
   `,
+    changeDetection: ChangeDetectionStrategy.Eager,
     styles: [
         `
       .inventory-page {
