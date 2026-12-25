@@ -2,6 +2,10 @@
 
 ## Estado actual
 
+### PREPROD-GATE-1 · CI corregida y acceso al servidor preparado · PASS (local) · A-14 FAIL · 2026-12-25
+
+Sobre `cb9f0a8d` (PR #109 en borrador, sin integrar). **Corregida la prueba que dejó `ci` en rojo:** dependía del orden de ejecución; el producto no cambia. **VPS-1 entregado:** el propietario activó la verificación en dos pasos y entró por la consola; falta comprobar la huella por SSH y ejecutar el inventario (grupo A). Ensayado en local que el firewall (fase 5) puede ir antes que las llaves FIDO2 (fase 4), que siguen siendo obligatorias. Nada configurado en el VPS ni creado en AWS. R-1 y B-28 corregidos, sin cerrar: el índice de Trivy no ha cambiado. **A-14 FAIL**; P1 y P2 PARTIAL; PREPROD-GATE-1 abierta. Detalle en [QA §5.27](../qa/PREPROD_GATE_1_QA.md) y [orden del bloque 4](../deployment/PREPROD_BLOCK4_EXECUTION.md).
+
 ### PREPROD-GATE-1 · AWS SDK 2.61.7 y bloque 4 listo para autorizar · PASS (local) · A-14 FAIL · 2026-12-25
 
 Sobre `1b4eaf42` (PR #109 en borrador, sin integrar). **R-1 y B-28 corregidos, sin cerrar:** el SDK de AWS 2.61.7 trae la copia de Jackson corregida; faltan la CI oficial y un escaneo oficial con cobertura Java completa, porque el índice de Trivy aún no conoce esa versión. Mientras tanto `security-scan` dirá «evaluación incompleta». Los 26 CVE de PostgreSQL siguen sin corrección publicada: **A-14 FAIL**, sin excepciones. Nada configurado en el VPS ni creado en AWS; RPO y RTO sin acreditar. **Lo siguiente es el servidor real:** la [guía del propietario](../deployment/PREPROD_OVH_FIRST_ACCESS.md), los [grupos A a H](../deployment/PREPROD_BLOCK4_EXECUTION.md#grupos-que-se-autorizan-por-separado) y lo que [falta de P2 a P6](../deployment/PREPROD_PILOT_PREPARATION.md#0--lo-que-falta-de-p2-a-p6). Detalle en [QA §5.26](../qa/PREPROD_GATE_1_QA.md).

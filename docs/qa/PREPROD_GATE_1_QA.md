@@ -742,6 +742,36 @@ Base `1b4eaf42`. Datos y credenciales sintéticos; ninguna conexión con AWS ni 
 
 **Arranque sin S3 (grupo E), ensayado con las imágenes del release:** con un repositorio inalcanzable y claves de ejemplo, `migrate.sh` termina en 55 s (34 migraciones, `HARDEN_OK`, 0 de 4 semillas activas), los tres servicios quedan sanos, la página responde 200 y la API 401. PostgreSQL no archiva y conserva el WAL. Después se borran los datos, se pone el repositorio válido y la instalación definitiva sale a la primera, con WAL archivado y 0 fallos.
 
+### 5.27 Prueba de cajas dependiente del orden y ensayo del acceso con las llaves retrasadas (2026-12-25, local)
+
+Base `cb9f0a8d`. Cambian una prueba del backend y la documentación. La aplicación, las migraciones, las dependencias, las imágenes, el compose, los workflows, la política y las excepciones no cambian. Ninguna conexión con el VPS ni con AWS.
+
+**`ci` en rojo en `cb9f0a8d` (run 51730798947, 1427 de 1428).** `CashRegisterSupervisionIntegrationTest.historicalClosedCash…` crea una caja de hace dos días y la buscaba en la primera página de un listado que empieza por la más reciente. La base se comparte entre clases: con más de 100 cajas cerradas antes, no la encuentra. Ahora recorre todas las páginas del mismo filtro. Ninguna aserción se quita ni se relaja, y el listado del producto no cambia.
+
+| Comprobación | Prueba anterior | Prueba corregida |
+| --- | --- | --- |
+| La clase, con 250 cajas cerradas más recientes | Falla en la misma aserción | 12 de 12 |
+| Las 34 clases que comparten la base, en orden inverso | Falla (312 de 313) | 313 de 313 |
+| Las mismas, en dos órdenes aleatorios (semillas 20261225 y 7) | — | 313 de 313 en las dos |
+| `clean verify` completo en orden inverso | — | 1428 de 1428, con las mismas identidades |
+
+**Fases 5 y 4 invertidas.** Es el orden que permite avanzar si las llaves FIDO2 tardan. Ubuntu 24.04 desechable con systemd, WireGuard, sshd, `iptables` y Docker reales, con las órdenes extraídas del [bloque 4](../deployment/PREPROD_BLOCK4_EXECUTION.md):
+
+| Paso | Resultado |
+| --- | --- |
+| Antes de la fase 5 | SSH con contraseña abierto desde fuera, en IPv4 y en IPv6 |
+| Fase 5 | Cerrado desde fuera en las dos; por el túnel se entra con contraseña. La vuelta atrás programada lo reabre si no se cancela |
+| Reinicio | Firewall y túnel vuelven solos; sin unidades fallidas; desde fuera, PASS |
+| Fase 4 después | Entran las dos llaves (uso y reserva). Se rechazan una llave FIDO2 sin PIN, una clave normal, la contraseña y la IP pública. Si vence la vuelta atrás de SSH, sigue cerrado desde fuera |
+| Fase 6 | Docker conserva el firewall; desde fuera, PASS. `verify-exposure.sh --local` solo señala el DNS interno del contenedor de ensayo |
+| Fase 6 con la 4 pendiente | `--local` da FAIL por sshd, como debe: la fase 4 no se puede dar por hecha |
+
+**Las llaves son simuladas:** el proveedor de pruebas de OpenSSH, que firma como una llave FIDO2, con y sin PIN. Acredita que `10-inktoy.conf` admite lo que debe y rechaza lo demás; **no** acredita una llave física, su PIN ni el toque.
+
+**Documentación corregida.** (a) El bloque 4 pedía escribir la contraseña en un campo visible para comprobar el teclado de la consola: ahora se usan caracteres que no forman parte de ella. (b) La guía aceptaba la huella y escribía la contraseña antes de comprobarla: ahora la huella se obtiene primero por la consola. (c) El inventario no miraba *swap*, cuentas, `nft`, netplan ni paquetes ya instalados. (d) La IPv6 se configura después del firewall, con vuelta atrás automática. (e) Las llaves deben admitir Ed25519 y se usan desde Windows: WSL no ve el USB.
+
+**Seguridad.** El índice Java de Trivy es el mismo del escaneo anterior (generado el 2026-12-25 a la 01:00 UTC): repetirlo daría otra vez 122 de 123, así que no se repite en local. R-1 y B-28 siguen corregidos y sin cerrar. Los 26 CVE de PostgreSQL siguen sin corrección en Debian 13: **A-14 FAIL**.
+
 ## Hallazgos de la QA
 
 | ID | Hallazgo | Severidad | Tratamiento |
@@ -786,6 +816,7 @@ Base `1b4eaf42`. Datos y credenciales sintéticos; ninguna conexión con AWS ni 
 | H-38 | **Corregido en local (§5.25).** `up --wait` daba por sano el servidor temporal de la primera inicialización; `stanza-create` o `check` podían fallar justo después | Baja (solo en la instalación; falla de forma visible y sin daño) | La comprobación de salud exige el servidor definitivo |
 | H-39 | **Fuera de alcance (no corregido).** Al migrar, el registro de PostgreSQL muestra `too many connections for role "inktoy_migrator"`: su límite es 3 y la aplicación intenta abrir más | Informativa (la migración termina bien) | Al revisar los registros de la fase 11, no confundirlo con un fallo |
 | H-40 | **No corregido (mejora posterior).** `validate-config.sh` no mira si `pgbackrest-secrets.conf` conserva los valores de ejemplo | Baja (falla de forma visible: `stanza-create` no puede terminar) | Comprobación manual en la fase 10; `provision-config.sh` tampoco sobrescribe un `pgbackrest.conf` existente, y por eso el arranque de prueba lo borra |
+| H-41 | **Corregido (§5.27).** `historicalClosedCash…` buscaba su caja solo en la primera página de un listado compartido entre clases: fallaba según el orden de ejecución (`ci` 51730798947 en rojo) | Baja (solo pruebas) | Recorre todas las páginas del mismo filtro; aserciones sin cambios |
 | H-30 | La prueba de la nota interna contaba lecturas antes de que el detalle se cargara (carrera; `ci` 51136856989 en rojo) | Baja (solo pruebas) | Corregido: espera a que la venta esté en pantalla; aserciones sin cambios (§5.21) |
 | H-B5a-1 | **Corregida solo la familia «cuerpo de solicitud ilegible» en el cierre de B5b-1 (400 saneado: JSON malformado/truncado, muy anidado, fecha inválida en un miembro, contenido sobrante, cuerpo ausente); el resto sigue fuera de alcance.** Errores de cliente que terminan en **500 genérico** (`Unexpected error`, sin filtrar datos): JSON malformado, `Content-Type` no soportado, id no numérico, fecha inválida, ruta autenticada inexistente, barra final, `Accept` inválido, archivo de importación inválido. Congelados en `HttpJsonContract…` y `MultipartLimitContract…` | Baja–media | Decidir **después** de B5b (B-24) |
 | H-B5a-2 | **Resuelto en el cierre de B5b-1 por decisión del propietario:** el contenido sobrante tras el JSON se aceptaba (201); Jackson 3 lo rechaza por defecto y ahora responde **400** «Invalid request body» (no se relajó la configuración) | Baja | Cerrado; `HttpJsonContract…` y `UnreadableRequestBodyContract…` lo fijan |

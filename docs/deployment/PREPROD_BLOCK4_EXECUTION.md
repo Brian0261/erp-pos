@@ -1,6 +1,6 @@
 # Bloque 4 — orden ejecutable en el VPS (PREPROD-GATE-1)
 
-Estado (2026-12-25): **preparado, sin ejecutar.** El VPS está contratado; no se ha accedido a él ni se ha creado ningún recurso en AWS. Este documento no autoriza nada: cada grupo de fases exige la autorización expresa del propietario. El porqué de cada decisión está en el [runbook](PREPROD_VPS_RUNBOOK.md); aquí están el orden, las órdenes, la puerta de salida y la vuelta atrás. Antes de la fase 1, el propietario sigue la [guía del primer acceso](PREPROD_OVH_FIRST_ACCESS.md).
+Estado (2026-12-25): **preparado, sin ejecutar.** El VPS está entregado y el propietario ha entrado por la consola KVM; no se ha cambiado nada en él ni se ha creado ningún recurso en AWS. El propietario ha autorizado el grupo A y, con las condiciones de cada puerta, las fases 2 y 3. Este documento no autoriza nada: cada grupo de fases exige la autorización expresa del propietario. El porqué de cada decisión está en el [runbook](PREPROD_VPS_RUNBOOK.md); aquí están el orden, las órdenes, la puerta de salida y la vuelta atrás. Antes de la fase 1, el propietario sigue la [guía del primer acceso](PREPROD_OVH_FIRST_ACCESS.md).
 
 Las órdenes de las fases 3 a 6, 9 y 12 (parte del servidor) se ejecutaron tal como están escritas en un Ubuntu 24.04 desechable con systemd, WireGuard, sshd, iptables y Docker reales ([QA §5.24](../qa/PREPROD_GATE_1_QA.md)). Las de AWS solo se comprobaron en su sintaxis, sin conexión. Eso no sustituye al VPS: allí cambian la red, la interfaz, el núcleo y la imagen del proveedor.
 
@@ -30,7 +30,7 @@ Cada grupo se autoriza con una frase del propietario, por ejemplo: «Autorizo el
 
 **Qué puede empezar sin esperar a nadie:** A, y de B las fases 2 y 3, en cuanto estén los datos del panel. C y D no dependen de AWS, del dominio ni del contador. E tampoco: usa un certificado de la CA privada y un nombre en el archivo `hosts` de cada equipo de prueba.
 
-**Si las llaves FIDO2 se retrasan,** la fase 5 puede ir antes que la 4: su puerta no mira sshd, y SSH queda cerrado desde fuera y abierto por el túnel con la contraseña. La fase 6 sí espera a la 4, porque exige `verify-exposure.sh --local`. Este orden alternativo se deduce de los scripts; no se ha ensayado.
+**Si las llaves FIDO2 se retrasan,** la fase 5 va antes que la 4. Es además lo más seguro: hasta entonces SSH acepta la contraseña desde internet, y con la fase 5 solo responde por el túnel. Ensayado con las órdenes de este documento (1, 2, 3, 5, reinicio, 4 y 6; [QA §5.27](../qa/PREPROD_GATE_1_QA.md)). La fase 4 sigue siendo obligatoria y no se sustituye: sin ella `verify-exposure.sh --local` da FAIL, así que la fase 6 no tiene PASS y los grupos D y E no empiezan.
 
 **El orden entre F y G es el de las fases:** 10 → 11 → 12 → 13. Varias alarmas solo se pueden provocar con la aplicación en marcha, y tienen que estar activas antes de medir.
 
@@ -51,7 +51,7 @@ El agente no recibe ni teclea ningún secreto: los pasos que los necesitan los e
 | --- | --- |
 | Sistema, región, IPv4 e IPv6 del VPS y nombre del usuario inicial | 1 |
 | Verificación en dos pasos activa en la cuenta del proveedor y códigos de respaldo guardados fuera | 2 |
-| Dos titulares distintos, cada uno con dos llaves FIDO2 (uso y reserva) | 4 |
+| Dos titulares distintos, cada uno con dos llaves FIDO2 (uso y reserva) que admitan Ed25519 | 4 |
 | Lista de equipos: nombre, local y tipo (caja o administración) | 3 |
 | **Decisión sobre la puerta A-14.** Hoy el release no la supera (79 filas) y el runbook §9 bis impide cargarlo. Para ensayar con datos sintéticos en un entorno cerrado hace falta un permiso expreso y limitado a eso; no es una excepción ni cambia la política | 8 |
 | Nombre del ERP en el DNS y tipo de certificado | 9 |
@@ -64,17 +64,19 @@ El agente no recibe ni teclea ningún secreto: los pasos que los necesitan los e
 . /etc/os-release; echo "$PRETTY_NAME"; uname -rm; systemd-detect-virt; nproc; free -m; lsblk -o NAME,SIZE,TYPE,MOUNTPOINT; df -h /
 ip -br addr; ip -4 route; ip -6 route; ip -o route get 1.1.1.1     # el nombre tras `dev` es la interfaz pública
 sudo ss -Hltnup; sudo iptables -S; sudo ip6tables -S; iptables --version
+swapon --show; awk -F: '$3==0 || ($3>=1000 && $3<65534) {print $1, $7}' /etc/passwd; getent group sudo; sudo ls /etc/sudoers.d; sudo nft list tables; systemctl list-units --type=service --state=running --no-legend --plain
+sudo cat /etc/netplan/*.yaml; cat /proc/sys/net/ipv6/conf/all/disable_ipv6; dpkg -l docker-ce docker.io wireguard-tools qemu-guest-agent 2>/dev/null | grep ^ii
 for u in ssh.service ssh.socket ufw nftables docker; do echo "$u $(systemctl is-enabled $u 2>/dev/null)"; done; ls /etc/ssh/sshd_config.d; sudo sshd -T | grep -Ei '^(port|listenaddress|passwordauthentication|permitrootlogin)'
 timedatectl; systemctl --failed; apt list --upgradable 2>/dev/null | wc -l
 ls -l /dev/virtio-ports/ 2>/dev/null; systemctl is-active qemu-guest-agent                          # agente para la instantánea
 for r in us-east-2 ca-central-1 eu-west-1 eu-central-1; do echo "$r $(curl -so /dev/null -m 5 -w '%{time_connect}' https://s3.$r.amazonaws.com) s"; done      # latencia; sin cuenta
 ```
 
-**Puerta:** Ubuntu Server 24.04 LTS x86_64, 2 vCPU, unos 4 GB y unos 40 GB, `iptables` con `nf_tables`, sin servicios ajenos. **Parar si** el sistema es otro: se reinstala desde el panel ahora, que está vacío.
+**Puerta:** Ubuntu Server 24.04 LTS x86_64, 2 vCPU, unos 4 GB y unos 40 GB, `iptables` con `nf_tables`, sin servicios ajenos. Que falte la IPv6 global no impide el PASS: el proveedor puede entregar el servidor solo con IPv4 activa; se anota y se configura tras la fase 5. **Parar si** el sistema es otro: se reinstala desde el panel ahora, que está vacío.
 
 ## Fase 2 · Entradas de recuperación, antes de tocar SSH (P y O)
 
-1. Primer acceso, cambio de la contraseña temporal y comprobación de la huella: [guía del propietario](PREPROD_OVH_FIRST_ACCESS.md#3--primer-acceso-desde-windows-powershell-10-min).
+1. Primer acceso, cambio de la contraseña temporal y comprobación de la huella: [guía del propietario](PREPROD_OVH_FIRST_ACCESS.md#4--primer-acceso-por-ssh-10-min).
 2. Actualizar y reiniciar: `sudo apt update && sudo apt full-upgrade -y && sudo reboot`. Comprobar `systemctl is-enabled unattended-upgrades` y que la hora esté sincronizada.
 3. Crear la cuenta nominal del operador (la contraseña la teclea su titular):
 
@@ -82,7 +84,7 @@ for r in us-east-2 ca-central-1 eu-west-1 eu-central-1; do echo "$r $(curl -so /
    sudo groupadd -f inktoy-admin && sudo adduser NOMBRE && sudo usermod -aG sudo,inktoy-admin NOMBRE
    ```
 
-4. **Consola KVM del panel:** entrar con la cuenta nominal y su contraseña. El teclado puede ser otro: escribir antes la contraseña en un campo visible sin enviarla. Esa contraseña no sirve por SSH, pero es la única entrada por consola: guardarla en el gestor.
+4. **Consola KVM del panel:** entrar con la cuenta nominal y su contraseña. El teclado puede ser otro: antes, escribir en `login:` caracteres de prueba que **no** sean la contraseña (por ejemplo `zy-_/:;@#1`), comprobar que salen iguales y borrarlos. La contraseña nunca se escribe donde se vea. Esa contraseña no sirve por SSH, pero es la única entrada por consola: guardarla en el gestor.
 5. **Modo de rescate:** probado una vez, con el servidor vacío ([guía](PREPROD_OVH_FIRST_ACCESS.md#5--modo-de-rescate-20-min)).
 
 **Puerta:** las dos entradas probadas y anotadas (quién, cuándo). Ninguna pasa por WireGuard ni por FIDO2: las protege la verificación en dos pasos del proveedor. **Parar si** la consola no admite la cuenta nominal.
@@ -114,7 +116,7 @@ La clave privada se genera en cada dispositivo (`client-device.conf.example`). L
 
 ## Fase 4 · SSH con FIDO2 (O, con cada titular)
 
-1. En el equipo del titular, una vez por llave: `ssh-keygen -t ed25519-sk -O verify-required`. Añadir las **dos** públicas a `~/.ssh/authorized_keys` de la cuenta nominal.
+1. La llave debe admitir **Ed25519**: sshd solo acepta `sk-ssh-ed25519` (en YubiKey, firmware 5.2.3 o posterior). Se crea y se usa desde Windows, con su propio OpenSSH (`C:\Windows\System32\OpenSSH`, 8.9 o posterior): Ubuntu en WSL no ve la llave USB. En el equipo del titular, una vez por llave y con otro nombre de archivo para cada una: `ssh-keygen -t ed25519-sk -O verify-required`. Añadir las **dos** públicas a `~/.ssh/authorized_keys` de la cuenta nominal.
 2. Antes de cerrar nada, entrar **por el túnel** con cada llave: `ssh NOMBRE@10.77.0.1`. Debe pedir PIN y toque.
 3. Programar la vuelta atrás, aplicar y comprobar:
 
@@ -150,6 +152,8 @@ Desde un equipo **externo** (sin túnel; por ejemplo, con los datos del teléfon
 **Puerta:** `FIREWALL_CHECK_OK` y `VERIFY_EXPOSURE_REMOTE: PASS` en IPv4 y en IPv6. Reiniciar el servidor y repetir ambas: los túneles tardaron unos 17 s en volver en el ensayo. **Vuelta atrás:** la programada, o `inktoy-firewall.sh remove` desde la consola.
 
 El firewall de red del proveedor es opcional y no sustituye a este: solo cubre IPv4 y no conserva el estado de las conexiones. Si se activa, debe dejar pasar UDP 51820.
+
+**IPv6, solo después de la puerta anterior.** Si el inventario no mostró una IPv6 global, se añade la del panel en un archivo propio de netplan (`/128`, con la puerta de enlace `on-link`) y se prueba con `sudo netplan try`, que la deshace sola a los 2 min si no se confirma. Después, `verify-exposure.sh --remote` con las dos direcciones desde un equipo que tenga IPv6: sin ella, el resultado de IPv6 no prueba nada. Ningún servicio de InkToy la necesita; si no se activa, se anota y las reglas de IPv6 quedan puestas igualmente.
 
 ## Fase 6 · Docker Engine y Compose (O)
 
@@ -369,4 +373,4 @@ Deja el entorno acreditado **para ensayos**. No cierra P1, A-14 ni PREPROD-GATE-
 
 ## Fuentes
 
-OVHcloud: [primeros pasos](https://docs.ovhcloud.com/en/guides/bare-metal-cloud/virtual-private-servers/starting-with-a-vps), [consola KVM](https://docs.ovhcloud.com/en/guides/bare-metal-cloud/virtual-private-servers/using-kvm-for-vps), [modo de rescate](https://docs.ovhcloud.com/en/guides/bare-metal-cloud/virtual-private-servers/rescue), [IPv6](https://docs.ovhcloud.com/en/guides/bare-metal-cloud/virtual-private-servers/configure-ipv6), [instantáneas](https://docs.ovhcloud.com/en/guides/bare-metal-cloud/virtual-private-servers/using-snapshots-on-a-vps), [copias automáticas](https://docs.ovhcloud.com/en/guides/bare-metal-cloud/virtual-private-servers/using-automated-backups-on-a-vps) y [firewall de red](https://docs.ovhcloud.com/en/guides/bare-metal-cloud/dedicated-servers/firewall-network). Docker: [instalación en Ubuntu](https://docs.docker.com/engine/install/ubuntu/). AWS y Let's Encrypt: runbook §6 y §8. Consultadas en diciembre de 2026.
+OVHcloud: [primeros pasos](https://docs.ovhcloud.com/en/guides/bare-metal-cloud/virtual-private-servers/starting-with-a-vps), [consola KVM](https://docs.ovhcloud.com/en/guides/bare-metal-cloud/virtual-private-servers/using-kvm-for-vps), [modo de rescate](https://docs.ovhcloud.com/en/guides/bare-metal-cloud/virtual-private-servers/rescue), [IPv6](https://docs.ovhcloud.com/en/guides/bare-metal-cloud/virtual-private-servers/configure-ipv6), [instantáneas](https://docs.ovhcloud.com/en/guides/bare-metal-cloud/virtual-private-servers/using-snapshots-on-a-vps), [copias automáticas](https://docs.ovhcloud.com/en/guides/bare-metal-cloud/virtual-private-servers/using-automated-backups-on-a-vps) y [firewall de red](https://docs.ovhcloud.com/en/guides/bare-metal-cloud/dedicated-servers/firewall-network). Docker: [instalación en Ubuntu](https://docs.docker.com/engine/install/ubuntu/). AWS y Let's Encrypt: runbook §6 y §8. Llaves FIDO2: [guía de SSH de Yubico](https://developers.yubico.com/SSH/Securing_SSH_with_FIDO2.html). Consultadas en diciembre de 2026.

@@ -1,6 +1,6 @@
 # Primer acceso al VPS-1 de OVHcloud: guía del propietario (PREPROD-GATE-1)
 
-Estado (2026-12-25): **preparada, sin ejecutar.** Son los pasos previos al [Bloque 4](PREPROD_BLOCK4_EXECUTION.md): los hace el propietario, no instalan nada de InkToy y ocupan alrededor de una hora. Los nombres del panel son los de la guía en inglés del proveedor; en español pueden variar.
+Estado (2026-12-25): **en curso.** Hechos los pasos 1 y 2 y el acceso por la consola; faltan la huella por SSH (4) y el modo de rescate (5). Son los pasos previos al [Bloque 4](PREPROD_BLOCK4_EXECUTION.md): los hace el propietario, no instalan nada de InkToy y ocupan alrededor de una hora. Los nombres del panel son los de la guía en inglés del proveedor; en español pueden variar.
 
 **Nunca se comparten,** ni por chat ni en capturas: contraseñas, el enlace del correo de entrega, códigos de verificación o de respaldo, claves privadas ni claves de AWS. La IPv4 y la IPv6 no son secretas, pero no se escriben en el repositorio ni en el PR.
 
@@ -30,41 +30,31 @@ Esta cuenta es la entrada de emergencia al servidor: quien la controle puede rei
 
 Si el sistema no es Ubuntu 24.04, **no lo reinstales todavía**: avisa. El servidor está vacío y se decide en un minuto.
 
-## 3 · Primer acceso desde Windows PowerShell (10 min)
+## 3 · Consola KVM: teclado y huella (10 min)
 
-Comprobar que el cliente está instalado y entrar:
+Va **antes** que SSH: la contraseña no se escribe en un servidor cuya huella no se ha comprobado.
 
-```powershell
-ssh -V
-```
-
-```powershell
-ssh ubuntu@<IPV4>
-```
-
-1. La primera vez pregunta por la huella: se acepta con `yes` y se verifica en el paso 4.
-2. Pide la contraseña temporal del correo. Al escribirla no se ve nada: es normal.
-3. Obliga a cambiarla y **cierra la sesión**. Se guarda la nueva en el gestor de contraseñas y se vuelve a entrar con ella.
-4. Al terminar, `exit`.
-
-Si `ssh` no existe: *Configuración → Sistema → Características opcionales → Cliente OpenSSH*. Si da *Connection timed out*, comprobar la IPv4 y probar desde otra red; no cambiar nada en el servidor.
-
-## 4 · Consola KVM y huella (10 min)
-
-1. En la página del VPS, pestaña *KVM Console*. Antes de la contraseña, escribir unos caracteres donde se vean: el teclado puede ser distinto.
-2. Entrar con el mismo usuario y su contraseña nueva, y mostrar la huella real del servidor:
+1. En la página del VPS, pestaña *KVM Console*. El teclado puede ser distinto: en `login:`, que se ve, escribir caracteres de prueba que **no** sean la contraseña (por ejemplo `zy-_/:;@#1`), comprobar que salen iguales y borrarlos.
+2. Entrar con el usuario inicial y la contraseña temporal del correo. Al escribirla no se ve nada: es normal. Si obliga a cambiarla, la nueva se guarda en el gestor de contraseñas.
+3. Mostrar la huella real del servidor, anotarla y salir con `exit`:
 
    ```bash
    ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
    ```
 
-3. En PowerShell, mostrar la huella que Windows guardó:
+## 4 · Primer acceso por SSH (10 min)
 
-   ```powershell
-   ssh-keygen -l -F <IPV4>
-   ```
+Desde PowerShell o desde Ubuntu en WSL; cada uno guarda sus propias huellas.
 
-La línea `ED25519` debe terminar en el mismo `SHA256:…`. **Si no coincide, parar:** cambiar la contraseña desde la consola y avisar.
+```powershell
+ssh ubuntu@<IPV4>
+```
+
+1. La primera vez muestra `ED25519 key fingerprint is SHA256:…` y pregunta si se continúa. Comparar **todos** los caracteres con la huella anotada. Solo si son iguales, `yes`.
+2. **Si no coincide,** responder `no`, no escribir la contraseña y avisar.
+3. Después pide la contraseña. Al terminar, `exit`.
+
+Si `ssh` no existe en Windows: *Configuración → Sistema → Características opcionales → Cliente OpenSSH*. Si da *Connection timed out*, comprobar la IPv4 y probar desde otra red; no cambiar nada en el servidor.
 
 ## 5 · Modo de rescate (20 min)
 
@@ -72,7 +62,7 @@ Se prueba ahora, con el servidor vacío. Reinicia el VPS en un sistema auxiliar 
 
 1. *Overview → General information → ⋮ → Reboot in rescue mode → Confirm*. Tarda varios minutos.
 2. Esperar el correo con la credencial temporal; también está en *My messages*.
-3. En PowerShell, olvidar la huella anterior (en rescate es otra) y entrar:
+3. Olvidar la huella anterior y entrar. En rescate la huella es otra y no se puede comprobar antes: su credencial es temporal y no se usa en ningún otro sitio.
 
    ```powershell
    ssh-keygen -R <IPV4>
@@ -91,7 +81,7 @@ Se prueba ahora, con el servidor vacío. Reinicia el VPS en un sistema auxiliar 
    ```
 
 5. Volver al arranque normal: *⋮ → Reboot my VPS*, con la casilla *Reboot in rescue mode* **sin marcar**.
-6. Repetir `ssh-keygen -R <IPV4>` y entrar con el usuario normal. La huella debe ser la del paso 4.
+6. Repetir `ssh-keygen -R <IPV4>` y entrar con el usuario normal. La huella debe ser la anotada en el paso 3.
 
 ## 6 · Qué enviar
 
