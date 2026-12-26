@@ -2,6 +2,10 @@
 
 ## Estado actual
 
+### PREPROD-GATE-1 · grupo A cerrado y fase 2 lista para la ventana · A-14 FAIL · 2026-12-25
+
+Sobre `d87b6c33` (PR #109 en borrador, sin integrar); solo documentación. **Grupo A en PASS:** huella confirmada por la consola KVM e inventario sin fallos. No es un PASS de seguridad: SSH sigue aceptando contraseñas desde internet hasta la fase 5. **Fase 2 reordenada:** comprobación previa, menú de arranque y rescate antes de actualizar. Fases 2 a 13 sin ejecutar; nada cambiado en el VPS ni creado en AWS. Hallazgo H-42: la importación ignora `active`. R-1 y B-28 corregidos, sin cerrar. **A-14 FAIL**; P1 y P2 PARTIAL; PREPROD-GATE-1 abierta. Detalle en [QA §5.28](../qa/PREPROD_GATE_1_QA.md) y [orden del bloque 4](../deployment/PREPROD_BLOCK4_EXECUTION.md).
+
 ### PREPROD-GATE-1 · CI corregida y acceso al servidor preparado · PASS (local) · A-14 FAIL · 2026-12-25
 
 Sobre `cb9f0a8d` (PR #109 en borrador, sin integrar). **Corregida la prueba que dejó `ci` en rojo:** dependía del orden de ejecución; el producto no cambia. **VPS-1 entregado:** el propietario activó la verificación en dos pasos y entró por la consola; falta comprobar la huella por SSH y ejecutar el inventario (grupo A). Ensayado en local que el firewall (fase 5) puede ir antes que las llaves FIDO2 (fase 4), que siguen siendo obligatorias. Nada configurado en el VPS ni creado en AWS. R-1 y B-28 corregidos, sin cerrar: el índice de Trivy no ha cambiado. **A-14 FAIL**; P1 y P2 PARTIAL; PREPROD-GATE-1 abierta. Detalle en [QA §5.27](../qa/PREPROD_GATE_1_QA.md) y [orden del bloque 4](../deployment/PREPROD_BLOCK4_EXECUTION.md).

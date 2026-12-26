@@ -1,6 +1,6 @@
 # Bloque 4 — orden ejecutable en el VPS (PREPROD-GATE-1)
 
-Estado (2026-12-25): **preparado, sin ejecutar.** El VPS está entregado y el propietario ha entrado por la consola KVM; no se ha cambiado nada en él ni se ha creado ningún recurso en AWS. El propietario ha autorizado el grupo A y, con las condiciones de cada puerta, las fases 2 y 3. Este documento no autoriza nada: cada grupo de fases exige la autorización expresa del propietario. El porqué de cada decisión está en el [runbook](PREPROD_VPS_RUNBOOK.md); aquí están el orden, las órdenes, la puerta de salida y la vuelta atrás. Antes de la fase 1, el propietario sigue la [guía del primer acceso](PREPROD_OVH_FIRST_ACCESS.md).
+Estado (2026-12-25): **grupo A en PASS; lo demás, preparado y sin ejecutar.** El propietario confirmó la huella por la consola KVM y ejecutó el inventario. PASS significa que el servidor es el contratado y que los accesos registrados son los suyos, no que sea seguro: SSH sigue aceptando contraseñas desde internet hasta la fase 5. No se ha cambiado nada en el VPS ni se ha creado ningún recurso en AWS. El propietario ha autorizado el grupo A y, con las condiciones de cada puerta, las fases 2 y 3. Este documento no autoriza nada: cada grupo de fases exige la autorización expresa del propietario. El porqué de cada decisión está en el [runbook](PREPROD_VPS_RUNBOOK.md); aquí están el orden, las órdenes, la puerta de salida y la vuelta atrás. Antes de la fase 1, el propietario sigue la [guía del primer acceso](PREPROD_OVH_FIRST_ACCESS.md).
 
 Las órdenes de las fases 3 a 6, 9 y 12 (parte del servidor) se ejecutaron tal como están escritas en un Ubuntu 24.04 desechable con systemd, WireGuard, sshd, iptables y Docker reales ([QA §5.24](../qa/PREPROD_GATE_1_QA.md)). Las de AWS solo se comprobaron en su sintaxis, sin conexión. Eso no sustituye al VPS: allí cambian la red, la interfaz, el núcleo y la imagen del proveedor.
 
@@ -77,15 +77,22 @@ for r in us-east-2 ca-central-1 eu-west-1 eu-central-1; do echo "$r $(curl -so /
 ## Fase 2 · Entradas de recuperación, antes de tocar SSH (P y O)
 
 1. Primer acceso, cambio de la contraseña temporal y comprobación de la huella: [guía del propietario](PREPROD_OVH_FIRST_ACCESS.md#4--primer-acceso-por-ssh-10-min).
-2. Actualizar y reiniciar: `sudo apt update && sudo apt full-upgrade -y && sudo reboot`. Comprobar `systemctl is-enabled unattended-upgrades` y que la hora esté sincronizada.
-3. Crear la cuenta nominal del operador (la contraseña la teclea su titular):
+2. **Antes de cambiar nada,** comprobar que no hay accesos ajenos, archivos de paquetes alterados (`sudo dpkg --verify`), claves autorizadas ni tareas desconocidas. **Parar si** aparece algo sin explicación.
+3. **Menú de arranque visible.** Las imágenes de nube suelen ocultarlo (`GRUB_TIMEOUT=0`), y entonces la consola no deja elegir el núcleo anterior. Mirarlo con `grep 'set timeout' /boot/grub/grub.cfg`; si es 0:
+
+   ```bash
+   printf 'GRUB_TIMEOUT=10\nGRUB_TIMEOUT_STYLE=menu\nGRUB_RECORDFAIL_TIMEOUT=10\n' | sudo tee /etc/default/grub.d/99-inktoy-menu.cfg && sudo update-grub
+   ```
+
+4. **Modo de rescate,** probado una vez con el servidor vacío y **antes** de actualizar ([guía](PREPROD_OVH_FIRST_ACCESS.md#5--modo-de-rescate-20-min)). Al volver, comprobar en la consola que el menú de arranque se ve.
+5. Actualizar y reiniciar: `sudo apt update && sudo apt full-upgrade -y && sudo reboot`. Comprobar `systemctl is-enabled unattended-upgrades`, que la hora esté sincronizada y que `uname -r` sea el núcleo nuevo. Vuelta atrás: *Advanced options* en el menú de arranque; si no, rescate.
+6. Crear la cuenta nominal del operador (la contraseña la teclea su titular):
 
    ```bash
    sudo groupadd -f inktoy-admin && sudo adduser NOMBRE && sudo usermod -aG sudo,inktoy-admin NOMBRE
    ```
 
-4. **Consola KVM del panel:** entrar con la cuenta nominal y su contraseña. El teclado puede ser otro: antes, escribir en `login:` caracteres de prueba que **no** sean la contraseña (por ejemplo `zy-_/:;@#1`), comprobar que salen iguales y borrarlos. La contraseña nunca se escribe donde se vea. Esa contraseña no sirve por SSH, pero es la única entrada por consola: guardarla en el gestor.
-5. **Modo de rescate:** probado una vez, con el servidor vacío ([guía](PREPROD_OVH_FIRST_ACCESS.md#5--modo-de-rescate-20-min)).
+7. **Consola KVM del panel:** entrar con la cuenta nominal y su contraseña. El teclado puede ser otro: antes, escribir en `login:` caracteres de prueba que **no** sean la contraseña (por ejemplo `zy-_/:;@#1`), comprobar que salen iguales y borrarlos. La contraseña nunca se escribe donde se vea. Es la única entrada por consola y, **hasta la fase 5, también vale por SSH desde internet**: larga, al azar y guardada en el gestor.
 
 **Puerta:** las dos entradas probadas y anotadas (quién, cuándo). Ninguna pasa por WireGuard ni por FIDO2: las protege la verificación en dos pasos del proveedor. **Parar si** la consola no admite la cuenta nominal.
 
@@ -116,7 +123,7 @@ La clave privada se genera en cada dispositivo (`client-device.conf.example`). L
 
 ## Fase 4 · SSH con FIDO2 (O, con cada titular)
 
-1. La llave debe admitir **Ed25519**: sshd solo acepta `sk-ssh-ed25519` (en YubiKey, firmware 5.2.3 o posterior). Se crea y se usa desde Windows, con su propio OpenSSH (`C:\Windows\System32\OpenSSH`, 8.9 o posterior): Ubuntu en WSL no ve la llave USB. En el equipo del titular, una vez por llave y con otro nombre de archivo para cada una: `ssh-keygen -t ed25519-sk -O verify-required`. Añadir las **dos** públicas a `~/.ssh/authorized_keys` de la cuenta nominal.
+1. La llave debe admitir **Ed25519**: sshd solo acepta `sk-ssh-ed25519` (en YubiKey, firmware 5.2.3 o posterior). Se crea y se usa desde Windows, con su propio OpenSSH (`C:\Windows\System32\OpenSSH`, 8.9 o posterior). Ubuntu en WSL no ve la llave USB; Yubico documenta cómo pedírsela a Windows con `SSH_SK_HELPER` ([guía](https://developers.yubico.com/SSH/Securing_SSH_and_git_with_FIDO2_on_WSL2.html)), sin probar aquí. En el equipo del titular, una vez por llave y con otro nombre de archivo para cada una: `ssh-keygen -t ed25519-sk -O verify-required`. Añadir las **dos** públicas a `~/.ssh/authorized_keys` de la cuenta nominal.
 2. Antes de cerrar nada, entrar **por el túnel** con cada llave: `ssh NOMBRE@10.77.0.1`. Debe pedir PIN y toque.
 3. Programar la vuelta atrás, aplicar y comprobar:
 
@@ -151,7 +158,7 @@ Desde un equipo **externo** (sin túnel; por ejemplo, con los datos del teléfon
 
 **Puerta:** `FIREWALL_CHECK_OK` y `VERIFY_EXPOSURE_REMOTE: PASS` en IPv4 y en IPv6. Reiniciar el servidor y repetir ambas: los túneles tardaron unos 17 s en volver en el ensayo. **Vuelta atrás:** la programada, o `inktoy-firewall.sh remove` desde la consola.
 
-El firewall de red del proveedor es opcional y no sustituye a este: solo cubre IPv4 y no conserva el estado de las conexiones. Si se activa, debe dejar pasar UDP 51820.
+El firewall de red del proveedor es opcional y no sustituye a este: solo cubre IPv4 y no conserva el estado de las conexiones. Si se activa, debe dejar pasar UDP 51820. Sirve como **protección temporal** hasta esta fase, con autorización: permitir TCP 22 solo desde la dirección del propietario y denegarlo al resto; lo que no coincide con ninguna regla pasa. **Desactivarlo antes de comprobar la exposición:** si no, se estaría probando el del proveedor y no este.
 
 **IPv6, solo después de la puerta anterior.** Si el inventario no mostró una IPv6 global, se añade la del panel en un archivo propio de netplan (`/128`, con la puerta de enlace `on-link`) y se prueba con `sudo netplan try`, que la deshace sola a los 2 min si no se confirma. Después, `verify-exposure.sh --remote` con las dos direcciones desde un equipo que tenga IPv6: sin ella, el resultado de IPv6 no prueba nada. Ningún servicio de InkToy la necesita; si no se activa, se anota y las reglas de IPv6 quedan puestas igualmente.
 
@@ -180,7 +187,7 @@ docker --version; docker compose version; sudo /opt/inktoy/firewall/inktoy-firew
 
 ## Fase 7 · Punto de retorno de la infraestructura (P)
 
-1. Preparar el agente que deja el disco coherente; no suele venir instalado: `sudo apt install -y qemu-guest-agent && sudo reboot`, y después `systemctl is-active qemu-guest-agent`.
+1. Preparar el agente que deja el disco coherente, si `systemctl is-active qemu-guest-agent` no responde ya `active`: `sudo apt install -y qemu-guest-agent && sudo reboot`, y después `systemctl is-active qemu-guest-agent`.
 2. Crear la instantánea desde el panel, con nombre y fecha, **antes de cualquier secreto de InkToy**.
 3. Probarla ahora, que no hay datos: `sudo touch /root/despues-de-la-instantanea`, restaurarla desde el panel y comprobar que el archivo no está, que se entra por el túnel, `inktoy-firewall.sh check` y `systemctl --failed`.
 4. **Volver a crearla:** el proveedor la elimina al restaurarla.

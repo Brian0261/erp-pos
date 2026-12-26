@@ -91,7 +91,7 @@ InkToy no registra retiros ni devoluciones de efectivo: van al cuaderno y explic
 ## 5 · Catálogo y stock inicial
 
 1. Categorías y unidades creadas y activas.
-2. Catálogo con la plantilla oficial `.xlsx` (`sku`, `barcode`, `name`, `description`, `category`, `unit`, `salePrice`, `active`): vista previa sin errores, confirmar, y comparar el número de productos y la suma de precios con el archivo. Revisar 20 a mano. Repetir el archivo: todo debe rechazarse por SKU existente.
+2. Catálogo con la plantilla oficial `.xlsx` (`sku`, `barcode`, `name`, `description`, `category`, `unit`, `salePrice`, `active`): vista previa sin errores, confirmar, y comparar el número de productos y la suma de precios con el archivo. Revisar 20 a mano. Repetir el archivo: todo debe rechazarse por SKU existente. Cuidados: `barcode` con formato Texto (como número, Excel quita los ceros iniciales); categorías y unidades escritas igual que en el ERP, tildes incluidas; precio con punto y sin símbolo; y **sin productos inactivos**, porque el alta ignora la columna `active` (H-42).
 3. Conteo físico con fecha y hora de corte, por dos personas y con las ventas detenidas.
 4. Stock inicial por producto y almacén, solo por la pantalla oficial; la base impide repetirlo. No hay carga masiva: por encima de unas 200 combinaciones conviene decidirlo antes, porque sería una función nueva.
 5. Reporte de existencias contra el conteo. Las diferencias se corrigen con ajustes con motivo.

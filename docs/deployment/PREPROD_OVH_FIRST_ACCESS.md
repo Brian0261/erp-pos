@@ -1,6 +1,6 @@
 # Primer acceso al VPS-1 de OVHcloud: guía del propietario (PREPROD-GATE-1)
 
-Estado (2026-12-25): **en curso.** Hechos los pasos 1 y 2 y el acceso por la consola; faltan la huella por SSH (4) y el modo de rescate (5). Son los pasos previos al [Bloque 4](PREPROD_BLOCK4_EXECUTION.md): los hace el propietario, no instalan nada de InkToy y ocupan alrededor de una hora. Los nombres del panel son los de la guía en inglés del proveedor; en español pueden variar.
+Estado (2026-12-25): **en curso.** Hechos los pasos 1 a 4 y el inventario (7); falta el modo de rescate (5). Son los pasos previos al [Bloque 4](PREPROD_BLOCK4_EXECUTION.md): los hace el propietario, no instalan nada de InkToy y ocupan alrededor de una hora. Los nombres del panel son los de la guía en inglés del proveedor; en español pueden variar.
 
 **Nunca se comparten,** ni por chat ni en capturas: contraseñas, el enlace del correo de entrega, códigos de verificación o de respaldo, claves privadas ni claves de AWS. La IPv4 y la IPv6 no son secretas, pero no se escriben en el repositorio ni en el PR.
 
@@ -62,26 +62,22 @@ Se prueba ahora, con el servidor vacío. Reinicia el VPS en un sistema auxiliar 
 
 1. *Overview → General information → ⋮ → Reboot in rescue mode → Confirm*. Tarda varios minutos.
 2. Esperar el correo con la credencial temporal; también está en *My messages*.
-3. Olvidar la huella anterior y entrar. En rescate la huella es otra y no se puede comprobar antes: su credencial es temporal y no se usa en ningún otro sitio.
+3. Entrar con un registro de huellas aparte. En rescate la huella es otra y no se puede comprobar antes: su credencial es temporal y no se usa en ningún otro sitio. **No borrar la huella anotada:** es la que protege la vuelta.
 
    ```powershell
-   ssh-keygen -R <IPV4>
-   ```
-
-   ```powershell
-   ssh root@<IPV4>
+   ssh -o UserKnownHostsFile=~/.ssh/known_hosts_rescate root@<IPV4>
    ```
 
 4. Comprobar que el disco se lee, sin escribir en él. `lsblk` muestra el disco del VPS, de 40 GB, normalmente como `sdb1`:
 
    ```bash
    lsblk
-   mount -o ro /dev/sdb1 /mnt && ls /mnt && umount /mnt
+   mount -o ro,noload /dev/sdb1 /mnt && ls /mnt && umount /mnt
    exit
    ```
 
 5. Volver al arranque normal: *⋮ → Reboot my VPS*, con la casilla *Reboot in rescue mode* **sin marcar**.
-6. Repetir `ssh-keygen -R <IPV4>` y entrar con el usuario normal. La huella debe ser la anotada en el paso 3.
+6. Entrar con el usuario normal, sin tocar el registro de huellas. Si `ssh` avisa de que la huella ha cambiado, **no seguir**: el servidor que responde no es el mismo.
 
 ## 6 · Qué enviar
 
@@ -106,7 +102,7 @@ Es de solo lectura y lo puede lanzar el propietario: entrar por SSH, pegar el bl
 
 ## Qué no hacer todavía
 
-No instalar paneles, Docker ni programas. No abrir puertos, ni activar el firewall de red del proveedor, ni crear más usuarios. No apuntar ningún dominio al servidor. No crear la instantánea: solo cabe una y va en la fase 7.
+No instalar paneles, Docker ni programas. No abrir puertos ni crear más usuarios. No activar el firewall de red del proveedor, salvo la [protección temporal de SSH](PREPROD_BLOCK4_EXECUTION.md#fase-5--firewall-ipv4-e-ipv6-antes-de-instalar-docker-o) y con autorización. No apuntar ningún dominio al servidor. No crear la instantánea: solo cabe una y va en la fase 7.
 
 ## Fuentes
 

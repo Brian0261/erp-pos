@@ -772,6 +772,27 @@ Base `cb9f0a8d`. Cambian una prueba del backend y la documentación. La aplicaci
 
 **Seguridad.** El índice Java de Trivy es el mismo del escaneo anterior (generado el 2026-12-25 a la 01:00 UTC): repetirlo daría otra vez 122 de 123, así que no se repite en local. R-1 y B-28 siguen corregidos y sin cerrar. Los 26 CVE de PostgreSQL siguen sin corrección en Debian 13: **A-14 FAIL**.
 
+### 5.28 Cierre del grupo A y orden nuevo de la fase 2 (2026-12-25)
+
+Base `d87b6c33`. Solo documentación: la aplicación, las pruebas, las dependencias, las imágenes, el compose, los workflows, la política y las excepciones no cambian. Nada modificado en el VPS ni creado en AWS. Los datos del servidor quedan en el informe privado.
+
+**Grupo A: PASS.** El propietario ejecutó el inventario y su ampliación, ambos de solo lectura y sin fallos, y comparó la huella ED25519 completa con la que muestra la consola KVM. Las entradas aceptadas que constan en los registros son suyas. **Límites:** los registros no prueban que el servidor esté limpio, y SSH acepta contraseñas desde internet hasta la fase 5; por eso la fase 2 empieza con otra comprobación antes de cambiar nada.
+
+**Fase 2 reordenada.** El modo de rescate y el menú de arranque se prueban antes de actualizar. Sin menú visible, la consola no permite elegir el núcleo anterior, que era la vuelta atrás prevista.
+
+| Ensayo en Ubuntu 24.04 desechable (no acredita ninguna fase) | Resultado |
+| --- | --- |
+| Menú de arranque visible | Se aplica sobre ext4; si falla, se deshace |
+| Comprobación previa con anomalías plantadas (binario alterado, clave SSH, sudoers, cron, unidad, setuid, proceso y ejecutables) | Las detecta todas |
+| Regla temporal de SSH en el servidor | Corta a otra máquina, conserva la propia y caduca sola si no se confirma |
+| WireGuard y firewall con la regla temporal puesta | Túnel y fase 5 correctos; la temporal se retira |
+
+El arranque real, la consola y el rescate solo se pueden probar en el VPS.
+
+**Catálogo.** Dos archivos sintéticos pasados por la validación real del ERP, sin base de datos: 60 de 60 filas válidas en uno y los 11 rechazos esperados en el otro. Aparece **H-42**.
+
+**Seguridad.** Los 26 CVE de PostgreSQL siguen igual en el rastreador de Debian: **A-14 FAIL**. La imagen base `16-trixie` tiene una publicación más nueva con el mismo PostgreSQL 16.16; no corrige ninguno, así que no se cambia. El índice Java de Trivy se reconstruye a diario. R-1 y B-28 siguen sin cerrar hasta que un escaneo oficial identifique los 123 JAR.
+
 ## Hallazgos de la QA
 
 | ID | Hallazgo | Severidad | Tratamiento |
@@ -817,6 +838,7 @@ Base `cb9f0a8d`. Cambian una prueba del backend y la documentación. La aplicaci
 | H-39 | **Fuera de alcance (no corregido).** Al migrar, el registro de PostgreSQL muestra `too many connections for role "inktoy_migrator"`: su límite es 3 y la aplicación intenta abrir más | Informativa (la migración termina bien) | Al revisar los registros de la fase 11, no confundirlo con un fallo |
 | H-40 | **No corregido (mejora posterior).** `validate-config.sh` no mira si `pgbackrest-secrets.conf` conserva los valores de ejemplo | Baja (falla de forma visible: `stanza-create` no puede terminar) | Comprobación manual en la fase 10; `provision-config.sh` tampoco sobrescribe un `pgbackrest.conf` existente, y por eso el arranque de prueba lo borra |
 | H-41 | **Corregido (§5.27).** `historicalClosedCash…` buscaba su caja solo en la primera página de un listado compartido entre clases: fallaba según el orden de ejecución (`ci` 51730798947 en rojo) | Baja (solo pruebas) | Recorre todas las páginas del mismo filtro; aserciones sin cambios |
+| H-42 | **Fuera de alcance (no corregido).** La importación de productos valida la columna `active`, pero el alta la ignora: `ProductImportApplicationService` no la pasa y `ProductApplicationService.create` guarda siempre `true`. Un producto marcado como inactivo queda a la venta | Media (piloto) | No incluir productos inactivos en el archivo; corregirlo exige autorización propia |
 | H-30 | La prueba de la nota interna contaba lecturas antes de que el detalle se cargara (carrera; `ci` 51136856989 en rojo) | Baja (solo pruebas) | Corregido: espera a que la venta esté en pantalla; aserciones sin cambios (§5.21) |
 | H-B5a-1 | **Corregida solo la familia «cuerpo de solicitud ilegible» en el cierre de B5b-1 (400 saneado: JSON malformado/truncado, muy anidado, fecha inválida en un miembro, contenido sobrante, cuerpo ausente); el resto sigue fuera de alcance.** Errores de cliente que terminan en **500 genérico** (`Unexpected error`, sin filtrar datos): JSON malformado, `Content-Type` no soportado, id no numérico, fecha inválida, ruta autenticada inexistente, barra final, `Accept` inválido, archivo de importación inválido. Congelados en `HttpJsonContract…` y `MultipartLimitContract…` | Baja–media | Decidir **después** de B5b (B-24) |
 | H-B5a-2 | **Resuelto en el cierre de B5b-1 por decisión del propietario:** el contenido sobrante tras el JSON se aceptaba (201); Jackson 3 lo rechaza por defecto y ahora responde **400** «Invalid request body» (no se relajó la configuración) | Baja | Cerrado; `HttpJsonContract…` y `UnreadableRequestBodyContract…` lo fijan |
