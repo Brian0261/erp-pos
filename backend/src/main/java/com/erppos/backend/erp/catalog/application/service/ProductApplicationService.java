@@ -51,7 +51,7 @@ public class ProductApplicationService implements ProductUseCase {
                 command.categoryId(),
                 command.unitId(),
                 salePrice,
-                true,
+                command.active(),
                 null,
                 null,
                 actor,

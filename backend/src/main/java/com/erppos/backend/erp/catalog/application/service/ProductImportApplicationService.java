@@ -122,7 +122,8 @@ public class ProductImportApplicationService implements ProductImportUseCase {
                         row.description(),
                         row.categoryId(),
                         row.unitId(),
-                        row.salePriceValue()
+                        row.salePriceValue(),
+                        row.activeValue()
                 ));
                 createdRows += 1;
                 results.add(new ConfirmRowResult(row.rowNumber(), row.sku(), true, created.id(), List.of()));
@@ -261,9 +262,6 @@ public class ProductImportApplicationService implements ProductImportUseCase {
         }
 
         Boolean active = parseActive(activeText, errors);
-        if (active == null) {
-            active = true;
-        }
 
         return new ValidatedRow(
                 row.rowNumber(),
@@ -294,7 +292,7 @@ public class ProductImportApplicationService implements ProductImportUseCase {
                 row.category(),
                 row.unit(),
                 row.salePrice(),
-                row.activeRaw() == null ? Boolean.toString(row.activeValue()) : row.activeRaw(),
+                row.activeValue() == null ? row.activeRaw() : row.activeValue().toString(),
                 row.valid(),
                 row.errors()
         );
@@ -351,7 +349,8 @@ public class ProductImportApplicationService implements ProductImportUseCase {
             Long categoryId,
             Long unitId,
             BigDecimal salePriceValue,
-            boolean activeValue,
+            /* null solo si el texto no es admisible; entonces la fila no es valida y no llega al alta. */
+            Boolean activeValue,
             boolean valid,
             List<String> errors
     ) {
