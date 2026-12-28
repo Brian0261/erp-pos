@@ -1083,18 +1083,22 @@ export class ProductImportPageComponent {
       "salePrice is invalid": "El precio de venta no es válido.",
       "salePrice is required": "El precio de venta es obligatorio.",
       "Name is required": "El nombre es obligatorio.",
-      "active is invalid": "El estado no es válido.",
+      "active is invalid": 'El estado no es válido. Usa "activo" o "inactivo".',
     };
 
     return translations[normalized] || message;
   }
 
+  /** El servidor ya interpreta el estado ("true"/"false"); si no lo admite, devuelve el texto del archivo y se muestra tal cual. */
   translateActive(value: string | null): string {
-    if (value === null || value.trim() === "") {
-      return "Activo";
+    switch (value) {
+      case "true":
+        return "Activo";
+      case "false":
+        return "Inactivo";
+      default:
+        return value || "-";
     }
-
-    return value.trim().toLowerCase() === "false" ? "Inactivo" : "Activo";
   }
 
   private isXlsxFile(file: File): boolean {

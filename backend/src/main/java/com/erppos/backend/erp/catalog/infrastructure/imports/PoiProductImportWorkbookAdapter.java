@@ -3,6 +3,7 @@ package com.erppos.backend.erp.catalog.infrastructure.imports;
 import com.erppos.backend.erp.catalog.application.port.ProductImportWorkbookPort;
 import com.erppos.backend.erp.catalog.application.usecase.ProductImportUseCase;
 import org.apache.poi.ss.usermodel.*;
+import org.apache.poi.xssf.usermodel.XSSFCell;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
@@ -62,7 +63,7 @@ public class PoiProductImportWorkbookAdapter implements ProductImportWorkbookPor
                         readCell(row, headerIndex.get("category")),
                         readCell(row, headerIndex.get("unit")),
                         readCell(row, headerIndex.get("saleprice")),
-                        readCell(row, headerIndex.get("active"))
+                        readActiveCell(row, headerIndex.get("active"))
                 ));
             }
             return rows;
@@ -95,6 +96,19 @@ public class PoiProductImportWorkbookAdapter implements ProductImportWorkbookPor
             }
         }
         return true;
+    }
+
+    /** Un estado vacio equivale a activo, asi que un error de Excel no puede leerse como vacio: viaja como texto y se rechaza. */
+    private String readActiveCell(Row row, int cellIndex) {
+        Cell cell = row.getCell(cellIndex, Row.MissingCellPolicy.RETURN_BLANK_AS_NULL);
+        if (cell != null) {
+            CellType type = cell.getCellType() == CellType.FORMULA ? cell.getCachedFormulaResultType() : cell.getCellType();
+            if (type == CellType.ERROR) {
+                String error = ((XSSFCell) cell).getErrorCellString();
+                return error == null || error.isBlank() ? "#ERROR!" : error;
+            }
+        }
+        return readCell(row, cellIndex);
     }
 
     private String readCell(Row row, int cellIndex) {

@@ -13,6 +13,9 @@ import com.erppos.backend.erp.catalog.domain.model.Product;
 import com.erppos.backend.erp.catalog.domain.model.Unit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
@@ -126,6 +129,116 @@ class ProductImportApplicationServiceTest {
     @Test
     void shouldRejectNonXlsxConfirmFile() {
         assertThrows(ResponseStatusException.class, () -> importService.confirmFile("products.csv", new byte[]{1}));
+    }
+
+    /** H-42: lo que muestra la vista previa es lo que persiste cada una de las dos confirmaciones. */
+    @ParameterizedTest(name = "[{0}] -> {1}")
+    @CsvSource(ignoreLeadingAndTrailingWhitespace = false, nullValues = "NULL", value = {
+            "true,true", "1,true", "activo,true", "si,true", "sí,true", "yes,true",
+            "false,false", "0,false", "inactivo,false", "no,false",
+            "TRUE,true", "Activo,true", "SÍ,true", "False,false", "NO,false", "INACTIVO,false",
+            "  si  ,true", "  no  ,false", " Inactivo ,false",
+            "NULL,true", "'',true", "'   ',true"
+    })
+    void activeStateInPreviewIsTheOnePersistedByBothConfirmations(String raw, boolean expected) {
+        seedActiveCategoryAndUnit();
+        ProductImportApplicationService service = importServiceFor(parsedRow(2, "SKU-FILE", raw));
+
+        ProductImportUseCase.PreviewRow preview = service.preview("products.xlsx", new byte[]{1}).rows().get(0);
+        assertTrue(preview.valid());
+        assertEquals(Boolean.toString(expected), preview.active());
+        assertFalse(productRepository.existsBySkuIgnoreCase("SKU-FILE"));
+
+        assertEquals(expected, persistedActive(service.confirmFile("products.xlsx", new byte[]{1})));
+        assertEquals(expected, persistedActive(service.confirm(new ProductImportUseCase.ConfirmCommand(List.of(
+                new ProductImportUseCase.ImportRowCommand(2, "SKU-JSON", null, "Synthetic", null, "Utiles", "UND", "1.00", raw))))));
+    }
+
+    @ParameterizedTest(name = "[{0}]")
+    @ValueSource(strings = {"quizas", "inactvo", "n", "s", "2", "-1", "0.0", "FALSO", "VERDADERO", "no\u00a0", "#N/A"})
+    void unsupportedActiveValueIsRejectedAndShownAsWritten(String raw) {
+        seedActiveCategoryAndUnit();
+        ProductImportApplicationService service = importServiceFor(parsedRow(2, "SKU-BAD", raw));
+
+        ProductImportUseCase.PreviewRow preview = service.preview("products.xlsx", new byte[]{1}).rows().get(0);
+        assertFalse(preview.valid());
+        assertEquals(List.of("active is invalid"), preview.errors());
+        assertEquals(raw, preview.active());
+
+        ProductImportUseCase.ConfirmResult confirm = service.confirmFile("products.xlsx", new byte[]{1});
+        assertEquals(0, confirm.createdRows());
+        assertEquals(List.of("active is invalid"), confirm.rows().get(0).errors());
+        assertFalse(productRepository.existsBySkuIgnoreCase("SKU-BAD"));
+    }
+
+    @Test
+    void previewKeepsTheInterpretedStateWhenTheRowFailsForAnotherReason() {
+        seedInactiveCategoryAndUnit();
+
+        ProductImportUseCase.PreviewRow preview = importServiceFor(parsedRow(2, "SKU-OTHER", "no"))
+                .preview("products.xlsx", new byte[]{1}).rows().get(0);
+
+        assertFalse(preview.valid());
+        assertFalse(preview.errors().contains("active is invalid"));
+        assertEquals("false", preview.active());
+    }
+
+    @Test
+    void mixedFileCreatesEachValidRowWithItsOwnState() {
+        seedActiveCategoryAndUnit();
+
+        ProductImportUseCase.ConfirmResult confirm = importServiceFor(
+                parsedRow(2, "MIX-ON", "si"), parsedRow(3, "MIX-BAD", "quizas"),
+                parsedRow(4, "MIX-OFF", "no"), parsedRow(5, "MIX-EMPTY", null)
+        ).confirmFile("products.xlsx", new byte[]{1});
+
+        assertEquals(3, confirm.createdRows());
+        assertEquals(1, confirm.rejectedRows());
+        assertEquals(List.of(true, false, true), confirm.rows().stream()
+                .filter(ProductImportUseCase.ConfirmRowResult::created)
+                .map(row -> productRepository.findById(row.productId()).orElseThrow().active()).toList());
+    }
+
+    @Test
+    void reimportWithTheOppositeStateNeverChangesExistingProducts() {
+        seedActiveCategoryAndUnit();
+        ProductImportUseCase.ConfirmResult first = importServiceFor(parsedRow(2, "RE-ON", "si"), parsedRow(3, "RE-OFF", "no"))
+                .confirmFile("products.xlsx", new byte[]{1});
+        assertEquals(2, first.createdRows());
+        List<Product> before = first.rows().stream().map(row -> productRepository.findById(row.productId()).orElseThrow()).toList();
+
+        ProductImportUseCase.ConfirmResult second = importServiceFor(parsedRow(2, "RE-ON", "no"), parsedRow(3, "RE-OFF", "si"))
+                .confirmFile("products.xlsx", new byte[]{1});
+
+        assertEquals(0, second.createdRows());
+        second.rows().forEach(row -> assertEquals(List.of("SKU already exists"), row.errors()));
+        assertEquals(before, before.stream().map(product -> productRepository.findById(product.id()).orElseThrow()).toList());
+        assertEquals(List.of(true, false), before.stream().map(Product::active).toList());
+    }
+
+    private static ProductImportUseCase.ParsedRow parsedRow(int rowNumber, String sku, String active) {
+        return new ProductImportUseCase.ParsedRow(rowNumber, sku, null, "Synthetic", null, "Utiles", "UND", "1.00", active);
+    }
+
+    private ProductImportApplicationService importServiceFor(ProductImportUseCase.ParsedRow... rows) {
+        ProductImportWorkbookPort workbook = new ProductImportWorkbookPort() {
+            @Override
+            public byte[] createTemplate() {
+                return new byte[0];
+            }
+
+            @Override
+            public List<ProductImportUseCase.ParsedRow> parse(byte[] content) {
+                return List.of(rows);
+            }
+        };
+        return new ProductImportApplicationService(workbook, productRepository, categoryRepository, unitRepository,
+                new ProductApplicationService(productRepository, categoryRepository, unitRepository, new AuditUserProvider()));
+    }
+
+    private boolean persistedActive(ProductImportUseCase.ConfirmResult confirm) {
+        assertEquals(1, confirm.createdRows());
+        return productRepository.findById(confirm.rows().get(0).productId()).orElseThrow().active();
     }
 
     private void seedActiveCategoryAndUnit() {
