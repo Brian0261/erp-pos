@@ -21,6 +21,8 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
@@ -46,6 +48,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 @Timeout(60)
 class FiscalIssuanceIsolationIntegrationTest extends AbstractHttpIntegrationTest {
     @Autowired JdbcTemplate jdbc;
+    @Autowired PlatformTransactionManager transactions;
     @Autowired ElectronicDocumentUseCase documents;
     @MockitoSpyBean FiscalIssuanceGate gate;
 
@@ -328,10 +331,29 @@ class FiscalIssuanceIsolationIntegrationTest extends AbstractHttpIntegrationTest
             jdbc.update("insert into company_billing_profile(ruc,legal_name,fiscal_address,environment,active,created_by,updated_by) values('20123456789','Synthetic fiscal isolation','Synthetic address','LOCAL',true,'qa','qa')");
         var existing = jdbc.queryForList("select id from billing_series where environment='LOCAL' and document_type=? and active order by id", Long.class, type);
         if (!existing.isEmpty()) return existing.get(0);
-        String series = (type.equals("RECEIPT") ? "B" : "F") + UUID.randomUUID().toString().replace("-", "").substring(0, 3).toUpperCase();
+        String series = SyntheticBillingSeries.nextFree(jdbc, type, "LOCAL");
         long id = jdbc.queryForObject("insert into billing_series(document_type,series,current_number,environment,active,created_by,updated_by) values(?,?,1,'LOCAL',true,'qa','qa') returning id", Long.class, type, series);
         ownedSeries.add(id);
         return id;
+    }
+
+    @Test void syntheticSeriesNeverReuseTheNameOfAnInactiveOne() {
+        // Todos los nombres ocupados por series INACTIVAS salvo uno: el generador aleatorio anterior chocaba con el indice unico.
+        new TransactionTemplate(transactions).executeWithoutResult(status -> {
+            jdbc.update("update billing_series set active=false where environment='LOCAL' and document_type='RECEIPT'");
+            String free = SyntheticBillingSeries.nextFree(jdbc, "RECEIPT", "LOCAL");
+            jdbc.update("""
+                    insert into billing_series(document_type,series,current_number,environment,active,created_by,updated_by)
+                    select 'RECEIPT','B'||lpad(upper(to_hex(n)),3,'0'),1,'LOCAL',false,'qa','qa' from generate_series(0,4095) n
+                     where 'B'||lpad(upper(to_hex(n)),3,'0')<>? on conflict do nothing""", free);
+            long id = series("RECEIPT");
+            assertEquals(free, jdbc.queryForObject("select series from billing_series where id=? and active", String.class, id));
+            assertEquals(id, series("RECEIPT"), "An active series is reused, never duplicated");
+            jdbc.update("update billing_series set active=false where id=?", id);
+            assertThrows(IllegalStateException.class, () -> series("RECEIPT"));
+            ownedSeries.clear();
+            status.setRollbackOnly();
+        });
     }
 
     /** A series configured for the BETA fiscal environment: it must not reactivate the integrated issuance. */
