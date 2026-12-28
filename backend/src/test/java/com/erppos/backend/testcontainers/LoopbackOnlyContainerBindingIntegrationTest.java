@@ -40,7 +40,7 @@ class LoopbackOnlyContainerBindingIntegrationTest {
 
     @Test
     void everyServiceOfThisRunPublishesOnlyOnLoopbackAndIsNotReachableFromAnyOtherInterface() throws Exception {
-        try (PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:16-alpine")) {
+        try (PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>(TestImages.POSTGRES)) {
             postgres.start();
             DockerClient docker = DockerClientFactory.instance().client();
 

@@ -1,0 +1,5 @@
+{
+  "schemaVersion": 1,
+  "_comment": "Excepciones de seguridad AUTORIZADAS. Vacio por politica: ningun hallazgo se ignora sin decision expresa. Cada entrada exige id, artifact, component, justification, owner, approvedBy, approvalRef, createdAt y expiresAt (<= 90 dias). Sin comodines. Ver docs/deployment/SECURITY_SCAN.md.",
+  "exceptions": []
+}

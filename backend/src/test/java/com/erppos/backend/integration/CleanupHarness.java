@@ -21,6 +21,7 @@ import org.springframework.test.context.*;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.web.bind.annotation.*;
 import org.testcontainers.containers.PostgreSQLContainer;
+import com.erppos.backend.testcontainers.TestImages;
 
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
@@ -43,7 +44,7 @@ import static org.junit.jupiter.api.Assertions.*;
 @Import(CleanupHarness.Configuration.class)
 abstract class CleanupHarness extends HttpFixtureSupport {
     private static final UUID RUN = UUID.randomUUID(), MARKER = UUID.randomUUID();
-    private static final PostgreSQLContainer<?> PG = new PostgreSQLContainer<>("postgres:16-alpine")
+    private static final PostgreSQLContainer<?> PG = new PostgreSQLContainer<>(TestImages.POSTGRES)
             .withReuse(false).withDatabaseName("cleanup_" + RUN.toString().replace("-",""));
     private static final String SYSTEM;
     private static final AtomicBoolean QUARANTINE = new AtomicBoolean();

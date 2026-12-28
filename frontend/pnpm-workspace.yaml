@@ -16,3 +16,14 @@ allowBuilds:
   'fsevents@2.3.3': false
 overrides:
   '@angular/build@21.2.29>vite:prod': '7.3.8'
+  # PREPROD-GATE-1 P1 (A-14, 2026-12-18): dependencias TRANSITIVAS de herramientas de compilacion/prueba (Angular CLI, build-angular,
+  # karma, vitest) con avisos HIGH/CRITICAL. Solo parches/menores dentro de la MISMA linea mayor; ninguna llega a la imagen de
+  # produccion. `tar` queda en 7.5.24 (los avisos restantes solo tienen correccion en tar 8, linea mayor no autorizada).
+  # Retirar cada entrada cuando el toolchain de Angular la alcance.
+  'tar@7': '7.5.24'
+  'cross-spawn@7': '7.1.2'
+  'websocket-driver@0': '0.8.3'
+  'engine.io@6': '6.6.13'
+  'http-proxy-middleware@2': '2.0.12'
+  'http-proxy-middleware@3': '3.0.11'
+  'ws@8': '8.23.0'

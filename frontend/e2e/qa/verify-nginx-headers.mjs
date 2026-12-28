@@ -123,13 +123,13 @@ export function rawRequest({ host, port, method = 'GET', path = '/', headers = {
   });
 }
 
-const valueOf = (headers, name) => headers.find(entry => entry.name.toLowerCase() === name)?.value;
-const countOf = (headers, name) => headers.filter(entry => entry.name.toLowerCase() === name).length;
-const ensure = (condition, code) => { if (!condition) throw new Error(code); };
+export const valueOf = (headers, name) => headers.find(entry => entry.name.toLowerCase() === name)?.value;
+export const countOf = (headers, name) => headers.filter(entry => entry.name.toLowerCase() === name).length;
+export const ensure = (condition, code) => { if (!condition) throw new Error(code); };
 
 // --- Matriz de comprobaciones ----------------------------------------------------------------------------------------
 
-function createRecorder() {
+export function createRecorder() {
   const rows = [];
   return {
     rows,
@@ -147,7 +147,7 @@ function createRecorder() {
   };
 }
 
-const summarize = response => ({ status: response.status, headers: response.headers.filter(entry => !/^(date|etag|last-modified|content-length|connection|accept-ranges)$/i.test(entry.name)) });
+export const summarize = response => ({ status: response.status, headers: response.headers.filter(entry => !/^(date|etag|last-modified|content-length|connection|accept-ranges)$/i.test(entry.name)) });
 
 /** Comprobaciones de la SPA: validas contra Nginx real o contra una pila ya levantada (solo GET/HEAD). */
 async function spaMatrix(target, recorder, { assets, api = false }) {
@@ -221,7 +221,7 @@ async function spaMatrix(target, recorder, { assets, api = false }) {
 
 // --- Backend sintetico y modo efimero --------------------------------------------------------------------------------
 
-const STUB_CONF = `worker_processes 1;
+export const STUB_CONF = `worker_processes 1;
 error_log /dev/stderr warn;
 pid /tmp/stub.pid;
 events { worker_connections 64; }
@@ -260,16 +260,16 @@ http {
 `;
 
 // Solo QA: acota el 504 sintetico sin tocar la configuracion productiva (que no define timeouts).
-const TEST_TIMEOUTS_CONF = 'proxy_connect_timeout 2s;\nproxy_read_timeout 2s;\n';
+export const TEST_TIMEOUTS_CONF = 'proxy_connect_timeout 2s;\nproxy_read_timeout 2s;\n';
 
-function docker(args, { allowFail = false, timeoutMs = 120_000 } = {}) {
+export function docker(args, { allowFail = false, timeoutMs = 120_000 } = {}) {
   const result = spawnSync('docker', args, { encoding: 'utf8', timeout: timeoutMs, windowsHide: true });
   if (result.error) blocked('NGINX_HEADERS_DOCKER_UNAVAILABLE');
   if (result.status !== 0 && !allowFail) throw new Error(`NGINX_HEADERS_DOCKER_FAILED:${args[0]}`);
   return { status: result.status, out: `${result.stdout ?? ''}${result.stderr ?? ''}`.trim() };
 }
 
-async function waitFor(check, code, attempts = 40) {
+export async function waitFor(check, code, attempts = 40) {
   for (let i = 0; i < attempts; i++) {
     try { if (await check()) return; } catch { /* aun no esta listo */ }
     await new Promise(done => setTimeout(done, 500));
@@ -284,7 +284,7 @@ function walkFiles(root, base = root) {
   });
 }
 
-function discoverAssets(dist) {
+export function discoverAssets(dist) {
   const files = walkFiles(dist);
   const first = (pattern) => files.find(file => pattern.test(file));
   const picks = [

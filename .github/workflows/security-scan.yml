@@ -1,0 +1,174 @@
+name: security-scan
+
+# PREPROD-GATE-1 P1 — Security scan persistente de los artefactos productivos (imagenes backend, frontend y PostgreSQL+pgBackRest,
+# lockfile del frontend y Dockerfile) con Trivy. Diseno, politica y fuentes: docs/deployment/SECURITY_SCAN.md.
+#
+# - Sin `pull_request_target`, sin secretos y con `GITHUB_TOKEN` de solo lectura. Nada se publica en registros ni servicios externos.
+# - Acciones de terceros fijadas por SHA completo. Trivy NO se obtiene de `aquasecurity/trivy-action` ni `setup-trivy`: se ejecuta la
+#   imagen oficial fijada por digest, con su firma cosign verificada en cada corrida (deploy/production/security/scanner.env).
+# - El veredicto lo decide deploy/production/security/evaluate-scan.mjs, no el escaner: falla ante HIGH/CRITICAL sin excepcion
+#   autorizada (con o sin parche), ante errores del escaner, bases vencidas o cobertura/identidad incompletas. Sin `continue-on-error`.
+# - Aun NO es un check requerido de master (decision pendiente del propietario).
+# - PRIVACIDAD (repositorio publico): los artefactos de Actions son de lectura publica. Solo se publica el resumen AGREGADO
+#   (conteos por severidad y codigos de error; sin CVE, componentes, rutas, SBOM, logs de Trivy ni coincidencias de secretos). Las
+#   imagenes del release NUNCA se suben. El detalle se obtiene ejecutando el escaneo en local (docs/deployment/SECURITY_SCAN.md).
+on:
+  pull_request:
+    branches: ["master"]
+  push:
+    branches: ["master"]
+  workflow_dispatch:
+  schedule:
+    # Lunes 05:23 UTC. Los workflows programados solo corren en la rama por defecto; GitHub los desactiva tras 60 dias sin actividad.
+    - cron: "23 5 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-scan-${{ github.event_name == 'pull_request' && format('pr-{0}', github.event.pull_request.number) || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # Misma regla de "solo documentacion" que ci.yml (ediciones de contenido de README.md y docs/*.md). Ante cualquier duda: completo.
+  # La omision se informa dentro del job `scan` (que siempre corre y termina en verde), de modo que el check nunca queda pendiente.
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      mode: ${{ steps.classify.outputs.mode }}
+    steps:
+      - name: Checkout for Git comparison
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Classify changed files
+        id: classify
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+          PR_BASE_REPO: ${{ github.event.pull_request.base.repo.id }}
+          PR_HEAD_REPO: ${{ github.event.pull_request.head.repo.id }}
+          PUSH_BEFORE: ${{ github.event.before }}
+          PUSH_AFTER: ${{ github.event.after }}
+        run: |
+          set -euo pipefail
+          full() { printf 'mode=full\n' >> "$GITHUB_OUTPUT"; exit 0; }
+          zero=0000000000000000000000000000000000000000
+          case "$GITHUB_EVENT_NAME" in
+            pull_request)
+              [[ $PR_BASE_REPO == "$PR_HEAD_REPO" ]] || full
+              before=$PR_BASE
+              after=$PR_HEAD
+              ;;
+            push)
+              before=$PUSH_BEFORE
+              after=$PUSH_AFTER
+              ;;
+            *) full ;;
+          esac
+          [[ $before =~ ^[0-9a-f]{40}$ && $after =~ ^[0-9a-f]{40}$ && $before != "$zero" ]] || full
+          git cat-file -e "$before^{commit}" 2>/dev/null || full
+          git cat-file -e "$after^{commit}" 2>/dev/null || full
+          git merge-base --is-ancestor "$before" "$after" || full
+
+          diff_file=$(mktemp)
+          trap 'rm -f -- "$diff_file"' EXIT
+          git diff --raw -z --no-renames --no-abbrev --no-ext-diff --no-textconv \
+            --no-relative --ignore-submodules=none "$before" "$after" -- > "$diff_file" || full
+          [[ -s $diff_file ]] || full
+
+          # Solo ediciones de contenido de Markdown regular existente en las rutas aprobadas; todo lo demas es completo.
+          raw_record='^:([0-7]{6}) ([0-7]{6}) [0-9a-f]{40} [0-9a-f]{40} ([A-Z][0-9]*)$'
+          while IFS= read -r -d '' record || [[ -n $record ]]; do
+            [[ $record =~ $raw_record ]] || full
+            [[ ${BASH_REMATCH[1]} == 100644 && ${BASH_REMATCH[2]} == 100644 && ${BASH_REMATCH[3]} == M ]] || full
+            IFS= read -r -d '' path && [[ -n $path ]] || full
+            case "$path" in
+              README.md|docs/*.md) ;;
+              *) full ;;
+            esac
+          done < "$diff_file"
+          printf 'mode=docs_only\n' >> "$GITHUB_OUTPUT"
+
+  scan:
+    needs: changes
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      DETECTOR_RESULT: ${{ needs.changes.result }}
+      SCAN_MODE: ${{ needs.changes.outputs.mode }}
+    steps:
+      - name: Decide scan mode
+        id: mode
+        run: |
+          set -euo pipefail
+          case "$DETECTOR_RESULT:$SCAN_MODE" in
+            success:docs_only)
+              printf 'run=false\n' >> "$GITHUB_OUTPUT"
+              printf '## Security scan: omitido\n\nCambio solo documental (README.md y docs/*.md): no cambia ningun artefacto escaneable. La corrida programada y la de master revalidan los artefactos.\n' >> "$GITHUB_STEP_SUMMARY"
+              ;;
+            success:full)
+              printf 'run=true\n' >> "$GITHUB_OUTPUT"
+              ;;
+            *)
+              # Ante una clasificacion no valida se escanea de todos modos: omitir un escaneo por una duda nunca es seguro.
+              printf 'run=true\n' >> "$GITHUB_OUTPUT"
+              printf '::warning::El detector de cambios no produjo una clasificacion valida (%s:%s); se ejecuta el escaneo completo.\n' "$DETECTOR_RESULT" "$SCAN_MODE"
+              ;;
+          esac
+
+      - name: Checkout
+        if: steps.mode.outputs.run == 'true'
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          persist-credentials: false
+
+      - name: Policy self-tests (positive and negative)
+        if: steps.mode.outputs.run == 'true'
+        run: |
+          set -euo pipefail
+          node --version
+          node --test deploy/production/security/evaluate-scan.test.mjs deploy/production/security/workflow-static.test.mjs
+
+      - name: Verify the pinned scanner (cosign signature; needs network)
+        if: steps.mode.outputs.run == 'true'
+        run: bash deploy/production/security/trivy-scan.sh verify-scanner --cache "$RUNNER_TEMP/trivy-cache"
+
+      - name: Download public vulnerability databases (needs network)
+        if: steps.mode.outputs.run == 'true'
+        run: bash deploy/production/security/trivy-scan.sh update-db --cache "$RUNNER_TEMP/trivy-cache"
+
+      - name: Build the production release images
+        if: steps.mode.outputs.run == 'true'
+        run: bash deploy/production/scripts/build-release.sh --out "$RUNNER_TEMP/release" --save
+
+      - name: Scan the exact release artifacts (no network)
+        id: scan
+        if: steps.mode.outputs.run == 'true'
+        run: >-
+          bash deploy/production/security/trivy-scan.sh scan
+          --cache "$RUNNER_TEMP/trivy-cache" --release "$RUNNER_TEMP/release" --out "$RUNNER_TEMP/scan"
+
+      # Tambien tras un escaneo fallido: el resumen explica por que fallo (el paso sigue terminando en rojo). Imprime SOLO el resumen publico.
+      - name: Evaluate the security policy
+        if: ${{ !cancelled() && steps.scan.outcome != 'skipped' }}
+        run: node deploy/production/security/evaluate-scan.mjs evaluate --scan "$RUNNER_TEMP/scan" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # Unico artefacto publicado: el resumen agregado (public/). La evidencia detallada y los .tar se quedan en el runner efimero.
+      - name: Upload the public summary only
+        if: ${{ !cancelled() && steps.mode.outputs.run == 'true' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: security-scan-public-summary-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/scan/public/
+          retention-days: 14
+          if-no-files-found: warn

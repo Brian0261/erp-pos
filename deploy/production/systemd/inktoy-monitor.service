@@ -1,0 +1,5 @@
+[Unit]
+Description=InkToy monitor operativo
+[Service]
+Type=oneshot
+ExecStart=/opt/inktoy/scripts/monitor.sh --env-file /etc/inktoy/inktoy.env --profile-file /etc/inktoy/profile.env --tls-cert /srv/inktoy/secrets/nginx-tls/fullchain.pem --heartbeat-url-file /etc/inktoy/heartbeat.url

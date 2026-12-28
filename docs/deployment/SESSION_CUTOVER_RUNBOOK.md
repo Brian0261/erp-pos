@@ -4,6 +4,8 @@ Estado: documento operativo del candidato de SEC-SESSION-1C. **Ningún paso de e
 
 Decisión de fondo: [CORE-ADR-005](../adr/core/CORE-ADR-005-revocacion-efectiva-de-sesiones.md). No hay refresh tokens ni ventana de convivencia: **tras el corte todos los usuarios deben iniciar sesión de nuevo** (D1).
 
+> **Adenda PREPROD-GATE-1 (2026-12-17) — régimen vigente.** Las secciones 1 a 6 y las claves K1–K4 describen el régimen **1C (JWT)**, hoy **retirado**: el código vigente (SEC-SESSION-1D y SEC-CREDENTIAL-1) usa cookie opaca; `JWT_SECRET`, `JWT_EXPIRATION` y `CORS_ALLOWED_ORIGINS` están retirados (se ignoran con advertencia) y **no hay clave JWT que rotar**. Esas secciones se conservan como historia del corte y de sus simulacros y **no son instrucciones operativas para un despliegue nuevo**. Siguen vigentes, sin cambios: la **revocación global** (§5, `users.security_version`), la **reconciliación o neutralización** de los cambios de seguridad posteriores a una copia (§7.2.B y §7.2.C), el régimen de vuelta atrás tras V31 (§7.2) y la regla de mantener el tráfico cerrado hasta acreditar el régimen. Para restaurar hoy, en §4 se omite el paso 3 (rotar la clave) y se ejecutan los pasos 1, 2, 4, 5 y 6 con las variables vigentes (`ERP_PUBLIC_ORIGIN`, `AUTH_THROTTLE_KEY`, perfil), sin registrar ninguna clave rotada. Instalación y operación en el VPS: [PREPROD_VPS_RUNBOOK.md](PREPROD_VPS_RUNBOOK.md).
+
 ## Reglas de claves (D8)
 
 | Clave | Uso | Regla |
