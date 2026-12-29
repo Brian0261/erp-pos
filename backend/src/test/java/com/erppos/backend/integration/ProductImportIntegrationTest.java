@@ -236,7 +236,7 @@ class ProductImportIntegrationTest extends AbstractHttpIntegrationTest {
                 .andExpect(jsonPath("$.rows[*].active").value(org.hamcrest.Matchers.contains(
                         "true", "false", "false", "false", "true", "quizas", "#N/A")))
                 .andExpect(jsonPath("$.rows[5].errors[0]").value("active is invalid"))
-                .andExpect(jsonPath("$.rows[6].errors[0]").value("active is invalid"));
+                .andExpect(jsonPath("$.rows[6].errors[0]").value("active contains an Excel error"));
         assertEquals(List.of(), persistedStates("H42-%-" + suffix));
 
         mockMvc.perform(multipart("/api/v1/products/import/confirm-file").file(file).with(session(adminToken)))

@@ -1,6 +1,7 @@
 package com.erppos.backend.erp.catalog.application.usecase;
 
 import java.util.List;
+import java.util.Map;
 
 public interface ProductImportUseCase {
     byte[] downloadTemplate();
@@ -11,6 +12,7 @@ public interface ProductImportUseCase {
 
     ConfirmResult confirmFile(String originalFilename, byte[] content);
 
+    /** {@code cellProblems}: columna y motivo de cada celda sin un valor literal utilizable; si hay alguna, la fila se rechaza. */
     record ParsedRow(
             int rowNumber,
             String sku,
@@ -20,8 +22,14 @@ public interface ProductImportUseCase {
             String category,
             String unit,
             String salePrice,
-            String active
+            String active,
+            Map<String, String> cellProblems
     ) {
+        /** Fila sin celdas que interpretar: la confirmacion JSON solo trae valores literales. */
+        public ParsedRow(int rowNumber, String sku, String barcode, String name, String description,
+                         String category, String unit, String salePrice, String active) {
+            this(rowNumber, sku, barcode, name, description, category, unit, salePrice, active, Map.of());
+        }
     }
 
     record ImportRowCommand(
