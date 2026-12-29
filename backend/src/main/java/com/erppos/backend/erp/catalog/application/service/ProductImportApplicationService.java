@@ -28,11 +28,14 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 @Service
 public class ProductImportApplicationService implements ProductImportUseCase {
     private static final Set<String> TRUE_VALUES = Set.of("true", "1", "activo", "si", "sí", "yes");
     private static final Set<String> FALSE_VALUES = Set.of("false", "0", "inactivo", "no");
+    // Incluye los espacios de no separación, que el recorte del valor no quita.
+    private static final Pattern LEADING_EQUALS = Pattern.compile("^[\\s\\p{Z}]*=");
 
     private final ProductImportWorkbookPort workbookPort;
     private final ProductRepositoryPort productRepositoryPort;
@@ -226,6 +229,8 @@ public class ProductImportApplicationService implements ProductImportUseCase {
                     salePriceText, activeText, null, null, null, shownState, false, List.copyOf(errors));
         }
 
+        checkNotTypedFormula("SKU", sku, errors);
+        checkNotTypedFormula("Barcode", barcode, errors);
         checkLength("SKU", sku, Product.SKU_MAX_LENGTH, errors);
         checkLength("Barcode", barcode, Product.BARCODE_MAX_LENGTH, errors);
         checkLength("Name", name, Product.NAME_MAX_LENGTH, errors);
@@ -339,6 +344,13 @@ public class ProductImportApplicationService implements ProductImportUseCase {
     private void checkLength(String field, String value, int maxLength, List<String> errors) {
         if (value != null && value.length() > maxLength) {
             errors.add(field + " exceeds " + maxLength + " characters");
+        }
+    }
+
+    /** En una columna de texto Excel guarda como literal una fórmula escrita: no es un identificador. */
+    private void checkNotTypedFormula(String field, String value, List<String> errors) {
+        if (value != null && LEADING_EQUALS.matcher(value).find()) {
+            errors.add(field + " must not start with =");
         }
     }
 

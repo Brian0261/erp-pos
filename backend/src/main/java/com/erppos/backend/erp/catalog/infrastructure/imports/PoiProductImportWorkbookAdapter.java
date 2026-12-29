@@ -21,11 +21,15 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.regex.Pattern;
 
 @Component
 public class PoiProductImportWorkbookAdapter implements ProductImportWorkbookPort {
     private static final List<String> HEADERS = List.of("sku", "barcode", "name", "description", "category", "unit", "salePrice", "active");
     private static final List<String> NORMALIZED_HEADERS = HEADERS.stream().map(header -> header.toLowerCase(Locale.ROOT)).toList();
+
+    // Texto fijo de un formato ("...", \x, _x, *x, [...]): un % ahí solo se muestra, no multiplica el número.
+    private static final Pattern FORMAT_LITERALS = Pattern.compile("\"[^\"]*\"|\\\\.|[_*].|\\[[^\\]]*]");
 
     /** Valor literal de una celda, o el motivo por el que no lo tiene; el texto solo sirve para mostrarla. */
     private record ImportCell(String text, String problem) {
@@ -134,11 +138,35 @@ public class PoiProductImportWorkbookAdapter implements ProductImportWorkbookPor
         return switch (cell.getCellType()) {
             case STRING -> new ImportCell(cell.getStringCellValue(), null);
             case BOOLEAN -> new ImportCell(Boolean.toString(cell.getBooleanCellValue()), null);
-            case NUMERIC -> new ImportCell(BigDecimal.valueOf(cell.getNumericCellValue()).stripTrailingZeros().toPlainString(), null);
+            case NUMERIC -> numberCell(cell);
             case FORMULA -> new ImportCell(formulaText(cell), "contains a formula");
             case ERROR -> new ImportCell(errorText(cell), "contains an Excel error");
             case BLANK, _NONE -> ImportCell.EMPTY;
         };
+    }
+
+    /** Fecha, hora y porcentaje se ven distintos de lo que Excel guarda (12-5 es 46027; 50 % es 0,5): no se adivina. */
+    private ImportCell numberCell(Cell cell) {
+        String number = BigDecimal.valueOf(cell.getNumericCellValue()).stripTrailingZeros().toPlainString();
+        CellStyle style = cell.getCellStyle();
+        String format = style.getDataFormatString();
+        if (DateUtil.isADateFormat(style.getDataFormat(), format)) {
+            return new ImportCell(shownText(cell, number), "has a date or time format");
+        }
+        if (format != null && FORMAT_LITERALS.matcher(format).replaceAll("").contains("%")) {
+            return new ImportCell(shownText(cell, number), "has a percentage format");
+        }
+        return new ImportCell(number, null);
+    }
+
+    /** Lo que el usuario ve en Excel, para que reconozca la celda rechazada. */
+    private String shownText(Cell cell, String number) {
+        try {
+            String shown = new DataFormatter(Locale.ROOT).formatCellValue(cell);
+            return shown.isBlank() ? number : shown;
+        } catch (RuntimeException ex) {
+            return number;
+        }
     }
 
     private String formulaText(Cell cell) {

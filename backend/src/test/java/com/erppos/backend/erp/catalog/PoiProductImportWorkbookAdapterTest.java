@@ -3,6 +3,7 @@ package com.erppos.backend.erp.catalog;
 import com.erppos.backend.erp.catalog.application.usecase.ProductImportUseCase;
 import com.erppos.backend.erp.catalog.infrastructure.imports.PoiProductImportWorkbookAdapter;
 import org.apache.poi.ss.usermodel.Cell;
+import org.apache.poi.ss.usermodel.CellStyle;
 import org.apache.poi.ss.usermodel.FormulaError;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Workbook;
@@ -10,6 +11,8 @@ import org.apache.poi.ss.util.CellRangeAddress;
 import org.apache.poi.xssf.usermodel.XSSFCell;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.io.ByteArrayInputStream;
@@ -24,6 +27,7 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 /** Lectura con los tipos de celda reales de Excel: solo los valores literales son utilizables. */
 class PoiProductImportWorkbookAdapterTest {
     private static final int BARCODE = 1;
+    private static final int PRICE = 6;
     private static final int ACTIVE = 7;
     private static final List<String> COLUMNS = List.of("sku", "barcode", "name", "description", "category", "unit", "salePrice", "active");
 
@@ -119,6 +123,65 @@ class PoiProductImportWorkbookAdapterTest {
             Row header = cell.getSheet().getRow(0);
             header.removeCell(header.getCell(ACTIVE));
         })));
+    }
+
+    /** Excel guarda un numero distinto del que se ve (12-5 es una fecha; 50 % es 0,5): no se adivina cual queria el usuario. */
+    @ParameterizedTest
+    @ValueSource(strings = {"m/d/yy", "d-mmm", "dd/mm/yyyy", "h:mm", "hh:mm:ss", "[h]:mm:ss", "mmm-yy",
+            "[$-F800]dddd\\,\\ mmmm\\ dd\\,\\ yyyy", "[$-F400]h:mm:ss\\ AM/PM"})
+    void rejectsANumberShownAsADateOrTimeInEveryColumn(String format) throws Exception {
+        for (int column = 0; column < COLUMNS.size(); column++) {
+            ProductImportUseCase.ParsedRow row = parse(column, numberShownAs(46027, format));
+
+            assertEquals(Map.of(COLUMNS.get(column), "has a date or time format"), row.cellProblems());
+        }
+        assertEquals(Map.of("salePrice", "has a date or time format"), parse(PRICE, numberShownAs(-1, format)).cellProblems());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"0%", "0.00%", "0.0 %", "#,##0%;-#,##0%", "[Red]0%"})
+    void rejectsANumberShownAsAPercentageInEveryColumn(String format) throws Exception {
+        for (int column = 0; column < COLUMNS.size(); column++) {
+            ProductImportUseCase.ParsedRow row = parse(column, numberShownAs(0.5, format));
+
+            assertEquals(Map.of(COLUMNS.get(column), "has a percentage format"), row.cellProblems());
+        }
+    }
+
+    /** Un signo % o unas letras de fecha escritos como texto fijo del formato no cambian el numero guardado. */
+    @ParameterizedTest
+    @ValueSource(strings = {"General", "0", "0.00", "#,##0.00", "000000", "\"S/ \"#,##0.00", "[$S/-es-PE] #,##0.00",
+            "_-\"S/\"* #,##0.00_-;-\"S/\"* #,##0.00_-", "0\" %\"", "0\\%", "#,##0 \"und/mes\"", "[Red]0.00", "@"})
+    void keepsNumbersWhoseFormatDoesNotChangeThem(String format) throws Exception {
+        ProductImportUseCase.ParsedRow row = parse(PRICE, numberShownAs(12.5, format));
+
+        assertEquals("12.5", row.salePrice());
+        assertEquals(Map.of(), row.cellProblems());
+    }
+
+    @Test
+    void keepsTextThatOnlyLooksLikeADateAndIgnoresFormattedEmptyCells() throws Exception {
+        ProductImportUseCase.ParsedRow row = parse(BARCODE, cell -> {
+            cell.getRow().getCell(2).setCellValue("12-05-2026");
+            cell.getRow().getCell(0).setCellValue("50%");
+            numberShownAs(0, "dd/mm/yyyy").accept(cell);
+            cell.setBlank();
+        });
+
+        assertEquals("12-05-2026", row.name());
+        assertEquals("50%", row.sku());
+        assertEquals("", row.barcode());
+        assertEquals(Map.of(), row.cellProblems());
+    }
+
+    private static Consumer<Cell> numberShownAs(double value, String format) {
+        return cell -> {
+            Workbook workbook = cell.getSheet().getWorkbook();
+            CellStyle style = workbook.createCellStyle();
+            style.setDataFormat(workbook.createDataFormat().getFormat(format));
+            cell.setCellValue(value);
+            cell.setCellStyle(style);
+        };
     }
 
     private String active(Consumer<Cell> content) throws Exception {

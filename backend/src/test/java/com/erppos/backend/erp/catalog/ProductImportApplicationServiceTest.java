@@ -281,6 +281,23 @@ class ProductImportApplicationServiceTest {
                 .toList()));
     }
 
+    /** En una columna de texto Excel guarda «=A1» como texto: es una formula escrita, no un identificador. */
+    @Test
+    void anIdentifierThatStartsWithAnEqualsSignIsRejectedAfterTrimming() {
+        seedActiveCategoryAndUnit();
+        ProductImportApplicationService service = importServiceFor(
+                new ProductImportUseCase.ParsedRow(2, "=A1", null, "N", null, "Utiles", "UND", "1", "true"),
+                new ProductImportUseCase.ParsedRow(3, "  =B1+1 ", "\u00a0=123", "N", null, "Utiles", "UND", "1", "true"),
+                new ProductImportUseCase.ParsedRow(4, "A=B", "77=1", "=Nombre", null, "Utiles", "UND", "1", "true"));
+
+        ProductImportUseCase.PreviewResult preview = service.preview("products.xlsx", new byte[]{1});
+
+        assertEquals(List.of("SKU must not start with ="), preview.rows().get(0).errors());
+        assertEquals(List.of("SKU must not start with =", "Barcode must not start with ="), preview.rows().get(1).errors());
+        assertEquals(List.of(), preview.rows().get(2).errors());
+        assertEquals(1, service.confirmFile("products.xlsx", new byte[]{1}).createdRows());
+    }
+
     private static ProductImportUseCase.ParsedRow parsedRow(int rowNumber, String sku, String active) {
         return new ProductImportUseCase.ParsedRow(rowNumber, sku, null, "Synthetic", null, "Utiles", "UND", "1.00", active);
     }

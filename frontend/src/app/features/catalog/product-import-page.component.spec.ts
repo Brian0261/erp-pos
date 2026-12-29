@@ -2,8 +2,9 @@ import { provideHttpClient } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
 import { TestBed } from "@angular/core/testing";
 import { provideRouter } from "@angular/router";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { ConfirmDialogService } from "../../shared/dialogs/confirm-dialog.service";
 import { ProductImportPreviewRow } from "./data/catalog.models";
 import { ProductImportPageComponent } from "./product-import-page.component";
 
@@ -17,9 +18,11 @@ const row = (rowNumber: number, active: string | null, errors: string[] = []): P
 
 /** H-42: el estado que se ve es el que el servidor va a guardar; la pantalla no lo vuelve a interpretar. */
 describe("Importación de productos: estado activo o inactivo", () => {
+  beforeEach(() => localStorage.clear());
   afterEach(() => {
     vi.restoreAllMocks();
     TestBed.inject(HttpTestingController).verify();
+    localStorage.clear();
   });
 
   async function openWithFile() {
@@ -141,6 +144,21 @@ describe("Importación de productos: estado activo o inactivo", () => {
     expect(results[3]).toContain("La unidad es obligatoria.");
   });
 
+  it("explica los formatos de Excel y el «=» inicial, y avisa que solo se lee la primera hoja", async () => {
+    const page = await openPreview([
+      row(2, "true", ["salePrice has a percentage format"]),
+      row(3, "true", ["name has a date or time format"]),
+      row(4, "true", ["SKU must not start with =", "Barcode must not start with ="]),
+    ]);
+
+    const results = [...page.root.querySelectorAll("tbody tr td:nth-child(9)")].map((cell) => cell.textContent || "");
+    expect(results[0]).toContain("Columna G (Precio de venta): tiene formato de porcentaje.");
+    expect(results[1]).toContain("Columna C (Nombre): tiene formato de fecha u hora.");
+    expect(results[2]).toContain("El SKU no puede empezar con «=».");
+    expect(results[2]).toContain("El código de barras no puede empezar con «=».");
+    expect(page.root.querySelector(".import-panel")?.textContent).toContain("Solo se importa la primera hoja");
+  });
+
   it("cuenta los productos válidos inactivos y con precio cero sin bloquear la confirmación", async () => {
     const page = await openPreview([
       priced(2, "0", "true"), priced(3, "0.00", "false"), priced(4, "5.00", "false"),
@@ -217,27 +235,150 @@ describe("Importación de productos: estado activo o inactivo", () => {
     expect(text).not.toContain("salePrice");
   });
 
+  const uncertain = "No se sabe cuántos productos se crearon";
+  const warning = (root: HTMLElement) => root.querySelector(".unresolved-import")?.textContent || "";
+
+  async function selectAndValidate(page: Awaited<ReturnType<typeof openPreview>>, name: string) {
+    const transfer = new DataTransfer();
+    transfer.items.add(new File(["otro"], name));
+    const input = page.root.querySelector<HTMLInputElement>('input[type="file"]')!;
+    input.files = transfer.files;
+    input.dispatchEvent(new Event("change", { bubbles: true }));
+    await page.fixture.whenStable();
+    page.button(/validar archivo/i).click();
+    await page.fixture.whenStable();
+    page.http.expectOne({ method: "POST", url: `${endpoint}/preview` })
+      .flush({ totalRows: 1, validRows: 1, invalidRows: 0, rows: [row(2, "true")] });
+    await page.fixture.whenStable();
+  }
+
+  /** Una recarga real: se pierde todo lo que vivía en memoria y solo queda lo guardado en el navegador. */
+  async function reload() {
+    TestBed.resetTestingModule();
+    return openPreview([row(2, "true")]);
+  }
+
+  function expectBlocked(page: Awaited<ReturnType<typeof openPreview>>) {
+    expect(warning(page.root)).toContain(uncertain);
+    expect(page.button(/confirmar importación/i).disabled).toBe(true);
+    page.fixture.componentInstance.confirmImport();
+    page.http.expectNone(`${endpoint}/confirm-file`);
+  }
+
   for (const status of [0, 500, 502, 504, 409]) {
-    it(`ante una respuesta ${status} declara el resultado incierto y no permite repetir sin validar`, async () => {
+    it(`ante una respuesta ${status} mantiene el aviso aunque se elija y valide otro archivo`, async () => {
       const page = await openPreview([row(2, "true")]);
       (await confirm(page)).flush(null, { status, statusText: "Interrumpido" });
       await page.fixture.whenStable();
 
-      const alert = page.root.querySelector('[role="alert"]')?.textContent || "";
-      expect(alert).toContain("No se sabe cuántos productos se crearon");
-      expect(alert).toContain("Validar archivo");
       expect(page.root.querySelector(".ui-alert--success")?.textContent || "").not.toContain("creado");
       expect(page.root.querySelector(".result-card")).toBeNull();
-      expect(page.button(/confirmar importación/i).disabled).toBe(true);
+      expectBlocked(page);
 
-      // Mientras no haya una validacion correcta, la advertencia permanece.
-      page.button(/validar archivo/i).click();
-      await page.fixture.whenStable();
-      page.http.expectOne({ method: "POST", url: `${endpoint}/preview` }).flush(null, { status: 0, statusText: "Sin red" });
-      await page.fixture.whenStable();
-      expect(page.root.querySelector('[role="alert"]')?.textContent).toContain("No se sabe cuántos productos se crearon");
+      await selectAndValidate(page, "otro-lote.xlsx");
+      expect(warning(page.root)).toContain("productos.xlsx");
+      expectBlocked(page);
     });
   }
+
+  it("conserva el aviso al recargar la página con la importación en curso", async () => {
+    const page = await openPreview([row(2, "true")]);
+    await confirm(page);
+    expect(warning(page.root)).toBe("");
+
+    const reloaded = await reload();
+    expectBlocked(reloaded);
+  });
+
+  it("no da por conocido el resultado si llega después de salir de la pantalla", async () => {
+    const page = await openPreview([row(2, "true")]);
+    const request = await confirm(page);
+    page.fixture.destroy();
+    request.flush({ totalRows: 1, createdRows: 1, rejectedRows: 0, rows: [] });
+
+    expectBlocked(await reload());
+  });
+
+  it("no guarda aviso cuando el resultado se recibió o el servidor rechazó el archivo sin procesarlo", async () => {
+    for (const status of [200, 400, 401, 403, 413]) {
+      localStorage.clear();
+      TestBed.resetTestingModule();
+      const page = await openPreview([row(2, "true")]);
+      const request = await confirm(page);
+      if (status === 200) request.flush({ totalRows: 1, createdRows: 1, rejectedRows: 0, rows: [] });
+      else request.flush(null, { status, statusText: "Rechazado" });
+      await page.fixture.whenStable();
+
+      const reloaded = await reload();
+      expect(warning(reloaded.root), `estado ${status}`).toBe("");
+      expect(reloaded.button(/confirmar importación/i).disabled, `estado ${status}`).toBe(false);
+    }
+  });
+
+  it("solo retira el aviso cuando una persona declara que revisó el catálogo, y obliga a validar de nuevo", async () => {
+    const page = await openPreview([row(2, "true")]);
+    (await confirm(page)).flush(null, { status: 504, statusText: "Gateway Timeout" });
+    await page.fixture.whenStable();
+    const dialog = TestBed.inject(ConfirmDialogService);
+
+    page.button(/ya revisé el catálogo/i).click();
+    expect(dialog.currentState?.description).toContain("no puede comprobar");
+    dialog.cancel();
+    await page.fixture.whenStable();
+    expectBlocked(page);
+
+    page.button(/ya revisé el catálogo/i).click();
+    dialog.confirmAction();
+    await page.fixture.whenStable();
+    expect(warning(page.root)).toBe("");
+    expect(page.button(/confirmar importación/i).disabled).toBe(true);
+    expect(page.root.querySelector("table.import-table")).toBeNull();
+
+    await selectAndValidate(page, "productos.xlsx");
+    expect(page.button(/confirmar importación/i).disabled).toBe(false);
+  });
+
+  it("respeta una importación sin resultado enviada desde otra pestaña", async () => {
+    const page = await openPreview([row(2, "true")]);
+    localStorage.setItem("inktoy.catalog.import-pending",
+      JSON.stringify({ id: "otra", startedAt: "2026-12-29T15:00:00.000Z", fileName: "lote-2.xlsx" }));
+
+    page.fixture.componentInstance.confirmImport();
+    page.http.expectNone(`${endpoint}/confirm-file`);
+    await page.fixture.whenStable();
+    expect(warning(page.root)).toContain("lote-2.xlsx");
+  });
+
+  it("una respuesta atrasada no retira el aviso de una importación posterior", async () => {
+    const first = await openPreview([row(2, "true")]);
+    const oldRequest = await confirm(first);
+    first.fixture.destroy();
+
+    const second = await reload();
+    second.button(/ya revisé el catálogo/i).click();
+    TestBed.inject(ConfirmDialogService).confirmAction();
+    await second.fixture.whenStable();
+    await selectAndValidate(second, "productos.xlsx");
+    await confirm(second);
+    oldRequest.flush(null, { status: 413, statusText: "Payload Too Large" });
+
+    expect(localStorage.getItem("inktoy.catalog.import-pending")).not.toBeNull();
+  });
+
+  it("advierte antes de cerrar o recargar solo mientras la importación está en curso", async () => {
+    const page = await openPreview([row(2, "true")]);
+    const leaving = () => {
+      const event = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    expect(leaving()).toBe(false);
+    const request = await confirm(page);
+    expect(leaving()).toBe(true);
+    request.flush({ totalRows: 1, createdRows: 1, rejectedRows: 0, rows: [] });
+    await page.fixture.whenStable();
+    expect(leaving()).toBe(false);
+  });
 
   it("no declara incertidumbre cuando el servidor rechaza el archivo antes de procesarlo", async () => {
     const page = await openPreview([row(2, "true")]);
@@ -245,6 +386,6 @@ describe("Importación de productos: estado activo o inactivo", () => {
     await page.fixture.whenStable();
 
     expect(page.root.querySelector(".ui-alert--error")?.textContent).toContain("demasiado grande");
-    expect(page.root.textContent).not.toContain("No se sabe cuántos productos se crearon");
+    expect(page.root.textContent).not.toContain(uncertain);
   });
 });

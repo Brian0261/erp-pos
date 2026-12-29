@@ -275,6 +275,43 @@ class ProductImportHardeningIntegrationTest extends AbstractHttpIntegrationTest 
         assertEquals(movements, jdbc.queryForObject("select count(*) from inventory_movements", Long.class));
     }
 
+    @Test
+    void formattedNumbersAndTypedFormulasAreRejectedPerRowAndTheRestIsImported() throws Exception {
+        references();
+        String prefix = "HX-" + suffix + "-";
+        String barcode = "000" + suffix;
+        byte[] content = workbook(sheet -> {
+            var styles = sheet.getWorkbook();
+            var date = styles.createCellStyle();
+            date.setDataFormat((short) 14);
+            var percent = styles.createCellStyle();
+            percent.setDataFormat((short) 9);
+
+            Cell price = write(sheet, 1, values(prefix + 1)).getCell(6);
+            price.setCellValue(46027d);
+            price.setCellStyle(date);
+            Cell state = write(sheet, 2, values(prefix + 2)).getCell(7);
+            state.setCellValue(1d);
+            state.setCellStyle(percent);
+            write(sheet, 3, values("=" + prefix + 3));
+            String[] valid = values(prefix + 4);
+            valid[1] = barcode;
+            valid[7] = "inactivo";
+            write(sheet, 4, valid);
+        });
+
+        String preview = upload("preview", content);
+        assertEquals(List.of("salePrice has a date or time format"), JsonPath.read(preview, "$.rows[0].errors"));
+        assertEquals(List.of("active has a percentage format"), JsonPath.read(preview, "$.rows[1].errors"));
+        assertEquals(List.of("SKU must not start with ="), JsonPath.read(preview, "$.rows[2].errors"));
+
+        assertEquals(1, (int) JsonPath.read(upload("confirm-file", content), "$.createdRows"));
+        assertEquals(List.of(prefix + 4), skus(prefix));
+        assertEquals(0, jdbc.queryForObject("select count(*) from products where sku = ?", Integer.class, "=" + prefix + 3));
+        assertEquals(barcode, jdbc.queryForObject("select barcode from products where sku = ?", String.class, prefix + 4));
+        assertEquals(false, jdbc.queryForObject("select active from products where sku = ?", Boolean.class, prefix + 4));
+    }
+
     private void assertOnlyTheContestedRowIsRejected(String prefix, String key, String expectedError) throws Exception {
         String contestedSku = prefix + "-2", contestedBarcode = "BC-" + prefix;
         byte[] content = workbook(sheet -> {
