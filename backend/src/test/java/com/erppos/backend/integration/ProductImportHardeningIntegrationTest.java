@@ -382,6 +382,21 @@ class ProductImportHardeningIntegrationTest extends AbstractHttpIntegrationTest 
         assertEquals(before, jdbc.queryForObject("select count(*) from products", Long.class));
     }
 
+    /** Un archivo ilegible se rechaza como peticion invalida: la pantalla sabe que no se proceso nada. */
+    @Test
+    void anUnreadableFileIsAClientErrorInPreviewAndConfirm() throws Exception {
+        references();
+        byte[] content = "sku;name".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        for (String operation : new String[]{"preview", "confirm-file"}) {
+            MvcResult result = mockMvc.perform(multipart("/api/v1/products/import/" + operation)
+                    .file(xlsx(content)).with(session(admin))).andReturn();
+            String body = result.getResponse().getContentAsString();
+
+            assertEquals(400, result.getResponse().getStatus(), body);
+            assertEquals("Invalid .xlsx file", JsonPath.read(body, "$.message"));
+        }
+    }
+
     private String upload(String operation, byte[] content) throws Exception {
         MvcResult result = mockMvc.perform(multipart("/api/v1/products/import/" + operation)
                 .file(xlsx(content)).with(session(admin))).andReturn();

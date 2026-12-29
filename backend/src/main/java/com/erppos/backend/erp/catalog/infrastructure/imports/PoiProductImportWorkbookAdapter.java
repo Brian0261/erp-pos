@@ -2,6 +2,8 @@ package com.erppos.backend.erp.catalog.infrastructure.imports;
 
 import com.erppos.backend.erp.catalog.application.port.ProductImportWorkbookPort;
 import com.erppos.backend.erp.catalog.application.usecase.ProductImportUseCase;
+import org.apache.poi.UnsupportedFileFormatException;
+import org.apache.poi.ooxml.POIXMLException;
 import org.apache.poi.ss.usermodel.*;
 import org.apache.poi.ss.util.CellRangeAddress;
 import org.apache.poi.xssf.usermodel.XSSFCell;
@@ -28,8 +30,9 @@ public class PoiProductImportWorkbookAdapter implements ProductImportWorkbookPor
     private static final List<String> HEADERS = List.of("sku", "barcode", "name", "description", "category", "unit", "salePrice", "active");
     private static final List<String> NORMALIZED_HEADERS = HEADERS.stream().map(header -> header.toLowerCase(Locale.ROOT)).toList();
 
-    // Texto fijo de un formato ("...", \x, _x, *x, [...]): un % ahí solo se muestra, no multiplica el número.
-    private static final Pattern FORMAT_LITERALS = Pattern.compile("\"[^\"]*\"|\\\\.|[_*].|\\[[^\\]]*]");
+    // Texto fijo de un formato ("...", \x, _x, *x, [...]): un % o unas letras de fecha ahí solo se muestran.
+    // [h], [m] y [s] se conservan porque son horas transcurridas.
+    private static final Pattern FORMAT_LITERALS = Pattern.compile("\"[^\"]*\"|\\\\.|[_*].|\\[(?![hHmMsS]+])[^\\]]*]");
 
     /** Valor literal de una celda, o el motivo por el que no lo tiene; el texto solo sirve para mostrarla. */
     private record ImportCell(String text, String problem) {
@@ -86,7 +89,8 @@ public class PoiProductImportWorkbookAdapter implements ProductImportWorkbookPor
             return rows;
         } catch (ResponseStatusException ex) {
             throw ex;
-        } catch (IOException ex) {
+        } catch (IOException | UnsupportedFileFormatException | POIXMLException ex) {
+            // Con contraseña, .xls renombrado o contenido ajeno, POI lo declara ilegible con excepciones no verificadas.
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid .xlsx file");
         }
     }
@@ -149,11 +153,16 @@ public class PoiProductImportWorkbookAdapter implements ProductImportWorkbookPor
     private ImportCell numberCell(Cell cell) {
         String number = BigDecimal.valueOf(cell.getNumericCellValue()).stripTrailingZeros().toPlainString();
         CellStyle style = cell.getCellStyle();
+        if (style == null) {
+            return new ImportCell(number, null);
+        }
         String format = style.getDataFormatString();
-        if (DateUtil.isADateFormat(style.getDataFormat(), format)) {
+        // POI trata "S/ "0 como fecha y no reconoce d" de "mmmm: se le pasa el formato sin el texto fijo.
+        String pattern = format == null ? "" : FORMAT_LITERALS.matcher(format).replaceAll("");
+        if (DateUtil.isADateFormat(style.getDataFormat(), pattern)) {
             return new ImportCell(shownText(cell, number), "has a date or time format");
         }
-        if (format != null && FORMAT_LITERALS.matcher(format).replaceAll("").contains("%")) {
+        if (pattern.contains("%")) {
             return new ImportCell(shownText(cell, number), "has a percentage format");
         }
         return new ImportCell(number, null);

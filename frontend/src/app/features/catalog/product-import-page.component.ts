@@ -136,21 +136,25 @@ const LENGTH_FIELDS: Record<string, string> = {
           <strong>No se sabe cuántos productos se crearon.</strong>
           <p>
             {{ pendingImportLabel(pendingImport) }} no ha mostrado su resultado. El servidor puede haber creado algunos
-            productos, todos o ninguno, y puede seguir trabajando. El sistema no puede comprobar por sí solo si terminó.
+            productos, todos o ninguno, y puede seguir trabajando. El sistema no puede comprobar si terminó.
           </p>
+          <p>«Confirmar importación» está bloqueado en este navegador. Antes de permitir otra:</p>
           <ol>
-            <li>No vuelvas a importar todavía: «Confirmar importación» está bloqueado en este navegador.</li>
             <li>
-              Revisa en <a routerLink="/catalogo/productos">Productos</a> qué se creó. Si el total de resultados sigue
-              subiendo, la importación continúa. Que no cambie es un indicio, no una garantía.
+              <strong>Revisa</strong> en <a routerLink="/catalogo/productos">Productos</a> qué se creó. Que el total no
+              cambie no prueba que haya terminado.
             </li>
             <li>
-              Puedes validar el mismo archivo: las filas que ya existen son las creadas hasta ese momento. Tampoco prueba
-              que haya terminado.
+              <strong>Compara</strong> validando el archivo original, sin cambiarlo: «El SKU ya existe» indica que está en
+              el catálogo (de ese envío o de antes); una fila válida todavía falta.
+            </li>
+            <li>
+              <strong>Si falta alguna</strong>, no sigas hasta confirmar que la operación anterior terminó: solo lo
+              asegura un reinicio del servidor del ERP, hecho por quien lo administra. Después valida otra vez.
             </li>
           </ol>
           <button type="button" class="ui-button ui-button--secondary" (click)="releaseUnresolvedImport()">
-            Ya revisé el catálogo
+            Permitir una nueva importación
           </button>
         </div>
       }
@@ -1069,7 +1073,13 @@ export class ProductImportPageComponent {
   }
 
   refreshPendingImport(): void {
+    const blocked = this.unresolvedImport !== null;
     this.pendingImports.refresh();
+    // Se resolvió en otra pestaña: la vista previa puede ser anterior a lo que creó esa importación.
+    if (blocked && !this.unresolvedImport && !this.confirmResult) {
+      this.preview = null;
+      this.successMessage = "";
+    }
     this.changeDetector.markForCheck();
   }
 
@@ -1089,9 +1099,9 @@ export class ProductImportPageComponent {
     const pending = this.unresolvedImport;
     if (!pending) return;
     const reviewed = await this.confirmDialog.confirm({
-      title: "¿Revisaste la importación anterior?",
+      title: "¿Permitir una nueva importación?",
       description:
-        "El sistema no puede comprobar si terminó. Si el servidor todavía está trabajando y envías otra, algunas filas pueden aparecer rechazadas y el recuento no será fiable. Continúa solo si revisaste en Productos qué se creó y el total ya no cambia.",
+        "Revisar el catálogo no demuestra que la importación anterior haya terminado, y el sistema no puede comprobarlo. Continúa solo si todo lo que el archivo debía crear ya está en el catálogo, o si el servidor del ERP se reinició después de ese envío.",
       confirmText: "Sí, permitir importar de nuevo",
       cancelText: "Todavía no",
       variant: "warning",
@@ -1237,10 +1247,7 @@ export class ProductImportPageComponent {
       },
       error: (error: unknown) => {
         this.previewLoading = false;
-        this.errorMessage = toHttpErrorMessage(
-          error,
-          "No se pudo validar el archivo.",
-        );
+        this.errorMessage = this.fileErrorMessage(error, "No se pudo validar el archivo.");
         this.changeDetector.markForCheck();
       },
     });
@@ -1286,7 +1293,7 @@ export class ProductImportPageComponent {
           || (error instanceof HttpErrorResponse && REJECTED_BEFORE_PROCESSING.includes(error.status));
         if (neverProcessed) {
           this.pendingImports.settle(operation);
-          this.errorMessage = toHttpErrorMessage(error, "No se pudo confirmar la importación.");
+          this.errorMessage = this.fileErrorMessage(error, "No se pudo confirmar la importación.");
         }
         this.changeDetector.markForCheck();
       },
@@ -1317,6 +1324,13 @@ export class ProductImportPageComponent {
 
   trackPreviewRow(_: number, row: ProductImportPreviewRow): number {
     return row.rowNumber;
+  }
+
+  private fileErrorMessage(error: unknown, fallback: string): string {
+    if (error instanceof HttpErrorResponse && error.status === 400 && error.error?.message === "Invalid .xlsx file") {
+      return "No se pudo leer el archivo. Debe ser un .xlsx sin contraseña; un .xls con otro nombre no sirve.";
+    }
+    return toHttpErrorMessage(error, fallback);
   }
 
   translateErrors(errors: string[]): string {

@@ -17,6 +17,7 @@ No acredita el importador para producción: faltan las validaciones sobre la ver
 | Una fecha, hora o porcentaje se importaba como el número que Excel guarda: «12-5» como precio valía más de 46 000. | La fila se rechaza y se informa la columna. |
 | Un «=...» escrito en SKU o código de barras (columnas de texto) se importaba literal. | La fila se rechaza. |
 | Un `.xlsx` con dos entradas ZIP del mismo nombre se aceptaba (CVE-2025-31672). | Apache POI 5.5.1 lo rechaza; respuesta 400. |
+| Un archivo con contraseña, un `.xls` renombrado o un contenido ajeno daban error 500 (y al confirmar dejaban el aviso de resultado incierto). | Respuesta 400 y mensaje en español. |
 
 ## Cambios de contrato
 
@@ -24,12 +25,13 @@ No acredita el importador para producción: faltan las validaciones sobre la ver
 2. Límites por fila sobre el valor sin espacios exteriores: SKU 60, código de barras 50, nombre 180, descripción 500. Se cuentan como en el alta manual (un emoji cuenta doble).
 3. Textos de error nuevos en la respuesta: `<columna> contains a formula | contains an Excel error | is part of merged cells` y `<Campo> exceeds N characters`. No cambian endpoints ni la forma de las respuestas.
 4. La plantilla descargada trae SKU y código de barras con formato de texto.
-5. Tras un resultado hay que volver a validar antes de confirmar otra vez. Tras una interrupción, además, una persona debe declarar que revisó el catálogo.
+5. Tras un resultado hay que volver a validar antes de confirmar otra vez. Tras una interrupción, además, una persona debe autorizar expresamente otra importación (ver «Procedimiento de carga»).
 6. Los CSV tienen encabezados en español; saltos de línea y tabulaciones salen como un espacio.
-7. Ninguna columna admite números con formato de fecha, hora o porcentaje. El texto que solo parece una fecha sí se admite.
+7. Ninguna columna admite números cuyo formato de celda sea de fecha, hora o porcentaje; el texto fijo del formato («S/ », « de ») no cuenta. El texto que solo parece una fecha sí se admite.
 8. SKU y código de barras no pueden empezar con «=» (ignorando espacios). El alta manual no cambia.
 9. Textos de error nuevos: `<columna> has a date or time format | has a percentage format`, `SKU | Barcode must not start with =`.
-10. La pantalla advierte que solo se importa la primera hoja (aunque esté oculta) y sus ocho columnas.
+10. Solo se leen la primera hoja (aunque esté oculta) y sus ocho columnas; la pantalla advierte lo de la primera hoja.
+11. Un archivo con contraseña, un `.xls` renombrado o un contenido ajeno responde 400 `Invalid .xlsx file`.
 
 Sin cambios: solo `.xlsx`, las ocho columnas, importación parcial, rechazo de SKU existentes, `active` vacío = activo, estados de H-42, precio 0 permitido, alta manual, sin movimientos de stock.
 
@@ -39,12 +41,32 @@ Seleccionar `.xlsx` → **Validar archivo** (no escribe) → revisar totales, in
 
 ## Resultado incierto
 
-El servidor no ofrece consultar si una importación terminó: no hay identificador de operación ni endpoint de estado. Una validación posterior o el paso del tiempo no lo prueban. Por eso:
+El servidor no permite consultar si una importación terminó: no hay identificador de operación, endpoint de estado ni registro de fin. Una validación posterior, un total que ya no cambia o el paso del tiempo no lo prueban. La pantalla:
 
-- Antes de enviar, el navegador guarda una marca (archivo y hora). La retiran solo una respuesta mostrada al usuario o un rechazo anterior al procesamiento (400, 401, 403, 413, o petición que no llegó a salir).
-- Con la marca presente, «Confirmar importación» queda bloqueado, aunque se elija otro archivo, se valide, se navegue, se recargue o se use otra pestaña del mismo navegador. No hay reintentos automáticos.
-- Para continuar: revisar en Productos qué se creó, opcionalmente validar el mismo archivo y pulsar «Ya revisé el catálogo», que pide una segunda confirmación y obliga a validar de nuevo.
+- Guarda en el navegador, antes de enviar, una marca (archivo y hora). La retiran solo una respuesta mostrada al usuario o un rechazo anterior al procesamiento (400, 401, 403, 413, o petición que no llegó a salir).
+- Con la marca presente bloquea «Confirmar importación», aunque se elija otro archivo, se valide, se navegue, se recargue o se use otra pestaña. No hay reintentos automáticos.
+- «Permitir una nueva importación» pide una segunda confirmación y obliga a validar de nuevo, también en las demás pestañas.
 - Límites: la marca vive en un navegador (otro equipo, otro navegador o borrar datos no la ven) y la declaración es humana. La unicidad de SKU y código evita duplicados exactos, pero no es idempotencia.
+
+## Procedimiento de carga (un solo responsable)
+
+**Antes de cargar**
+
+1. Una persona, un equipo y un navegador. Mientras dure la carga, nadie más importa ni edita los productos del lote.
+2. Respaldo de la base verificado.
+3. Lotes de hasta 1 000 filas. Conservar cada archivo sin cambios y anotar el total de Productos antes de confirmar.
+
+**Si no aparece el resultado** (aviso, corte, error 504 o recarga): no volver a importar ni borrar los datos del navegador.
+
+| Paso | Qué hacer | Qué demuestra |
+| --- | --- | --- |
+| 1. Revisar | Buscar en Productos lo creado y comparar el total con el anotado. | Lo creado hasta ahora; no que haya terminado. |
+| 2. Reconciliar | Validar el archivo original sin cambiarlo. «El SKU ya existe» = está en el catálogo; fila válida = falta. | Qué falta; no que haya terminado. |
+| 3. Confirmar el fin | Si no falta ninguna fila, ese envío ya no puede crear nada. Si faltan, quien administra el servidor reinicia el backend, comprueba que el proceso nuevo arrancó después del envío (en la misma zona horaria: la pantalla muestra la hora del equipo y el servidor suele registrar en UTC) y se repite el paso 2. | Que la operación anterior no sigue en curso. |
+| 4. Autorizar | «Permitir una nueva importación», validar el original y confirmar: las existentes se rechazan y se crean las que faltan. | — |
+| 5. Cuadrar | Total final = total anotado + filas válidas de la primera validación. | Que el lote quedó completo. |
+
+**Condición antes de la carga real:** definir en PREPROD cómo se reinicia el backend y cómo se comprueba su hora de arranque, y ensayarlo. El paso 3 supone una sola instancia del backend.
 
 ## CSV de consulta
 
@@ -62,7 +84,7 @@ No es una protección universal (OWASP, «CSV Injection»): Excel puede quitar c
 
 ## Apache POI
 
-`poi-ooxml` 5.2.5 → 5.5.1 (última 5.x; 6.0.x es una versión mayor reciente con cambios de comportamiento). Transitivas que cambian: `commons-compress` 1.25.0 → 1.28.0 (corrige CVE-2024-25710 y CVE-2024-26308), `commons-io` 2.15.0 → 2.21.0, `commons-collections4` 4.4 → 4.5.0, `xmlbeans` 5.2.0 → 5.3.0, y entra `commons-lang3`, fijado en 3.18.0 porque Spring Boot 3.5 gestiona 3.17.0 (CVE-2025-48924). OSV no registra avisos para las versiones resultantes (consultado el 2026-12-29).
+`poi-ooxml` 5.2.5 → 5.5.1 (última 5.x; 6.0.x es una versión mayor reciente con cambios de comportamiento). Transitivas que cambian: `commons-compress` 1.25.0 → 1.28.0 (corrige CVE-2024-25710 y CVE-2024-26308), `commons-io` 2.15.0 → 2.21.0, `commons-collections4` 4.4 → 4.5.0, `xmlbeans` 5.2.0 → 5.3.0, y entra `commons-lang3`, fijado en 3.18.0 porque Spring Boot 3.5 gestiona 3.17.0 (CVE-2025-48924). `commons-codec` queda en 1.18.0, la versión que gestiona Spring Boot, anterior a la que declara POI; las pruebas no mostraron fallos. Contenido del JAR de esta rama: `poi`, `poi-ooxml` y `poi-ooxml-lite` 5.5.1, `commons-compress` 1.28.0 y `commons-lang3` 3.18.0. OSV no registra avisos para las versiones resultantes (consultado el 2026-12-29).
 
 ## Pruebas
 
@@ -77,11 +99,12 @@ No es una protección universal (OWASP, «CSV Injection»): Excel puede quitar c
 | Resultado incierto (0, 409, 500, 502, 504), recarga, navegación, otra pestaña, respuesta atrasada | `product-import-page.component.spec.ts` |
 | CSV con separadores, comillas, saltos, controles y ancho completo, incluidas combinaciones de hasta 4 caracteres | `csv-export.spec.ts` |
 | Formatos de fecha, hora, porcentaje y formatos legítimos; entradas ZIP duplicadas | `PoiProductImportWorkbookAdapterTest` |
+| Archivos ilegibles (contraseña, `.xls`, texto, zip ajeno, truncado): 400 | `PoiProductImportWorkbookAdapterTest`, `ProductImportHardeningIntegrationTest` |
 | `commons-lang3` no puede quedar fuera del JAR | `PoiRuntimeDependencyGuardTest` |
 
 **Antes de corregir:** backend, 8 de las 10 pruebas iniciales fallaban (las otras 2 describen conducta que se conserva); frontend, 10 de 11 pruebas nuevas fallaban. La prueba de confirmaciones simultáneas se añadió después.
 
-**Candidato final:** backend 1461/1461; frontend 1460/1460 (70 archivos) y build de producción correcto.
+**Candidato final:** backend 1472/1472 antes de las correcciones de archivos ilegibles y 136/136 pruebas focalizadas después; frontend 1463/1463 (70 archivos) y build de producción correcto. La suite completa sobre el contenido final la ejecuta la CI.
 
 **Expectativas anteriores modificadas** por el contrato literal:
 
@@ -90,20 +113,44 @@ No es una protección universal (OWASP, «CSV Injection»): Excel puede quitar c
 - `keepsReadingErrorsInOtherColumnsAsEmpty` pasa a `marksAnErrorInAnyOtherColumnInsteadOfReadingItAsEmpty`.
 - `shouldPersistTheStateShownInPreviewForAMixedFile`: el motivo pasa de `active is invalid` a `active contains an Excel error`; lo persistido no cambia.
 
-**Antes de la segunda ronda de correcciones:** fallaban 11 de las pruebas de resultado incierto, 19 de 30 de CSV, 15 de formatos e identificadores y 4 de entradas duplicadas.
+**Antes de la segunda ronda de correcciones:** fallaban 11 de las pruebas de resultado incierto, 19 de 30 de CSV, 15 de formatos e identificadores y 4 de entradas duplicadas. La revisión independiente halló después formatos de fecha con texto fijo que se aceptaban, formatos en soles sin decimales que se rechazaban, un error 500 en libros sin estilos y una vista previa que seguía confirmable tras resolver la marca en otra pestaña: 8 pruebas del adaptador y 1 de la pantalla fallaban. En el cierre, 4 de 5 archivos ilegibles daban 500.
 
 **Archivo editado con Excel 16** a partir de la plantilla generada con POI 5.5.1: «12-5», «1/2», «10:30» y «50%» se rechazan; «000123» se conserva.
 
 **Revisión visual local** (datos sintéticos, base desechable): 9 filas, 4 creadas y 5 rechazadas; código `000123` conservado, precio 0 e inactivo guardados, 0 movimientos de stock; sin desborde de página a 375 px.
 
-**Recarga a mitad de importación** (navegador, 1 000 filas sintéticas): aparece el aviso y la confirmación queda bloqueada mientras el servidor sigue creando (335, 664 y al final 1 000 productos, sin duplicados). Tras declarar la revisión y validar de nuevo, las 1 000 filas figuran como existentes.
+**Recarga a mitad de importación** (navegador, 1 000 filas sintéticas): aparece el aviso y la confirmación queda bloqueada mientras el servidor sigue creando (335, 664 y al final 1 000 productos, sin duplicados). Tras liberar el bloqueo y validar de nuevo, las 1 000 filas figuran como existentes.
 
-**Compatibilidad con PR #109** (`f097f74`, simulada sin tocar su rama): un conflicto en las propiedades de `backend/pom.xml` y un paso obligatorio. Al integrar:
+## Integración con PR #109
 
-1. Quedarse con las propiedades de #109 y retirar `commons-lang3.version` (Spring Boot 4.2.1 ya gestiona 3.21.0).
-2. Eliminar el bloque `commons-lang3` con `scope` test. Si permanece, el JAR se empaqueta sin la librería y leer cualquier Excel falla con `NoClassDefFoundError`; las pruebas no lo notarían sin `PoiRuntimeDependencyGuardTest`.
+Simulada sin tocar su rama (`f097f74`): un conflicto en las propiedades de `backend/pom.xml` y un paso obligatorio.
 
-Resuelto así: 119/119 pruebas del importador con Spring Boot 4.2.1 y `commons-lang3` 3.21.0 dentro del JAR. La pantalla no se probó con Angular 22: sus dependencias no están instaladas y no se descargaron.
+1. Resolver el conflicto conservando las propiedades de #109, sin `commons-lang3.version` (Spring Boot 4.2.1 gestiona 3.21.0).
+2. Eliminar el bloque completo `org.apache.commons:commons-lang3` con `<scope>test</scope>` y su comentario. Si permanece, el JAR se empaqueta sin la librería y leer cualquier Excel falla con `NoClassDefFoundError`.
+3. Empaquetar y revisar el JAR (Git Bash):
+
+```bash
+cd backend
+./mvnw -DskipTests clean package
+unzip -l target/backend-0.0.1-SNAPSHOT.jar | grep -E 'BOOT-INF/lib/(poi|commons-compress|commons-lang3)'
+```
+
+4. Repetir la comprobación sobre lo que se despliega: #109 compila el JAR dentro de la imagen (`backend/Dockerfile`), así que se extrae de la imagen del release, sin ejecutarla:
+
+```bash
+docker create --name inktoy-jar-check <imagen-del-release>
+docker cp inktoy-jar-check:/opt/app/app.jar app-release.jar
+docker rm inktoy-jar-check
+unzip -l app-release.jar | grep -E 'BOOT-INF/lib/(poi|commons-compress|commons-lang3)'
+rm app-release.jar
+```
+
+En ambos casos debe listar `poi`, `poi-ooxml` y `poi-ooxml-lite` 5.5.1, `commons-compress` 1.28.0 y `commons-lang3` 3.21.0. Si falta `commons-lang3`, no desplegar.
+
+5. Ejecutar `PoiRuntimeDependencyGuardTest` y las pruebas del importador; desplegado, validar un archivo sintético de una fila.
+6. Probar la pantalla con Angular 22.
+
+La simulación, previa a las correcciones finales, dio 119/119 pruebas del importador en Spring Boot 4.2.1. Angular 22 no se probó.
 
 ## Rendimiento local
 
@@ -128,11 +175,13 @@ Datos sintéticos, petición en proceso (sin Nginx), PostgreSQL en Docker Deskto
 - Un número con formato de relleno (`000000`) se muestra con ceros que no están guardados: se importa sin ellos.
 - Las columnas posteriores a la H y las hojas posteriores a la primera se ignoran sin aviso por fila.
 - Las fórmulas de tabla de datos de Excel no se detectaban como fórmula con POI 5.2.5; no se volvió a comprobar con 5.5.1.
-- Un archivo protegido con contraseña o un `.xls` renombrado responde 500 en lugar de 400.
+- No hay consulta de estado: confirmar el fin de un envío con filas pendientes exige reiniciar el backend.
+- Un libro dañado a mano dentro de una celda todavía puede responder 500.
+- Con dos pestañas, permitir otra importación desde la que muestra un resultado deja sin nombres su CSV.
 - La exportación CSV de perfiles online (ecommerce) no protege fórmulas; fuera de este alcance.
 - Un identificador guardado como número ya perdió sus ceros iniciales, y con 16 o más dígitos también precisión; no se reconstruyen. Propuesta aparte, no aplicada: rechazar identificadores numéricos de 16 o más dígitos.
 - La unicidad de SKU y código evita duplicados al reintentar, pero no es idempotencia completa: un SKU modificado crea otro producto.
-- Salir de la pantalla durante la confirmación pierde la respuesta; el servidor puede continuar y queda el aviso de resultado incierto.
+- Salir de la pantalla durante la confirmación pierde la respuesta; el servidor puede continuar y queda el aviso de resultado incierto. Al volver se puede permitir otra importación aunque siga en curso, tras la segunda confirmación.
 - Un fallo no clasificado a mitad de importación no detalla filas: hay que volver a validar.
 - El alta manual simultánea de un mismo SKU mantiene su mensaje genérico 409.
 
@@ -146,4 +195,4 @@ Datos sintéticos, petición en proceso (sin Nginx), PostgreSQL en Docker Deskto
 
 ## Pendiente en el VPS
 
-Validar y confirmar lotes sintéticos a través del Nginx real (tiempos, memoria, 413 y 504, y el aviso de resultado incierto); verificar que la versión desplegada contiene H-42 y este lote, con POI 5.5.1 y `commons-lang3` dentro del JAR.
+Validar y confirmar lotes sintéticos a través del Nginx real (tiempos, memoria, 413 y 504, y el aviso de resultado incierto); ensayar el reinicio del procedimiento de carga; verificar que la versión desplegada contiene H-42 y este lote, con POI 5.5.1 y `commons-lang3` dentro del JAR.

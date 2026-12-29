@@ -2,6 +2,12 @@ package com.erppos.backend.erp.catalog;
 
 import com.erppos.backend.erp.catalog.application.usecase.ProductImportUseCase;
 import com.erppos.backend.erp.catalog.infrastructure.imports.PoiProductImportWorkbookAdapter;
+import org.apache.poi.hssf.usermodel.HSSFWorkbook;
+import org.apache.poi.openxml4j.opc.OPCPackage;
+import org.apache.poi.poifs.crypt.EncryptionInfo;
+import org.apache.poi.poifs.crypt.EncryptionMode;
+import org.apache.poi.poifs.crypt.Encryptor;
+import org.apache.poi.poifs.filesystem.POIFSFileSystem;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellStyle;
 import org.apache.poi.ss.usermodel.FormulaError;
@@ -10,17 +16,22 @@ import org.apache.poi.ss.usermodel.Workbook;
 import org.apache.poi.ss.util.CellRangeAddress;
 import org.apache.poi.xssf.usermodel.XSSFCell;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.junit.jupiter.api.Named;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
+import java.util.stream.Stream;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 import java.util.zip.ZipOutputStream;
@@ -133,7 +144,9 @@ class PoiProductImportWorkbookAdapterTest {
     /** Excel guarda un numero distinto del que se ve (12-5 es una fecha; 50 % es 0,5): no se adivina cual queria el usuario. */
     @ParameterizedTest
     @ValueSource(strings = {"m/d/yy", "d-mmm", "dd/mm/yyyy", "h:mm", "hh:mm:ss", "[h]:mm:ss", "mmm-yy",
-            "[$-F800]dddd\\,\\ mmmm\\ dd\\,\\ yyyy", "[$-F400]h:mm:ss\\ AM/PM"})
+            "[$-F800]dddd\\,\\ mmmm\\ dd\\,\\ yyyy", "[$-F400]h:mm:ss\\ AM/PM",
+            "d\" de \"mmmm\" de \"yyyy", "[$-280A]d\" de \"mmmm\" de \"yyyy;@", "d\" de \"mmmm", "h\" hrs \"",
+            "[h]:mm", "[mm]:ss", "[s]"})
     void rejectsANumberShownAsADateOrTimeInEveryColumn(String format) throws Exception {
         for (int column = 0; column < COLUMNS.size(); column++) {
             ProductImportUseCase.ParsedRow row = parse(column, numberShownAs(46027, format));
@@ -156,7 +169,8 @@ class PoiProductImportWorkbookAdapterTest {
     /** Un signo % o unas letras de fecha escritos como texto fijo del formato no cambian el numero guardado. */
     @ParameterizedTest
     @ValueSource(strings = {"General", "0", "0.00", "#,##0.00", "000000", "\"S/ \"#,##0.00", "[$S/-es-PE] #,##0.00",
-            "_-\"S/\"* #,##0.00_-;-\"S/\"* #,##0.00_-", "0\" %\"", "0\\%", "#,##0 \"und/mes\"", "[Red]0.00", "@"})
+            "_-\"S/\"* #,##0.00_-;-\"S/\"* #,##0.00_-", "0\" %\"", "0\\%", "#,##0 \"und/mes\"", "[Red]0.00", "@",
+            "\"S/ \"0", "\"S/. \"0", "\"DS-\"000000"})
     void keepsNumbersWhoseFormatDoesNotChangeThem(String format) throws Exception {
         ProductImportUseCase.ParsedRow row = parse(PRICE, numberShownAs(12.5, format));
 
@@ -179,6 +193,32 @@ class PoiProductImportWorkbookAdapterTest {
         assertEquals(Map.of(), row.cellProblems());
     }
 
+    /** Algunos generadores escriben styles.xml sin cellXfs: POI devuelve entonces un estilo nulo. */
+    @Test
+    void readsANumberFromAWorkbookWithoutCellStyles() throws Exception {
+        byte[] original = workbook(PRICE, cell -> cell.setCellValue(12.5));
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        try (ZipInputStream input = new ZipInputStream(new ByteArrayInputStream(original));
+             ZipOutputStream zip = new ZipOutputStream(output)) {
+            for (ZipEntry entry = input.getNextEntry(); entry != null; entry = input.getNextEntry()) {
+                byte[] bytes = input.readAllBytes();
+                if (entry.getName().equals("xl/styles.xml")) {
+                    String xml = new String(bytes, StandardCharsets.UTF_8);
+                    String stripped = xml.replaceAll("(?s)<cellXfs[ >].*?</cellXfs>", "");
+                    assertTrue(!stripped.equals(xml), "styles.xml no contiene cellXfs");
+                    bytes = stripped.getBytes(StandardCharsets.UTF_8);
+                }
+                zip.putNextEntry(new ZipEntry(entry.getName()));
+                zip.write(bytes);
+            }
+        }
+
+        ProductImportUseCase.ParsedRow row = adapter.parse(output.toByteArray()).get(0);
+
+        assertEquals("12.5", row.salePrice());
+        assertEquals(Map.of(), row.cellProblems());
+    }
+
     private static Consumer<Cell> numberShownAs(double value, String format) {
         return cell -> {
             Workbook workbook = cell.getSheet().getWorkbook();
@@ -187,6 +227,46 @@ class PoiProductImportWorkbookAdapterTest {
             cell.setCellValue(value);
             cell.setCellStyle(style);
         };
+    }
+
+    /** Contraseña, .xls renombrado o contenido ajeno: es un archivo no admitido, no un fallo del servidor. */
+    @ParameterizedTest
+    @MethodSource("unreadableFiles")
+    void rejectsAFileThatIsNotAReadableXlsxWithoutAServerError(byte[] content) {
+        ResponseStatusException rejected = assertThrows(ResponseStatusException.class, () -> adapter.parse(content));
+
+        assertEquals(400, rejected.getStatusCode().value());
+        assertEquals("Invalid .xlsx file", rejected.getReason());
+    }
+
+    private static Stream<Named<byte[]>> unreadableFiles() throws Exception {
+        byte[] template = new PoiProductImportWorkbookAdapter().createTemplate();
+        ByteArrayOutputStream legacy = new ByteArrayOutputStream();
+        try (HSSFWorkbook workbook = new HSSFWorkbook()) {
+            workbook.createSheet("products");
+            workbook.write(legacy);
+        }
+        ByteArrayOutputStream protectedFile = new ByteArrayOutputStream();
+        try (POIFSFileSystem fileSystem = new POIFSFileSystem();
+             OPCPackage source = OPCPackage.open(new ByteArrayInputStream(template))) {
+            Encryptor encryptor = new EncryptionInfo(EncryptionMode.agile).getEncryptor();
+            encryptor.confirmPassword("synthetic");
+            try (OutputStream encrypted = encryptor.getDataStream(fileSystem)) {
+                source.save(encrypted);
+            }
+            fileSystem.writeFilesystem(protectedFile);
+        }
+        ByteArrayOutputStream otherZip = new ByteArrayOutputStream();
+        try (ZipOutputStream zip = new ZipOutputStream(otherZip)) {
+            zip.putNextEntry(new ZipEntry("notas.txt"));
+            zip.write(1);
+        }
+        return Stream.of(
+                Named.of("xls renombrado", legacy.toByteArray()),
+                Named.of("xlsx con contraseña", protectedFile.toByteArray()),
+                Named.of("texto renombrado", "sku;name".getBytes(StandardCharsets.UTF_8)),
+                Named.of("zip que no es un libro", otherZip.toByteArray()),
+                Named.of("xlsx truncado", Arrays.copyOf(template, template.length / 2)));
     }
 
     /** CVE-2025-31672: dos entradas con el mismo nombre permiten que cada programa lea un contenido distinto. */

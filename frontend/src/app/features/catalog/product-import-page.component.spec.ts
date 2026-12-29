@@ -108,6 +108,16 @@ describe("Importación de productos: estado activo o inactivo", () => {
     expect(page.button(/confirmar importación/i).disabled).toBe(true);
   });
 
+  it("explica en español un archivo que el servidor no puede leer", async () => {
+    const page = await openWithFile();
+    page.http.expectOne({ method: "POST", url: `${endpoint}/preview` })
+      .flush({ message: "Invalid .xlsx file" }, { status: 400, statusText: "Bad Request" });
+    await page.fixture.whenStable();
+
+    expect(page.root.querySelector(".ui-alert--error")?.textContent).toContain("sin contraseña");
+    expect(page.button(/confirmar importación/i).disabled).toBe(true);
+  });
+
   const priced = (rowNumber: number, salePrice: string, active: string): ProductImportPreviewRow =>
     ({ ...row(rowNumber, active), salePrice });
 
@@ -260,6 +270,9 @@ describe("Importación de productos: estado activo o inactivo", () => {
 
   function expectBlocked(page: Awaited<ReturnType<typeof openPreview>>) {
     expect(warning(page.root)).toContain(uncertain);
+    // Revisar o comparar no acredita el fin: la pantalla lo dice.
+    expect(warning(page.root)).toContain("no prueba que haya terminado");
+    expect(warning(page.root)).toContain("solo lo asegura un reinicio");
     expect(page.button(/confirmar importación/i).disabled).toBe(true);
     page.fixture.componentInstance.confirmImport();
     page.http.expectNone(`${endpoint}/confirm-file`);
@@ -321,13 +334,13 @@ describe("Importación de productos: estado activo o inactivo", () => {
     await page.fixture.whenStable();
     const dialog = TestBed.inject(ConfirmDialogService);
 
-    page.button(/ya revisé el catálogo/i).click();
+    page.button(/permitir una nueva importación/i).click();
     expect(dialog.currentState?.description).toContain("no puede comprobar");
     dialog.cancel();
     await page.fixture.whenStable();
     expectBlocked(page);
 
-    page.button(/ya revisé el catálogo/i).click();
+    page.button(/permitir una nueva importación/i).click();
     dialog.confirmAction();
     await page.fixture.whenStable();
     expect(warning(page.root)).toBe("");
@@ -349,13 +362,49 @@ describe("Importación de productos: estado activo o inactivo", () => {
     expect(warning(page.root)).toContain("lote-2.xlsx");
   });
 
+  it("si otra pestaña la da por resuelta, exige validar de nuevo", async () => {
+    const page = await openPreview([row(2, "true")]);
+    localStorage.setItem("inktoy.catalog.import-pending",
+      JSON.stringify({ id: "otra", startedAt: "2026-12-29T15:00:00.000Z", fileName: "lote-2.xlsx" }));
+    window.dispatchEvent(new StorageEvent("storage"));
+    await page.fixture.whenStable();
+    expect(warning(page.root)).toContain("lote-2.xlsx");
+
+    localStorage.removeItem("inktoy.catalog.import-pending");
+    window.dispatchEvent(new StorageEvent("storage"));
+    await page.fixture.whenStable();
+
+    expect(warning(page.root)).toBe("");
+    expect(page.button(/confirmar importación/i).disabled).toBe(true);
+    page.fixture.componentInstance.confirmImport();
+    page.http.expectNone(`${endpoint}/confirm-file`);
+  });
+
+  it("una marca resuelta en otra pestaña no borra un resultado ya mostrado", async () => {
+    const page = await openPreview([row(2, "true")]);
+    const request = await confirm(page);
+    request.flush({ totalRows: 1, createdRows: 1, rejectedRows: 0, rows: [] });
+    await page.fixture.whenStable();
+
+    localStorage.setItem("inktoy.catalog.import-pending",
+      JSON.stringify({ id: "otra", startedAt: "2026-12-29T15:00:00.000Z", fileName: "lote-2.xlsx" }));
+    window.dispatchEvent(new StorageEvent("storage"));
+    localStorage.removeItem("inktoy.catalog.import-pending");
+    window.dispatchEvent(new StorageEvent("storage"));
+    await page.fixture.whenStable();
+
+    // Los nombres del CSV de resultado salen de la vista previa.
+    expect(page.states()).toEqual(["Activo"]);
+    expect(page.button(/confirmar importación/i).disabled).toBe(true);
+  });
+
   it("una respuesta atrasada no retira el aviso de una importación posterior", async () => {
     const first = await openPreview([row(2, "true")]);
     const oldRequest = await confirm(first);
     first.fixture.destroy();
 
     const second = await reload();
-    second.button(/ya revisé el catálogo/i).click();
+    second.button(/permitir una nueva importación/i).click();
     TestBed.inject(ConfirmDialogService).confirmAction();
     await second.fixture.whenStable();
     await selectAndValidate(second, "productos.xlsx");
