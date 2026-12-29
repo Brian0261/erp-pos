@@ -16,6 +16,7 @@ No acredita el importador para producción: faltan las validaciones sobre la ver
 | Los CSV podían contener texto que Excel ejecuta como fórmula, también partiendo una celda con «;». | Protección común a los dos CSV (ver «CSV de consulta»). |
 | Una fecha, hora o porcentaje se importaba como el número que Excel guarda: «12-5» como precio valía más de 46 000. | La fila se rechaza y se informa la columna. |
 | Un «=...» escrito en SKU o código de barras (columnas de texto) se importaba literal. | La fila se rechaza. |
+| Un `.xlsx` con dos entradas ZIP del mismo nombre se aceptaba (CVE-2025-31672). | Apache POI 5.5.1 lo rechaza; respuesta 400. |
 
 ## Cambios de contrato
 
@@ -59,6 +60,10 @@ Comprobado con archivos sintéticos en Excel 16 de Windows, abriendo con separad
 
 No es una protección universal (OWASP, «CSV Injection»): Excel puede quitar comillas o apóstrofos al volver a guardar, y no se probaron LibreOffice, Google Sheets ni otras versiones de Excel. El CSV es para consultar, no para reimportar.
 
+## Apache POI
+
+`poi-ooxml` 5.2.5 → 5.5.1 (última 5.x; 6.0.x es una versión mayor reciente con cambios de comportamiento). Transitivas que cambian: `commons-compress` 1.25.0 → 1.28.0 (corrige CVE-2024-25710 y CVE-2024-26308), `commons-io` 2.15.0 → 2.21.0, `commons-collections4` 4.4 → 4.5.0, `xmlbeans` 5.2.0 → 5.3.0, y entra `commons-lang3`, fijado en 3.18.0 porque Spring Boot 3.5 gestiona 3.17.0 (CVE-2025-48924). OSV no registra avisos para las versiones resultantes (consultado el 2026-12-29).
+
 ## Pruebas
 
 | Requisito | Evidencia |
@@ -71,7 +76,8 @@ No es una protección universal (OWASP, «CSV Injection»): Excel puede quitar c
 | Mensajes, contadores, envío único, rechazos y 413 | `product-import-page.component.spec.ts` |
 | Resultado incierto (0, 409, 500, 502, 504), recarga, navegación, otra pestaña, respuesta atrasada | `product-import-page.component.spec.ts` |
 | CSV con separadores, comillas, saltos, controles y ancho completo, incluidas combinaciones de hasta 4 caracteres | `csv-export.spec.ts` |
-| Formatos de fecha, hora, porcentaje y formatos legítimos | `PoiProductImportWorkbookAdapterTest` |
+| Formatos de fecha, hora, porcentaje y formatos legítimos; entradas ZIP duplicadas | `PoiProductImportWorkbookAdapterTest` |
+| `commons-lang3` no puede quedar fuera del JAR | `PoiRuntimeDependencyGuardTest` |
 
 **Antes de corregir:** backend, 8 de las 10 pruebas iniciales fallaban (las otras 2 describen conducta que se conserva); frontend, 10 de 11 pruebas nuevas fallaban. La prueba de confirmaciones simultáneas se añadió después.
 
@@ -84,15 +90,20 @@ No es una protección universal (OWASP, «CSV Injection»): Excel puede quitar c
 - `keepsReadingErrorsInOtherColumnsAsEmpty` pasa a `marksAnErrorInAnyOtherColumnInsteadOfReadingItAsEmpty`.
 - `shouldPersistTheStateShownInPreviewForAMixedFile`: el motivo pasa de `active is invalid` a `active contains an Excel error`; lo persistido no cambia.
 
-**Antes de la segunda ronda de correcciones:** fallaban 11 de las pruebas de resultado incierto, 19 de 30 de CSV y 15 de formatos e identificadores.
+**Antes de la segunda ronda de correcciones:** fallaban 11 de las pruebas de resultado incierto, 19 de 30 de CSV, 15 de formatos e identificadores y 4 de entradas duplicadas.
 
-**Archivo editado con Excel 16** a partir de la plantilla: «12-5», «1/2», «10:30» y «50%» se rechazan; «000123» se conserva.
+**Archivo editado con Excel 16** a partir de la plantilla generada con POI 5.5.1: «12-5», «1/2», «10:30» y «50%» se rechazan; «000123» se conserva.
 
 **Revisión visual local** (datos sintéticos, base desechable): 9 filas, 4 creadas y 5 rechazadas; código `000123` conservado, precio 0 e inactivo guardados, 0 movimientos de stock; sin desborde de página a 375 px.
 
 **Recarga a mitad de importación** (navegador, 1 000 filas sintéticas): aparece el aviso y la confirmación queda bloqueada mientras el servidor sigue creando (335, 664 y al final 1 000 productos, sin duplicados). Tras declarar la revisión y validar de nuevo, las 1 000 filas figuran como existentes.
 
-**Compatibilidad con PR #109** (`f097f74`, simulada sin tocar su rama): se revisa en el cambio de dependencias.
+**Compatibilidad con PR #109** (`f097f74`, simulada sin tocar su rama): un conflicto en las propiedades de `backend/pom.xml` y un paso obligatorio. Al integrar:
+
+1. Quedarse con las propiedades de #109 y retirar `commons-lang3.version` (Spring Boot 4.2.1 ya gestiona 3.21.0).
+2. Eliminar el bloque `commons-lang3` con `scope` test. Si permanece, el JAR se empaqueta sin la librería y leer cualquier Excel falla con `NoClassDefFoundError`; las pruebas no lo notarían sin `PoiRuntimeDependencyGuardTest`.
+
+Resuelto así: 119/119 pruebas del importador con Spring Boot 4.2.1 y `commons-lang3` 3.21.0 dentro del JAR. La pantalla no se probó con Angular 22: sus dependencias no están instaladas y no se descargaron.
 
 ## Rendimiento local
 
@@ -116,7 +127,7 @@ Datos sintéticos, petición en proceso (sin Nginx), PostgreSQL en Docker Deskto
 - La confirmación JSON (`/confirm`, sin uso en la pantalla) valida valores, no celdas: un cliente que reenvíe filas de la vista previa ignorando sus errores podría crear una fila rechazada en el archivo.
 - Un número con formato de relleno (`000000`) se muestra con ceros que no están guardados: se importa sin ellos.
 - Las columnas posteriores a la H y las hojas posteriores a la primera se ignoran sin aviso por fila.
-- Las fórmulas de tabla de datos de Excel no se detectaban como fórmula con POI 5.2.5.
+- Las fórmulas de tabla de datos de Excel no se detectaban como fórmula con POI 5.2.5; no se volvió a comprobar con 5.5.1.
 - Un archivo protegido con contraseña o un `.xls` renombrado responde 500 en lugar de 400.
 - La exportación CSV de perfiles online (ecommerce) no protege fórmulas; fuera de este alcance.
 - Un identificador guardado como número ya perdió sus ceros iniciales, y con 16 o más dígitos también precisión; no se reconstruyen. Propuesta aparte, no aplicada: rechazar identificadores numéricos de 16 o más dígitos.
@@ -135,4 +146,4 @@ Datos sintéticos, petición en proceso (sin Nginx), PostgreSQL en Docker Deskto
 
 ## Pendiente en el VPS
 
-Validar y confirmar lotes sintéticos a través del Nginx real (tiempos, memoria, 413 y 504, y el aviso de resultado incierto); verificar que la versión desplegada contiene H-42 y este lote.
+Validar y confirmar lotes sintéticos a través del Nginx real (tiempos, memoria, 413 y 504, y el aviso de resultado incierto); verificar que la versión desplegada contiene H-42 y este lote, con POI 5.5.1 y `commons-lang3` dentro del JAR.

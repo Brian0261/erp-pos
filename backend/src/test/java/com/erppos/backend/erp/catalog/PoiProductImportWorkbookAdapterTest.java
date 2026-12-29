@@ -17,12 +17,17 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
+import java.util.zip.ZipOutputStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /** Lectura con los tipos de celda reales de Excel: solo los valores literales son utilizables. */
 class PoiProductImportWorkbookAdapterTest {
@@ -182,6 +187,43 @@ class PoiProductImportWorkbookAdapterTest {
             cell.setCellValue(value);
             cell.setCellStyle(style);
         };
+    }
+
+    /** CVE-2025-31672: dos entradas con el mismo nombre permiten que cada programa lea un contenido distinto. */
+    @ParameterizedTest
+    @ValueSource(strings = {"xl/worksheets/sheet1.xml", "xl/sharedStrings.xml", "xl/workbook.xml", "[Content_Types].xml"})
+    void rejectsAWorkbookWithTwoZipEntriesOfTheSameName(String entry) throws Exception {
+        byte[] original = workbook(ACTIVE, cell -> cell.setCellValue("inactivo"));
+        assertEquals(1, adapter.parse(original).size());
+
+        ResponseStatusException rejected = assertThrows(ResponseStatusException.class,
+                () -> adapter.parse(withDuplicatedEntry(original, entry)));
+
+        assertEquals(400, rejected.getStatusCode().value());
+    }
+
+    /** ZipOutputStream no admite nombres repetidos: se escribe con un nombre gemelo y se renombra en los bytes. */
+    private static byte[] withDuplicatedEntry(byte[] source, String name) throws Exception {
+        String twin = name.substring(0, name.length() - 1) + "~";
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        boolean duplicated = false;
+        try (ZipInputStream input = new ZipInputStream(new ByteArrayInputStream(source));
+             ZipOutputStream zip = new ZipOutputStream(output)) {
+            for (ZipEntry entry = input.getNextEntry(); entry != null; entry = input.getNextEntry()) {
+                byte[] bytes = input.readAllBytes();
+                zip.putNextEntry(new ZipEntry(entry.getName()));
+                zip.write(bytes);
+                if (entry.getName().equals(name)) {
+                    zip.putNextEntry(new ZipEntry(twin));
+                    zip.write(bytes);
+                    duplicated = true;
+                }
+            }
+        }
+        assertTrue(duplicated, "la plantilla no contiene " + name);
+        // ISO-8859-1 conserva cada byte; solo cambia el nombre en la cabecera local y en el directorio central.
+        String patched = output.toString(StandardCharsets.ISO_8859_1).replace(twin, name);
+        return patched.getBytes(StandardCharsets.ISO_8859_1);
     }
 
     private String active(Consumer<Cell> content) throws Exception {
