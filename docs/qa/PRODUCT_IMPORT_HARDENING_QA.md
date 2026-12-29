@@ -45,8 +45,10 @@ El servidor no permite consultar si una importación terminó: no hay identifica
 
 - Guarda en el navegador, antes de enviar, una marca (archivo y hora). La retiran solo una respuesta mostrada al usuario o un rechazo anterior al procesamiento (400, 401, 403, 413, o petición que no llegó a salir).
 - Con la marca presente bloquea «Confirmar importación», aunque se elija otro archivo, se valide, se navegue, se recargue o se use otra pestaña. No hay reintentos automáticos.
+- Comprobar y anotar la marca, y darla por resuelta, ocurren dentro de un Web Lock común a las pestañas (`inktoy.catalog.import-turn`). Quien envía lo conserva hasta que su petición termina: otra pestaña no puede enviar ni dar por resuelta la marca. Si no hay Web Locks, o la marca no se puede leer y guardar, no se envía nada.
 - «Permitir una nueva importación» pide una segunda confirmación y obliga a validar de nuevo, también en las demás pestañas.
-- Límites: la marca vive en un navegador (otro equipo, otro navegador o borrar datos no la ven) y la declaración es humana. La unicidad de SKU y código evita duplicados exactos, pero no es idempotencia.
+- Alcance: pestañas y ventanas de un mismo perfil de navegador y origen, en contexto seguro (HTTPS o localhost). No cubre otro perfil, navegador o equipo, el borrado de datos ni una llamada directa a la API.
+- Límites: el servidor no coordina ni deduplica envíos, así que **no es idempotencia distribuida**; la unicidad de SKU y código solo evita duplicados exactos. Cerrar o recargar la pestaña libera el turno, pero la marca permanece y sigue bloqueando. La norma no garantiza que una escritura de `localStorage` se vea al instante en otra pestaña; el turno abarca toda la petición, así que quien lo obtiene después lee una marca escrita antes de ella. La declaración de revisión es humana.
 
 ## Procedimiento de carga (un solo responsable)
 
@@ -97,6 +99,7 @@ No es una protección universal (OWASP, «CSV Injection»): Excel puede quitar c
 | Fallo técnico o restricción no clasificada interrumpe y conserva lo ya creado | `ProductImportHardeningIntegrationTest` |
 | Mensajes, contadores, envío único, rechazos y 413 | `product-import-page.component.spec.ts` |
 | Resultado incierto (0, 409, 500, 502, 504), recarga, navegación, otra pestaña, respuesta atrasada | `product-import-page.component.spec.ts` |
+| Dos pestañas a la vez, turno retenido, almacenamiento o coordinación no disponibles, cambio de sesión o cierre antes de enviar | `product-import-page.component.spec.ts` |
 | CSV con separadores, comillas, saltos, controles y ancho completo, incluidas combinaciones de hasta 4 caracteres | `csv-export.spec.ts` |
 | Formatos de fecha, hora, porcentaje y formatos legítimos; entradas ZIP duplicadas | `PoiProductImportWorkbookAdapterTest` |
 | Archivos ilegibles (contraseña, `.xls`, texto, zip ajeno, truncado): 400 | `PoiProductImportWorkbookAdapterTest`, `ProductImportHardeningIntegrationTest` |
@@ -104,7 +107,7 @@ No es una protección universal (OWASP, «CSV Injection»): Excel puede quitar c
 
 **Antes de corregir:** backend, 8 de las 10 pruebas iniciales fallaban (las otras 2 describen conducta que se conserva); frontend, 10 de 11 pruebas nuevas fallaban. La prueba de confirmaciones simultáneas se añadió después.
 
-**Candidato final:** backend 1472/1472 antes de las correcciones de archivos ilegibles y 136/136 pruebas focalizadas después; frontend 1463/1463 (70 archivos) y build de producción correcto. La suite completa sobre el contenido final la ejecuta la CI.
+**Candidato final:** backend 1472/1472 antes de las correcciones de archivos ilegibles y 136/136 pruebas focalizadas después; frontend 1474/1474 (70 archivos) y build de producción correcto. La suite completa sobre el contenido final la ejecuta la CI.
 
 **Expectativas anteriores modificadas** por el contrato literal:
 
@@ -113,7 +116,7 @@ No es una protección universal (OWASP, «CSV Injection»): Excel puede quitar c
 - `keepsReadingErrorsInOtherColumnsAsEmpty` pasa a `marksAnErrorInAnyOtherColumnInsteadOfReadingItAsEmpty`.
 - `shouldPersistTheStateShownInPreviewForAMixedFile`: el motivo pasa de `active is invalid` a `active contains an Excel error`; lo persistido no cambia.
 
-**Antes de la segunda ronda de correcciones:** fallaban 11 de las pruebas de resultado incierto, 19 de 30 de CSV, 15 de formatos e identificadores y 4 de entradas duplicadas. La revisión independiente halló después formatos de fecha con texto fijo que se aceptaban, formatos en soles sin decimales que se rechazaban, un error 500 en libros sin estilos y una vista previa que seguía confirmable tras resolver la marca en otra pestaña: 8 pruebas del adaptador y 1 de la pantalla fallaban. En el cierre, 4 de 5 archivos ilegibles daban 500.
+**Antes de la segunda ronda de correcciones:** fallaban 11 de las pruebas de resultado incierto, 19 de 30 de CSV, 15 de formatos e identificadores y 4 de entradas duplicadas. La revisión independiente halló después formatos de fecha con texto fijo que se aceptaban, formatos en soles sin decimales que se rechazaban, un error 500 en libros sin estilos y una vista previa que seguía confirmable tras resolver la marca en otra pestaña: 8 pruebas del adaptador y 1 de la pantalla fallaban. En el cierre, 4 de 5 archivos ilegibles daban 500. La revisión de Codex halló después que dos pestañas podían anotar a la vez y que la segunda borraba la marca de la primera: la prueba con dos pestañas terminaba sin marca.
 
 **Archivo editado con Excel 16** a partir de la plantilla generada con POI 5.5.1: «12-5», «1/2», «10:30» y «50%» se rechazan; «000123» se conserva.
 
@@ -181,9 +184,10 @@ Datos sintéticos, petición en proceso (sin Nginx), PostgreSQL en Docker Deskto
 - La exportación CSV de perfiles online (ecommerce) no protege fórmulas; fuera de este alcance.
 - Un identificador guardado como número ya perdió sus ceros iniciales, y con 16 o más dígitos también precisión; no se reconstruyen. Propuesta aparte, no aplicada: rechazar identificadores numéricos de 16 o más dígitos.
 - La unicidad de SKU y código evita duplicados al reintentar, pero no es idempotencia completa: un SKU modificado crea otro producto.
-- Salir de la pantalla durante la confirmación pierde la respuesta; el servidor puede continuar y queda el aviso de resultado incierto. Al volver se puede permitir otra importación aunque siga en curso, tras la segunda confirmación.
+- Salir de la pantalla durante la confirmación pierde la respuesta; el servidor puede continuar y queda el aviso de resultado incierto. Mientras la petición siga viva en la pestaña no se puede permitir otra importación; tras cerrar la pestaña o perder la conexión sí, aunque el servidor continúe: por eso el procedimiento.
 - Un fallo no clasificado a mitad de importación no detalla filas: hay que volver a validar.
 - El alta manual simultánea de un mismo SKU mantiene su mensaje genérico 409.
+- Prueba e2e obsoleta: «importación productos: error tras HTTP diferido» (suite focal completa, fuera de la CI) todavía espera que un 409 muestre el error y habilite el botón; con este PR un 409 es un resultado incierto. Ya fallaba en `e63b23a`; actualizarla queda pendiente.
 
 ## Preparación del catálogo real
 

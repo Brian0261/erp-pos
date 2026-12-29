@@ -1,8 +1,10 @@
 import { CommonModule } from "@angular/common";
-import { ChangeDetectorRef, inject, Component } from "@angular/core";
+import { ChangeDetectorRef, inject, Component, PendingTasks } from "@angular/core";
 import { RouterLink } from "@angular/router";
 import { HttpErrorResponse } from "@angular/common/http";
+import { finalize } from "rxjs";
 
+import { AuthService } from "../../core/auth/auth.service";
 import { BoundAuthSessionError } from "../../core/auth/bound-auth-context";
 import { ConfirmDialogService } from "../../shared/dialogs/confirm-dialog.service";
 import {
@@ -13,11 +15,16 @@ import {
 } from "./data/catalog.models";
 import { csvCell } from "./data/csv-export";
 import { toHttpErrorMessage } from "./data/http-error-message";
-import { PendingImport, ProductImportPendingService } from "./data/product-import-pending.service";
+import { ImportRefusal, PendingImport, ProductImportPendingService } from "./data/product-import-pending.service";
 import { ProductImportService } from "./data/product-import.service";
 
 // Respuestas que el servidor da antes de procesar el archivo: en cualquier otro fallo puede haber productos creados.
 const REJECTED_BEFORE_PROCESSING = [400, 401, 403, 413];
+const IMPORT_REFUSALS: Record<ImportRefusal, string> = {
+  busy: "Otra pestaña o pantalla de este navegador está importando. Espera a que termine; no se envió nada.",
+  pending: "", // El aviso de importación sin resultado ya lo explica.
+  unavailable: "Este navegador no puede proteger el envío (almacenamiento o coordinación no disponibles), así que no se envió nada.",
+};
 
 // Columnas de la plantilla, con la letra que muestra Excel y un nombre para el operador.
 const TEMPLATE_COLUMNS: Record<string, string> = {
@@ -763,6 +770,8 @@ export class ProductImportPageComponent {
 
   private readonly pendingImports = inject(ProductImportPendingService);
   private readonly confirmDialog = inject(ConfirmDialogService);
+  private readonly auth = inject(AuthService);
+  private readonly pendingTasks = inject(PendingTasks);
   private sendingImport: string | null = null;
   private destroyed = false;
 
@@ -1107,9 +1116,16 @@ export class ProductImportPageComponent {
       variant: "warning",
     });
     if (!reviewed || this.destroyed) return;
-    this.pendingImports.settle(pending.id);
-    // La vista previa puede ser anterior a lo que creó esa importación.
-    this.preview = null;
+    const done = this.pendingTasks.add();
+    const dismissed = await this.pendingImports.dismiss(pending.id);
+    done();
+    if (dismissed) {
+      // La vista previa puede ser anterior a lo que creó esa importación.
+      this.preview = null;
+      this.errorMessage = "";
+    } else {
+      this.errorMessage = "No se puede dar por resuelta mientras haya una importación en curso en este navegador. Espera a que termine o cierra la pestaña que la envió.";
+    }
     this.changeDetector.markForCheck();
   }
 
@@ -1253,7 +1269,7 @@ export class ProductImportPageComponent {
     });
   }
 
-  confirmImport(): void {
+  async confirmImport(): Promise<void> {
     if (!this.preview || !this.selectedFile || this.previewLoading || this.confirmLoading
         || this.confirmResult || this.pendingImports.refresh()) {
       if (!this.selectedFile) {
@@ -1276,12 +1292,32 @@ export class ProductImportPageComponent {
     this.successMessage = "";
     this.resultPage = 1;
 
-    const operation = this.pendingImports.begin(this.selectedFile.name);
-    this.sendingImport = operation;
-    this.productImportService.confirmFile(this.selectedFile).subscribe({
+    const file = this.selectedFile;
+    const session = this.auth.getSessionId();
+    const done = this.pendingTasks.add();
+    const turn = await this.pendingImports.begin(file.name);
+    done();
+    if (typeof turn === "string") {
+      this.confirmLoading = false;
+      this.errorMessage = IMPORT_REFUSALS[turn];
+      this.changeDetector.markForCheck();
+      return;
+    }
+    // El turno se concede de forma asíncrona: si entretanto cambió la pantalla, el archivo o la sesión, no se envía.
+    if (this.destroyed || this.selectedFile !== file || this.auth.getSessionId() !== session) {
+      turn.settle();
+      turn.release();
+      this.confirmLoading = false;
+      this.errorMessage = "No se envió nada: la pantalla, el archivo o la sesión cambiaron antes de enviar.";
+      this.changeDetector.markForCheck();
+      return;
+    }
+
+    this.sendingImport = turn.id;
+    this.productImportService.confirmFile(file).pipe(finalize(() => turn.release())).subscribe({
       next: (response) => {
         // Si la pantalla ya se cerró nadie vio el resultado: el aviso se queda para que se revise el catálogo.
-        if (!this.destroyed) this.pendingImports.settle(operation);
+        if (!this.destroyed) turn.settle();
         this.confirmLoading = false;
         this.confirmResult = response;
         this.successMessage = `Importación finalizada. ${response.createdRows} producto(s) creado(s).`;
@@ -1292,7 +1328,7 @@ export class ProductImportPageComponent {
         const neverProcessed = error instanceof BoundAuthSessionError
           || (error instanceof HttpErrorResponse && REJECTED_BEFORE_PROCESSING.includes(error.status));
         if (neverProcessed) {
-          this.pendingImports.settle(operation);
+          turn.settle();
           this.errorMessage = this.fileErrorMessage(error, "No se pudo confirmar la importación.");
         }
         this.changeDetector.markForCheck();

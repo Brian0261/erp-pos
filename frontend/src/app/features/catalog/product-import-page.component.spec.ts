@@ -4,8 +4,10 @@ import { TestBed } from "@angular/core/testing";
 import { provideRouter } from "@angular/router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
+import { AuthService } from "../../core/auth/auth.service";
 import { ConfirmDialogService } from "../../shared/dialogs/confirm-dialog.service";
 import { ProductImportPreviewRow } from "./data/catalog.models";
+import { ProductImportPendingService } from "./data/product-import-pending.service";
 import { ProductImportPageComponent } from "./product-import-page.component";
 
 const endpoint = "/api/v1/products/import";
@@ -16,17 +18,25 @@ const row = (rowNumber: number, active: string | null, errors: string[] = []): P
   category: "Útiles", unit: "UND", salePrice: "1.00", active, valid: errors.length === 0, errors,
 });
 
+const pendingKey = "inktoy.catalog.import-pending";
+const turnLock = "inktoy.catalog.import-turn";
+/** Cerrar o recargar una pestaña libera su turno; aquí se fuerza esa liberación. */
+const freeTurn = () => navigator.locks.request(turnLock, { steal: true }, () => {});
+/** Se resuelve cuando ya terminó quien tenía o había pedido el turno. */
+const turnFinished = () => navigator.locks.request(turnLock, () => {});
+
 /** H-42: el estado que se ve es el que el servidor va a guardar; la pantalla no lo vuelve a interpretar. */
 describe("Importación de productos: estado activo o inactivo", () => {
   beforeEach(() => localStorage.clear());
-  afterEach(() => {
+  afterEach(async () => {
     vi.restoreAllMocks();
     TestBed.inject(HttpTestingController).verify();
+    await freeTurn();
     localStorage.clear();
   });
 
-  async function openWithFile() {
-    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])] });
+  async function openWithFile(configure = true) {
+    if (configure) TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting(), provideRouter([])] });
     const fixture = TestBed.createComponent(ProductImportPageComponent);
     const http = TestBed.inject(HttpTestingController);
     await fixture.whenStable();
@@ -45,8 +55,8 @@ describe("Importación de productos: estado activo o inactivo", () => {
     return { fixture, http, root, button, file, states };
   }
 
-  async function openPreview(rows: ProductImportPreviewRow[]) {
-    const page = await openWithFile();
+  async function openPreview(rows: ProductImportPreviewRow[], configure = true) {
+    const page = await openWithFile(configure);
     const validRows = rows.filter((item) => item.valid).length;
     page.http.expectOne({ method: "POST", url: `${endpoint}/preview` })
       .flush({ totalRows: rows.length, validRows, invalidRows: rows.length - validRows, rows });
@@ -264,18 +274,25 @@ describe("Importación de productos: estado activo o inactivo", () => {
 
   /** Una recarga real: se pierde todo lo que vivía en memoria y solo queda lo guardado en el navegador. */
   async function reload() {
+    await freeTurn();
     TestBed.resetTestingModule();
     return openPreview([row(2, "true")]);
   }
 
-  function expectBlocked(page: Awaited<ReturnType<typeof openPreview>>) {
+  async function expectBlocked(page: Awaited<ReturnType<typeof openPreview>>) {
     expect(warning(page.root)).toContain(uncertain);
     // Revisar o comparar no acredita el fin: la pantalla lo dice.
     expect(warning(page.root)).toContain("no prueba que haya terminado");
     expect(warning(page.root)).toContain("solo lo asegura un reinicio");
     expect(page.button(/confirmar importación/i).disabled).toBe(true);
-    page.fixture.componentInstance.confirmImport();
+    await page.fixture.componentInstance.confirmImport();
     page.http.expectNone(`${endpoint}/confirm-file`);
+  }
+
+  async function allowNewImport(page: Awaited<ReturnType<typeof openPreview>>) {
+    page.button(/permitir una nueva importación/i).click();
+    TestBed.inject(ConfirmDialogService).confirmAction();
+    await vi.waitFor(() => expect(warning(page.root)).toBe(""));
   }
 
   for (const status of [0, 500, 502, 504, 409]) {
@@ -286,11 +303,11 @@ describe("Importación de productos: estado activo o inactivo", () => {
 
       expect(page.root.querySelector(".ui-alert--success")?.textContent || "").not.toContain("creado");
       expect(page.root.querySelector(".result-card")).toBeNull();
-      expectBlocked(page);
+      await expectBlocked(page);
 
       await selectAndValidate(page, "otro-lote.xlsx");
       expect(warning(page.root)).toContain("productos.xlsx");
-      expectBlocked(page);
+      await expectBlocked(page);
     });
   }
 
@@ -300,7 +317,7 @@ describe("Importación de productos: estado activo o inactivo", () => {
     expect(warning(page.root)).toBe("");
 
     const reloaded = await reload();
-    expectBlocked(reloaded);
+    await expectBlocked(reloaded);
   });
 
   it("no da por conocido el resultado si llega después de salir de la pantalla", async () => {
@@ -309,7 +326,7 @@ describe("Importación de productos: estado activo o inactivo", () => {
     page.fixture.destroy();
     request.flush({ totalRows: 1, createdRows: 1, rejectedRows: 0, rows: [] });
 
-    expectBlocked(await reload());
+    await expectBlocked(await reload());
   });
 
   it("no guarda aviso cuando el resultado se recibió o el servidor rechazó el archivo sin procesarlo", async () => {
@@ -338,12 +355,9 @@ describe("Importación de productos: estado activo o inactivo", () => {
     expect(dialog.currentState?.description).toContain("no puede comprobar");
     dialog.cancel();
     await page.fixture.whenStable();
-    expectBlocked(page);
+    await expectBlocked(page);
 
-    page.button(/permitir una nueva importación/i).click();
-    dialog.confirmAction();
-    await page.fixture.whenStable();
-    expect(warning(page.root)).toBe("");
+    await allowNewImport(page);
     expect(page.button(/confirmar importación/i).disabled).toBe(true);
     expect(page.root.querySelector("table.import-table")).toBeNull();
 
@@ -356,7 +370,7 @@ describe("Importación de productos: estado activo o inactivo", () => {
     localStorage.setItem("inktoy.catalog.import-pending",
       JSON.stringify({ id: "otra", startedAt: "2026-12-29T15:00:00.000Z", fileName: "lote-2.xlsx" }));
 
-    page.fixture.componentInstance.confirmImport();
+    await page.fixture.componentInstance.confirmImport();
     page.http.expectNone(`${endpoint}/confirm-file`);
     await page.fixture.whenStable();
     expect(warning(page.root)).toContain("lote-2.xlsx");
@@ -376,7 +390,7 @@ describe("Importación de productos: estado activo o inactivo", () => {
 
     expect(warning(page.root)).toBe("");
     expect(page.button(/confirmar importación/i).disabled).toBe(true);
-    page.fixture.componentInstance.confirmImport();
+    await page.fixture.componentInstance.confirmImport();
     page.http.expectNone(`${endpoint}/confirm-file`);
   });
 
@@ -396,6 +410,129 @@ describe("Importación de productos: estado activo o inactivo", () => {
     // Los nombres del CSV de resultado salen de la vista previa.
     expect(page.states()).toEqual(["Activo"]);
     expect(page.button(/confirmar importación/i).disabled).toBe(true);
+  });
+
+  /** Cada pestaña tiene su propio servicio; comparten el almacenamiento y la coordinación del navegador. */
+  async function openTwoTabs() {
+    TestBed.overrideComponent(ProductImportPageComponent, { add: { providers: [ProductImportPendingService] } });
+    const first = await openPreview([row(2, "true")]);
+    return [first, await openPreview([row(2, "true")], false)] as const;
+  }
+
+  it("dos pestañas que confirman a la vez envían una sola y ninguna borra la marca de la otra", async () => {
+    const [first, second] = await openTwoTabs();
+    // Ninguna ve todavía la marca de la otra: es la ventana entre comprobar y anotar.
+    const blind = vi.spyOn(Storage.prototype, "getItem").mockReturnValue(null);
+    first.button(/confirmar importación/i).click();
+    second.button(/confirmar importación/i).click();
+    await first.fixture.whenStable();
+    await second.fixture.whenStable();
+    blind.mockRestore();
+
+    const sent = first.http.match(`${endpoint}/confirm-file`);
+    sent[0].flush(null, { status: 0, statusText: "Sin respuesta" });
+    sent[1]?.flush({ totalRows: 1, createdRows: 1, rejectedRows: 0, rows: [] });
+    await second.fixture.whenStable();
+
+    expect(localStorage.getItem(pendingKey)).not.toBeNull();
+    expect(sent).toHaveLength(1);
+    expect(second.root.querySelector(".ui-alert--error")?.textContent).toContain("está importando");
+    window.dispatchEvent(new StorageEvent("storage"));
+    await second.fixture.whenStable();
+    await expectBlocked(second);
+  });
+
+  it("mientras una pestaña envía, otra no puede darla por resuelta", async () => {
+    const [first, second] = await openTwoTabs();
+    const request = await confirm(first);
+    window.dispatchEvent(new StorageEvent("storage"));
+    await second.fixture.whenStable();
+
+    second.button(/permitir una nueva importación/i).click();
+    TestBed.inject(ConfirmDialogService).confirmAction();
+
+    await vi.waitFor(() => expect(second.root.querySelector(".ui-alert--error")?.textContent).toContain("en curso"));
+    expect(localStorage.getItem(pendingKey)).not.toBeNull();
+    request.flush({ totalRows: 1, createdRows: 1, rejectedRows: 0, rows: [] });
+  });
+
+  it("al salir de la pantalla y volver, el envío en curso tampoco se puede dar por resuelto", async () => {
+    const first = await openPreview([row(2, "true")]);
+    const request = await confirm(first);
+    first.fixture.destroy();
+    const back = await openPreview([row(2, "true")], false);
+
+    back.button(/permitir una nueva importación/i).click();
+    TestBed.inject(ConfirmDialogService).confirmAction();
+    await vi.waitFor(() => expect(back.root.querySelector(".ui-alert--error")?.textContent).toContain("en curso"));
+    await expectBlocked(back);
+
+    request.flush({ totalRows: 1, createdRows: 1, rejectedRows: 0, rows: [] });
+    await turnFinished();
+    await allowNewImport(back);
+  });
+
+  it("al terminar un envío la otra pestaña puede confirmar", async () => {
+    const [first, second] = await openTwoTabs();
+    (await confirm(first)).flush({ totalRows: 1, createdRows: 1, rejectedRows: 0, rows: [] });
+    await turnFinished();
+
+    (await confirm(second)).flush({ totalRows: 1, createdRows: 0, rejectedRows: 1, rows: [] });
+    expect(localStorage.getItem(pendingKey)).toBeNull();
+  });
+
+  it("no envía si el navegador no puede coordinar las pestañas", async () => {
+    const page = await openPreview([row(2, "true")]);
+    const unavailable = vi.spyOn(Navigator.prototype, "locks", "get").mockReturnValue(undefined as unknown as LockManager);
+
+    await page.fixture.componentInstance.confirmImport();
+    await page.fixture.whenStable();
+    unavailable.mockRestore();
+
+    page.http.expectNone(`${endpoint}/confirm-file`);
+    expect(page.root.querySelector(".ui-alert--error")?.textContent).toContain("no puede proteger el envío");
+    expect(localStorage.getItem(pendingKey)).toBeNull();
+  });
+
+  for (const operation of ["getItem", "setItem"] as const) {
+    it(`no envía si falla ${operation} de la marca, y suelta el turno`, async () => {
+      const page = await openPreview([row(2, "true")]);
+      const original = Storage.prototype[operation] as (this: Storage, ...args: string[]) => string | null;
+      const failing = vi.spyOn(Storage.prototype, operation).mockImplementation(function (this: Storage, ...args: string[]) {
+        if (args[0] === pendingKey) throw new DOMException("bloqueado", "SecurityError");
+        return original.apply(this, args) as never;
+      });
+
+      await page.fixture.componentInstance.confirmImport();
+      await page.fixture.whenStable();
+      failing.mockRestore();
+
+      page.http.expectNone(`${endpoint}/confirm-file`);
+      expect(page.root.querySelector(".ui-alert--error")?.textContent).toContain("no puede proteger el envío");
+      (await confirm(page)).flush({ totalRows: 1, createdRows: 1, rejectedRows: 0, rows: [] });
+    });
+  }
+
+  it("no envía si la pantalla se cierra mientras se pide el turno", async () => {
+    const page = await openPreview([row(2, "true")]);
+    page.button(/confirmar importación/i).click();
+    page.fixture.destroy();
+    await turnFinished();
+
+    page.http.expectNone(`${endpoint}/confirm-file`);
+    expect(localStorage.getItem(pendingKey)).toBeNull();
+  });
+
+  it("no envía si la sesión cambia mientras se pide el turno", async () => {
+    const page = await openPreview([row(2, "true")]);
+    vi.spyOn(TestBed.inject(AuthService), "getSessionId").mockReturnValueOnce("sesion-a").mockReturnValue("sesion-b");
+
+    await page.fixture.componentInstance.confirmImport();
+    await page.fixture.whenStable();
+
+    page.http.expectNone(`${endpoint}/confirm-file`);
+    expect(page.root.querySelector(".ui-alert--error")?.textContent).toContain("sesión cambiaron");
+    expect(localStorage.getItem(pendingKey)).toBeNull();
   });
 
   it("una respuesta atrasada no retira el aviso de una importación posterior", async () => {
@@ -436,5 +573,44 @@ describe("Importación de productos: estado activo o inactivo", () => {
 
     expect(page.root.querySelector(".ui-alert--error")?.textContent).toContain("demasiado grande");
     expect(page.root.textContent).not.toContain(uncertain);
+  });
+});
+
+describe("Turno de importación compartido por las pestañas", () => {
+  beforeEach(() => localStorage.clear());
+  afterEach(async () => {
+    await freeTurn();
+    localStorage.clear();
+  });
+
+  it("dos pestañas que piden el turno a la vez: solo una lo obtiene y la otra no toca la marca", async () => {
+    const [a, b] = [new ProductImportPendingService(), new ProductImportPendingService()];
+
+    const [first, second] = await Promise.all([a.begin("a.xlsx"), b.begin("b.xlsx")]);
+
+    expect(typeof first).toBe("object");
+    expect(second).toBe("busy");
+    expect(JSON.parse(localStorage.getItem(pendingKey)!).fileName).toBe("a.xlsx");
+  });
+
+  it("sin respuesta la marca permanece y ningún otro envío la sobrescribe ni la retira", async () => {
+    const [a, b] = [new ProductImportPendingService(), new ProductImportPendingService()];
+    const first = await a.begin("a.xlsx");
+    if (typeof first === "string") throw new Error(first);
+    const mark = localStorage.getItem(pendingKey);
+
+    expect(await b.dismiss(first.id)).toBe(false);
+    first.release();
+    await turnFinished();
+    expect(await b.begin("b.xlsx")).toBe("pending");
+    expect(localStorage.getItem(pendingKey)).toBe(mark);
+
+    await turnFinished();
+    expect(await b.dismiss(first.id)).toBe(true);
+    await turnFinished();
+    const next = await b.begin("b.xlsx");
+    if (typeof next === "string") throw new Error(next);
+    first.settle();
+    expect(JSON.parse(localStorage.getItem(pendingKey)!).id).toBe(next.id);
   });
 });
