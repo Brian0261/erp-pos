@@ -29,6 +29,9 @@
 	<properties>
 		<java.version>17</java.version>
 		<aws.sdk.version>2.25.70</aws.sdk.version>
+		<!-- Apache POI 5.5.1 usa commons-compress 1.28.0, que necesita commons-lang3 en ejecucion y declara 3.18.0; Spring Boot 3.5 gestiona
+		     3.17.0 (CVE-2025-48924). Retirar cuando el BOM de Spring Boot gestione 3.18.0 o posterior. -->
+		<commons-lang3.version>3.18.0</commons-lang3.version>
 	</properties>
 	<dependencies>
 		<dependency>
@@ -80,7 +83,7 @@
 		<dependency>
 			<groupId>org.apache.poi</groupId>
 			<artifactId>poi-ooxml</artifactId>
-			<version>5.2.5</version>
+			<version>5.5.1</version>
 		</dependency>
 		<dependency>
 			<groupId>software.amazon.awssdk</groupId>

@@ -1,18 +1,65 @@
 import { CommonModule } from "@angular/common";
-import { ChangeDetectorRef, inject, Component } from "@angular/core";
+import { ChangeDetectorRef, inject, Component, PendingTasks } from "@angular/core";
 import { RouterLink } from "@angular/router";
+import { HttpErrorResponse } from "@angular/common/http";
+import { finalize } from "rxjs";
 
+import { AuthService } from "../../core/auth/auth.service";
+import { BoundAuthSessionError } from "../../core/auth/bound-auth-context";
+import { ConfirmDialogService } from "../../shared/dialogs/confirm-dialog.service";
 import {
   ProductImportConfirmResponse,
+  ProductImportConfirmRowResponse,
   ProductImportPreviewRow,
   ProductImportPreviewResponse,
 } from "./data/catalog.models";
+import { csvCell } from "./data/csv-export";
 import { toHttpErrorMessage } from "./data/http-error-message";
+import { ImportRefusal, PendingImport, ProductImportPendingService } from "./data/product-import-pending.service";
 import { ProductImportService } from "./data/product-import.service";
+
+// Respuestas que el servidor da antes de procesar el archivo: en cualquier otro fallo puede haber productos creados.
+const REJECTED_BEFORE_PROCESSING = [400, 401, 403, 413];
+const IMPORT_REFUSALS: Record<ImportRefusal, string> = {
+  busy: "Otra pestaña o pantalla de este navegador está importando. Espera a que termine; no se envió nada.",
+  pending: "", // El aviso de importación sin resultado ya lo explica.
+  unavailable: "Este navegador no puede proteger el envío (almacenamiento o coordinación no disponibles), así que no se envió nada.",
+};
+
+// Columnas de la plantilla, con la letra que muestra Excel y un nombre para el operador.
+const TEMPLATE_COLUMNS: Record<string, string> = {
+  sku: "Columna A (SKU)",
+  barcode: "Columna B (Código de barras)",
+  name: "Columna C (Nombre)",
+  description: "Columna D (Descripción)",
+  category: "Columna E (Categoría)",
+  unit: "Columna F (Unidad)",
+  salePrice: "Columna G (Precio de venta)",
+  active: "Columna H (Estado)",
+};
+
+const CELL_PROBLEMS: Record<string, string> = {
+  "contains a formula": "contiene una fórmula. Escribe el valor directamente.",
+  "contains an Excel error": "contiene un error de Excel. Corrige la celda.",
+  "is part of merged cells": "está en celdas combinadas. Sepáralas.",
+  "has a date or time format": "tiene formato de fecha u hora. Cambia la celda a Texto o Número y vuelve a escribir el valor.",
+  "has a percentage format": "tiene formato de porcentaje. Cambia la celda a Texto o Número y vuelve a escribir el valor.",
+};
+
+const LENGTH_FIELDS: Record<string, string> = {
+  SKU: "El SKU",
+  Barcode: "El código de barras",
+  Name: "El nombre",
+  Description: "La descripción",
+};
 
 @Component({
     selector: "app-product-import-page",
     imports: [CommonModule, RouterLink],
+    host: {
+      "(window:storage)": "refreshPendingImport()",
+      "(window:beforeunload)": "warnBeforeLeaving($event)",
+    },
     template: `
     <section class="ui-card import-page">
       <header class="ui-page-head">
@@ -72,6 +119,15 @@ import { ProductImportService } from "./data/product-import.service";
           </button>
         </div>
 
+        <p class="ui-muted selected-file">
+          La plantilla solo admite valores escritos directamente: sin fórmulas, errores de Excel ni celdas combinadas, y
+          sin formato de fecha, hora o porcentaje. Escribe el SKU y el código de barras como texto para conservar los
+          ceros iniciales.
+        </p>
+        <p class="ui-muted selected-file">
+          <strong>Solo se importa la primera hoja del archivo</strong> (sus ocho columnas); las demás se ignoran.
+        </p>
+
         @if (selectedFile) {
           <p class="ui-muted selected-file">
             Archivo seleccionado: {{ selectedFile.name }}
@@ -79,6 +135,36 @@ import { ProductImportService } from "./data/product-import.service";
         }
       </section>
 
+      @if (confirmLoading) {
+        <p class="ui-alert ui-alert--info">Importando: no cierres ni recargues la página hasta ver el resultado.</p>
+      }
+      @if (unresolvedImport; as pendingImport) {
+        <div class="ui-alert ui-alert--warning unresolved-import" role="alert">
+          <strong>No se sabe cuántos productos se crearon.</strong>
+          <p>
+            {{ pendingImportLabel(pendingImport) }} no ha mostrado su resultado. El servidor puede haber creado algunos
+            productos, todos o ninguno, y puede seguir trabajando. El sistema no puede comprobar si terminó.
+          </p>
+          <p>«Confirmar importación» está bloqueado en este navegador. Antes de permitir otra:</p>
+          <ol>
+            <li>
+              <strong>Revisa</strong> en <a routerLink="/catalogo/productos">Productos</a> qué se creó. Que el total no
+              cambie no prueba que haya terminado.
+            </li>
+            <li>
+              <strong>Compara</strong> validando el archivo original, sin cambiarlo: «El SKU ya existe» indica que está en
+              el catálogo (de ese envío o de antes); una fila válida todavía falta.
+            </li>
+            <li>
+              <strong>Si falta alguna</strong>, no sigas hasta confirmar que la operación anterior terminó: solo lo
+              asegura un reinicio del servidor del ERP, hecho por quien lo administra. Después valida otra vez.
+            </li>
+          </ol>
+          <button type="button" class="ui-button ui-button--secondary" (click)="releaseUnresolvedImport()">
+            Permitir una nueva importación
+          </button>
+        </div>
+      }
       @if (errorMessage) {
         <p class="ui-alert ui-alert--error">
           {{ errorMessage }}
@@ -120,7 +206,21 @@ import { ProductImportService } from "./data/product-import.service";
             <span class="summary-label">Filas con error</span>
             <strong>{{ preview.invalidRows }}</strong>
           </article>
+          <article class="summary-card">
+            <span class="summary-label">Se crearán inactivos</span>
+            <strong>{{ inactiveRowCount }}</strong>
+          </article>
+          <article class="summary-card">
+            <span class="summary-label">Con precio cero</span>
+            <strong>{{ zeroPriceRowCount }}</strong>
+          </article>
         </section>
+      }
+
+      @if (preview && zeroPriceRowCount > 0) {
+        <p class="ui-alert ui-alert--warning">
+          Hay {{ zeroPriceRowCount }} fila(s) válida(s) con precio 0. Se importarán así: confirma que es intencional.
+        </p>
       }
 
       @if (preview && preview.invalidRows > 0) {
@@ -196,6 +296,50 @@ import { ProductImportService } from "./data/product-import.service";
             <p><strong>Creados:</strong> {{ confirmResult.createdRows }}</p>
             <p><strong>Rechazados:</strong> {{ confirmResult.rejectedRows }}</p>
           </div>
+
+          <div class="result-actions">
+            <button type="button" class="ui-button ui-button--secondary" (click)="downloadResultCsv()">
+              Descargar resultado completo
+            </button>
+            <p class="ui-muted">
+              El CSV es solo de consulta. Corrige las filas rechazadas en el Excel original y vuelve a validarlo.
+            </p>
+          </div>
+
+          @if (rejectedResultRows.length > 0) {
+            <div class="ui-table-wrapper">
+              <table class="ui-table" aria-label="Filas rechazadas">
+                <thead>
+                  <tr>
+                    <th>Fila</th>
+                    <th>SKU</th>
+                    <th>Motivo del rechazo</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (item of visibleRejectedRows; track item.rowNumber) {
+                    <tr>
+                      <td>{{ item.rowNumber }}</td>
+                      <td class="cell-code">{{ item.sku || "-" }}</td>
+                      <td>{{ translateErrors(item.errors) }}</td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+
+            @if (totalResultPages > 1) {
+              <div class="preview-pagination">
+                <button type="button" class="ui-button ui-button--secondary" (click)="resultPage = resultPage - 1" [disabled]="resultPage === 1">
+                  Rechazos anteriores
+                </button>
+                <span class="ui-muted">Página {{ resultPage }} de {{ totalResultPages }}</span>
+                <button type="button" class="ui-button ui-button--secondary" (click)="resultPage = resultPage + 1" [disabled]="resultPage === totalResultPages">
+                  Más rechazos
+                </button>
+              </div>
+            }
+          }
         </section>
       }
 
@@ -278,7 +422,7 @@ import { ProductImportService } from "./data/product-import.service";
                   <td>{{ row.rowNumber }}</td>
                   <td class="cell-code">{{ row.sku || "-" }}</td>
                   <td class="cell-code">{{ row.barcode || "Sin codigo" }}</td>
-                  <td>{{ row.name || "-" }}</td>
+                  <td class="cell-name">{{ row.name || "-" }}</td>
                   <td>{{ row.category || "-" }}</td>
                   <td>{{ row.unit || "-" }}</td>
                   <td>{{ row.salePrice || "-" }}</td>
@@ -438,6 +582,17 @@ import { ProductImportService } from "./data/product-import.service";
         margin: 0;
       }
 
+      .result-actions {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: var(--space-3);
+      }
+
+      .result-actions p {
+        margin: 0;
+      }
+
       .result-grid p {
         margin: 0;
       }
@@ -541,6 +696,17 @@ import { ProductImportService } from "./data/product-import.service";
         white-space: nowrap;
       }
 
+      /* Un nombre sin espacios no debe sacar de la vista la columna que explica el rechazo. */
+      .cell-name {
+        min-width: 14rem;
+        overflow-wrap: anywhere;
+      }
+
+      .unresolved-import p,
+      .unresolved-import ol {
+        margin: var(--space-2) 0;
+      }
+
       .row-errors {
         margin: var(--space-2) 0 0;
         padding-left: 1rem;
@@ -600,6 +766,41 @@ export class ProductImportPageComponent {
   downloadingErrorCsv = false;
   errorMessage = "";
   successMessage = "";
+  resultPage = 1;
+
+  private readonly pendingImports = inject(ProductImportPendingService);
+  private readonly confirmDialog = inject(ConfirmDialogService);
+  private readonly auth = inject(AuthService);
+  private readonly pendingTasks = inject(PendingTasks);
+  private sendingImport: string | null = null;
+  private destroyed = false;
+
+  /** Importación sin resultado, salvo la que esta misma pantalla está esperando ahora. */
+  get unresolvedImport(): PendingImport | null {
+    const pending = this.pendingImports.current();
+    return pending && !(this.confirmLoading && pending.id === this.sendingImport) ? pending : null;
+  }
+
+  get inactiveRowCount(): number {
+    return this.preview?.rows.filter((row) => row.valid && row.active === "false").length ?? 0;
+  }
+
+  get zeroPriceRowCount(): number {
+    return this.preview?.rows.filter((row) => row.valid && Number(row.salePrice) === 0).length ?? 0;
+  }
+
+  get rejectedResultRows(): ProductImportConfirmRowResponse[] {
+    return this.confirmResult?.rows.filter((row) => !row.created) ?? [];
+  }
+
+  get totalResultPages(): number {
+    return Math.max(1, Math.ceil(this.rejectedResultRows.length / this.previewPageSize));
+  }
+
+  get visibleRejectedRows(): ProductImportConfirmRowResponse[] {
+    const start = (this.resultPage - 1) * this.previewPageSize;
+    return this.rejectedResultRows.slice(start, start + this.previewPageSize);
+  }
 
   get filteredPreviewRows(): ProductImportPreviewRow[] {
     if (!this.preview) {
@@ -872,7 +1073,61 @@ export class ProductImportPageComponent {
 
   private readonly changeDetector = inject(ChangeDetectorRef);
 
-  constructor(private readonly productImportService: ProductImportService) {}
+  constructor(private readonly productImportService: ProductImportService) {
+    this.pendingImports.refresh();
+  }
+
+  ngOnDestroy(): void {
+    this.destroyed = true;
+  }
+
+  refreshPendingImport(): void {
+    const blocked = this.unresolvedImport !== null;
+    this.pendingImports.refresh();
+    // Se resolvió en otra pestaña: la vista previa puede ser anterior a lo que creó esa importación.
+    if (blocked && !this.unresolvedImport && !this.confirmResult) {
+      this.preview = null;
+      this.successMessage = "";
+    }
+    this.changeDetector.markForCheck();
+  }
+
+  warnBeforeLeaving(event: Event): void {
+    if (this.confirmLoading) event.preventDefault();
+  }
+
+  pendingImportLabel(pending: PendingImport): string {
+    const sent = new Date(pending.startedAt);
+    const when = Number.isNaN(sent.getTime())
+      ? ""
+      : ` enviada el ${sent.toLocaleString("es-PE", { dateStyle: "short", timeStyle: "short" })}`;
+    return `La importación${pending.fileName ? ` de «${pending.fileName}»` : ""}${when}`;
+  }
+
+  async releaseUnresolvedImport(): Promise<void> {
+    const pending = this.unresolvedImport;
+    if (!pending) return;
+    const reviewed = await this.confirmDialog.confirm({
+      title: "¿Permitir una nueva importación?",
+      description:
+        "Revisar el catálogo no demuestra que la importación anterior haya terminado, y el sistema no puede comprobarlo. Continúa solo si todo lo que el archivo debía crear ya está en el catálogo, o si el servidor del ERP se reinició después de ese envío.",
+      confirmText: "Sí, permitir importar de nuevo",
+      cancelText: "Todavía no",
+      variant: "warning",
+    });
+    if (!reviewed || this.destroyed) return;
+    const done = this.pendingTasks.add();
+    const dismissed = await this.pendingImports.dismiss(pending.id);
+    done();
+    if (dismissed) {
+      // La vista previa puede ser anterior a lo que creó esa importación.
+      this.preview = null;
+      this.errorMessage = "";
+    } else {
+      this.errorMessage = "No se puede dar por resuelta mientras haya una importación en curso en este navegador. Espera a que termine o cierra la pestaña que la envió.";
+    }
+    this.changeDetector.markForCheck();
+  }
 
   onFileSelected(event: Event): void {
     const input = event.target as HTMLInputElement;
@@ -938,33 +1193,43 @@ export class ProductImportPageComponent {
     this.downloadingErrorCsv = true;
     try {
       const rows = this.preview.rows.filter((row) => !row.valid);
-      const headers = ["rowNumber", "sku", "barcode", "name", "category", "unit", "salePrice", "active", "errors"];
-      const csvLines = [headers.join(",")];
-
-      for (const row of rows) {
-        csvLines.push([
+      this.downloadCsv(
+        "productos_importacion_errores.csv",
+        ["Fila", "SKU", "Código de barras", "Nombre", "Categoría", "Unidad", "Precio de venta", "Estado", "Errores"],
+        rows.map((row) => [
           row.rowNumber,
-          this.csvValue(row.sku),
-          this.csvValue(row.barcode),
-          this.csvValue(row.name),
-          this.csvValue(row.category),
-          this.csvValue(row.unit),
-          this.csvValue(row.salePrice),
-          this.csvValue(row.active),
-          this.csvValue(row.errors.map((error) => this.translateError(error)).join("; ")),
-        ].join(","));
-      }
-
-      const blob = new Blob(["\ufeff" + csvLines.join("\r\n")], { type: "text/csv;charset=utf-8;" });
-      const url = window.URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      anchor.href = url;
-      anchor.download = "productos_importacion_errores.csv";
-      anchor.click();
-      window.URL.revokeObjectURL(url);
+          row.sku,
+          row.barcode,
+          row.name,
+          row.category,
+          row.unit,
+          row.salePrice,
+          this.translateActive(row.active),
+          this.translateErrors(row.errors),
+        ]),
+      );
     } finally {
       this.downloadingErrorCsv = false;
     }
+  }
+
+  downloadResultCsv(): void {
+    if (!this.confirmResult) {
+      return;
+    }
+
+    const names = new Map(this.preview?.rows.map((row) => [row.rowNumber, row.name]));
+    this.downloadCsv(
+      "productos_importacion_resultado.csv",
+      ["Fila", "SKU", "Nombre", "Resultado", "Motivo"],
+      this.confirmResult.rows.map((row) => [
+        row.rowNumber,
+        row.sku,
+        names.get(row.rowNumber) ?? null,
+        row.created ? "Creado" : "Rechazado",
+        this.translateErrors(row.errors),
+      ]),
+    );
   }
 
   validateFile(): void {
@@ -980,6 +1245,7 @@ export class ProductImportPageComponent {
 
     this.previewLoading = true;
     this.preview = null;
+    this.resultPage = 1;
     this.confirmResult = null;
     this.errorMessage = "";
     this.successMessage = "";
@@ -997,17 +1263,15 @@ export class ProductImportPageComponent {
       },
       error: (error: unknown) => {
         this.previewLoading = false;
-        this.errorMessage = toHttpErrorMessage(
-          error,
-          "No se pudo validar el archivo.",
-        );
+        this.errorMessage = this.fileErrorMessage(error, "No se pudo validar el archivo.");
         this.changeDetector.markForCheck();
       },
     });
   }
 
-  confirmImport(): void {
-    if (!this.preview || !this.selectedFile || this.previewLoading || this.confirmLoading) {
+  async confirmImport(): Promise<void> {
+    if (!this.preview || !this.selectedFile || this.previewLoading || this.confirmLoading
+        || this.confirmResult || this.pendingImports.refresh()) {
       if (!this.selectedFile) {
         this.errorMessage = "Selecciona un archivo .xlsx antes de confirmar la importación.";
       }
@@ -1026,10 +1290,34 @@ export class ProductImportPageComponent {
     this.confirmLoading = true;
     this.errorMessage = "";
     this.successMessage = "";
-    this.confirmResult = null;
+    this.resultPage = 1;
 
-    this.productImportService.confirmFile(this.selectedFile).subscribe({
+    const file = this.selectedFile;
+    const session = this.auth.getSessionId();
+    const done = this.pendingTasks.add();
+    const turn = await this.pendingImports.begin(file.name);
+    done();
+    if (typeof turn === "string") {
+      this.confirmLoading = false;
+      this.errorMessage = IMPORT_REFUSALS[turn];
+      this.changeDetector.markForCheck();
+      return;
+    }
+    // El turno se concede de forma asíncrona: si entretanto cambió la pantalla, el archivo o la sesión, no se envía.
+    if (this.destroyed || this.selectedFile !== file || this.auth.getSessionId() !== session) {
+      turn.settle();
+      turn.release();
+      this.confirmLoading = false;
+      this.errorMessage = "No se envió nada: la pantalla, el archivo o la sesión cambiaron antes de enviar.";
+      this.changeDetector.markForCheck();
+      return;
+    }
+
+    this.sendingImport = turn.id;
+    this.productImportService.confirmFile(file).pipe(finalize(() => turn.release())).subscribe({
       next: (response) => {
+        // Si la pantalla ya se cerró nadie vio el resultado: el aviso se queda para que se revise el catálogo.
+        if (!this.destroyed) turn.settle();
         this.confirmLoading = false;
         this.confirmResult = response;
         this.successMessage = `Importación finalizada. ${response.createdRows} producto(s) creado(s).`;
@@ -1037,17 +1325,25 @@ export class ProductImportPageComponent {
       },
       error: (error: unknown) => {
         this.confirmLoading = false;
-        this.errorMessage = toHttpErrorMessage(
-          error,
-          "No se pudo confirmar la importación.",
-        );
+        const neverProcessed = error instanceof BoundAuthSessionError
+          || (error instanceof HttpErrorResponse && REJECTED_BEFORE_PROCESSING.includes(error.status));
+        if (neverProcessed) {
+          turn.settle();
+          this.errorMessage = this.fileErrorMessage(error, "No se pudo confirmar la importación.");
+        }
+        this.changeDetector.markForCheck();
+      },
+      // Sin respuesta ni error (la sesión cambió durante el envío) el resultado tampoco se conoce.
+      complete: () => {
+        this.confirmLoading = false;
         this.changeDetector.markForCheck();
       },
     });
   }
 
   canConfirm(): boolean {
-    return !!this.preview && !!this.selectedFile && this.preview.validRows > 0 && !this.confirmLoading && !this.previewLoading;
+    return !!this.preview && !!this.selectedFile && this.preview.validRows > 0 && !this.confirmLoading && !this.previewLoading
+      && !this.confirmResult && !this.unresolvedImport;
   }
 
   goToPreviousPreviewPage(): void {
@@ -1066,17 +1362,42 @@ export class ProductImportPageComponent {
     return row.rowNumber;
   }
 
+  private fileErrorMessage(error: unknown, fallback: string): string {
+    if (error instanceof HttpErrorResponse && error.status === 400 && error.error?.message === "Invalid .xlsx file") {
+      return "No se pudo leer el archivo. Debe ser un .xlsx sin contraseña; un .xls con otro nombre no sirve.";
+    }
+    return toHttpErrorMessage(error, fallback);
+  }
+
+  translateErrors(errors: string[]): string {
+    return errors.map((error) => this.translateError(error)).join(" ");
+  }
+
   translateError(message: string): string {
     const normalized = message.trim();
 
+    const cell = /^(\w+) (contains a formula|contains an Excel error|is part of merged cells|has a date or time format|has a percentage format)$/.exec(normalized);
+    if (cell && TEMPLATE_COLUMNS[cell[1]]) {
+      return `${TEMPLATE_COLUMNS[cell[1]]}: ${CELL_PROBLEMS[cell[2]]}`;
+    }
+
+    const tooLong = /^(SKU|Barcode|Name|Description) exceeds (\d+) characters$/.exec(normalized);
+    if (tooLong) {
+      return `${LENGTH_FIELDS[tooLong[1]]} supera los ${tooLong[2]} caracteres permitidos.`;
+    }
+
     const translations: Record<string, string> = {
       "SKU is required": "El SKU es obligatorio.",
+      "SKU must not start with =": "El SKU no puede empezar con «=».",
+      "Barcode must not start with =": "El código de barras no puede empezar con «=».",
       "SKU is duplicated in file": "El SKU está duplicado en el archivo.",
       "SKU already exists": "El SKU ya existe.",
       "Barcode is duplicated in file": "El código de barras está duplicado en el archivo.",
       "Barcode already exists": "El código de barras ya existe.",
+      "Category is required": "La categoría es obligatoria.",
       "Category not found": "La categoría no existe.",
       "Category is inactive": "La categoría está inactiva.",
+      "Unit is required": "La unidad es obligatoria.",
       "Unit not found": "La unidad no existe.",
       "Unit is inactive": "La unidad está inactiva.",
       "salePrice must be >= 0": "El precio de venta debe ser mayor o igual a 0.",
@@ -1105,9 +1426,17 @@ export class ProductImportPageComponent {
     return file.name.trim().toLowerCase().endsWith(".xlsx");
   }
 
-  private csvValue(value: string | null): string {
-    const text = value ?? "";
-    const escaped = text.replace(/"/g, '""');
-    return `"${escaped}"`;
+  private downloadCsv(filename: string, headers: string[], rows: Array<Array<string | number | null>>): void {
+    const lines = [
+      headers.join(","),
+      ...rows.map((row) => row.map((value) => (typeof value === "number" ? value : csvCell(value))).join(",")),
+    ];
+    const blob = new Blob(["\ufeff" + lines.join("\r\n")], { type: "text/csv;charset=utf-8;" });
+    const url = window.URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = filename;
+    anchor.click();
+    window.URL.revokeObjectURL(url);
   }
 }

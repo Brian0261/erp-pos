@@ -171,7 +171,8 @@ class CashRegisterSupervisionIntegrationTest extends AbstractHttpIntegrationTest
                 """, Long.class, owner.id());
         JsonNode detail = readJson(get(admin, CASH + "/" + cash));
         assertTrue(detail.path("closeMode").isNull() && detail.path("closedByUserId").isNull() && detail.path("closeReason").isNull());
-        JsonNode listed = find(readJson(get(admin, CASH + "?status=CLOSED&size=100")), cash);
+        // Two days old and the listing is newest first: other classes share this database and may fill the first page.
+        JsonNode listed = sessions(admin, "status=CLOSED&").stream().filter(item -> item.path("id").asLong() == cash).findFirst().orElse(null);
         assertNotNull(listed); assertTrue(listed.path("closeMode").isNull());
         assertEquals(409, w1(admin, cash, "10", REASON).getResponse().getStatus());
         assertNull(jdbc.queryForObject("select close_mode from cash_register_sessions where id=?", String.class, cash));
@@ -508,10 +509,12 @@ class CashRegisterSupervisionIntegrationTest extends AbstractHttpIntegrationTest
         return null;
     }
 
-    private List<JsonNode> allSessions(Actor reader) throws Exception {
+    private List<JsonNode> allSessions(Actor reader) throws Exception { return sessions(reader, ""); }
+
+    private List<JsonNode> sessions(Actor reader, String filter) throws Exception {
         List<JsonNode> all = new ArrayList<>();
         for (int page = 0; ; page++) {
-            JsonNode body = readJson(get(reader, CASH + "?size=100&page=" + page));
+            JsonNode body = readJson(get(reader, CASH + "?" + filter + "size=100&page=" + page));
             body.path("items").forEach(all::add);
             if (page + 1 >= body.path("totalPages").asInt()) return all;
         }

@@ -1,4 +1,5 @@
 package com.erppos.backend.erp.catalog.infrastructure.persistence;
+import com.erppos.backend.erp.catalog.domain.model.Product;
 import jakarta.persistence.*;
 import java.math.BigDecimal;
 import java.time.Instant;
@@ -8,13 +9,13 @@ public class ProductEntity {
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
-    @Column(name = "sku", nullable = false, length = 60)
+    @Column(name = "sku", nullable = false, length = Product.SKU_MAX_LENGTH)
     private String sku;
-    @Column(name = "barcode", length = 50)
+    @Column(name = "barcode", length = Product.BARCODE_MAX_LENGTH)
     private String barcode;
-    @Column(name = "name", nullable = false, length = 180)
+    @Column(name = "name", nullable = false, length = Product.NAME_MAX_LENGTH)
     private String name;
-    @Column(name = "description", length = 500)
+    @Column(name = "description", length = Product.DESCRIPTION_MAX_LENGTH)
     private String description;
     @ManyToOne(fetch = FetchType.LAZY)
     @JoinColumn(name = "category_id", nullable = false)

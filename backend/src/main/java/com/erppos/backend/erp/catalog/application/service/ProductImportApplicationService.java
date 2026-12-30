@@ -13,12 +13,14 @@ import com.erppos.backend.erp.catalog.domain.model.Unit;
 import com.erppos.backend.erp.catalog.domain.port.CategoryRepositoryPort;
 import com.erppos.backend.erp.catalog.domain.port.ProductRepositoryPort;
 import com.erppos.backend.erp.catalog.domain.port.UnitRepositoryPort;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.server.ResponseStatusException;
 
 import com.erppos.backend.erp.shared.domain.policy.CommercialMoneyPolicy;
 import java.math.BigDecimal;
+import java.sql.SQLException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -26,11 +28,14 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 @Service
 public class ProductImportApplicationService implements ProductImportUseCase {
     private static final Set<String> TRUE_VALUES = Set.of("true", "1", "activo", "si", "sí", "yes");
     private static final Set<String> FALSE_VALUES = Set.of("false", "0", "inactivo", "no");
+    // Incluye los espacios de no separación, que el recorte del valor no quita.
+    private static final Pattern LEADING_EQUALS = Pattern.compile("^[\\s\\p{Z}]*=");
 
     private final ProductImportWorkbookPort workbookPort;
     private final ProductRepositoryPort productRepositoryPort;
@@ -129,10 +134,31 @@ public class ProductImportApplicationService implements ProductImportUseCase {
                 results.add(new ConfirmRowResult(row.rowNumber(), row.sku(), true, created.id(), List.of()));
             } catch (CatalogConflictException | CatalogBusinessRuleException | CatalogNotFoundException ex) {
                 results.add(new ConfirmRowResult(row.rowNumber(), row.sku(), false, null, List.of(ex.getMessage())));
+            } catch (DataIntegrityViolationException ex) {
+                // Otro proceso tomo la clave entre la comprobacion y el guardado.
+                results.add(new ConfirmRowResult(row.rowNumber(), row.sku(), false, null, List.of(uniqueKeyConflict(ex))));
             }
         }
 
         return new ConfirmResult(results.size(), createdRows, results.size() - createdRows, results);
+    }
+
+    /**
+     * Solo el choque con un indice unico del catalogo es un rechazo de fila. Cualquier otro fallo se relanza e interrumpe
+     * la importacion; las filas ya guardadas permanecen.
+     */
+    private static String uniqueKeyConflict(DataIntegrityViolationException ex) {
+        if (ex.getMostSpecificCause() instanceof SQLException sql && "23505".equals(sql.getSQLState())) {
+            // Solo la primera linea nombra la restriccion; las siguientes repiten valores escritos por el usuario.
+            String summary = String.valueOf(sql.getMessage()).split("\n", 2)[0];
+            if (summary.contains("uq_products_sku")) {
+                return "SKU already exists";
+            }
+            if (summary.contains("uq_products_barcode_not_null")) {
+                return "Barcode already exists";
+            }
+        }
+        throw ex;
     }
 
     private void validateFile(String originalFilename, byte[] content) {
@@ -193,6 +219,22 @@ public class ProductImportApplicationService implements ProductImportUseCase {
         String unitText = trimToNull(row.unit());
         String salePriceText = trimToNull(row.salePrice());
         String activeText = trimToNull(row.active());
+
+        if (!row.cellProblems().isEmpty()) {
+            // Con celdas sin valor literal no se juzga nada mas: primero hay que corregirlas en el archivo.
+            row.cellProblems().forEach((column, problem) -> errors.add(column + " " + problem));
+            // La pantalla sigue mostrando el estado interpretado si la celda de estado no es la afectada.
+            Boolean shownState = row.cellProblems().containsKey("active") ? null : parseActive(activeText, new ArrayList<>());
+            return new ValidatedRow(row.rowNumber(), sku, barcode, name, description, categoryText, unitText,
+                    salePriceText, activeText, null, null, null, shownState, false, List.copyOf(errors));
+        }
+
+        checkNotTypedFormula("SKU", sku, errors);
+        checkNotTypedFormula("Barcode", barcode, errors);
+        checkLength("SKU", sku, Product.SKU_MAX_LENGTH, errors);
+        checkLength("Barcode", barcode, Product.BARCODE_MAX_LENGTH, errors);
+        checkLength("Name", name, Product.NAME_MAX_LENGTH, errors);
+        checkLength("Description", description, Product.DESCRIPTION_MAX_LENGTH, errors);
 
         if (sku == null) {
             errors.add("SKU is required");
@@ -296,6 +338,20 @@ public class ProductImportApplicationService implements ProductImportUseCase {
                 row.valid(),
                 row.errors()
         );
+    }
+
+    /** Cuenta como el alta manual (unidades UTF-16); nunca se trunca. */
+    private void checkLength(String field, String value, int maxLength, List<String> errors) {
+        if (value != null && value.length() > maxLength) {
+            errors.add(field + " exceeds " + maxLength + " characters");
+        }
+    }
+
+    /** En una columna de texto Excel guarda como literal una fórmula escrita: no es un identificador. */
+    private void checkNotTypedFormula(String field, String value, List<String> errors) {
+        if (value != null && LEADING_EQUALS.matcher(value).find()) {
+            errors.add(field + " must not start with =");
+        }
     }
 
     private String trimToNull(String value) {
