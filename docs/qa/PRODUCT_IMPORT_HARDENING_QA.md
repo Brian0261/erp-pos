@@ -107,7 +107,7 @@ No es una protección universal (OWASP, «CSV Injection»): Excel puede quitar c
 
 **Antes de corregir:** backend, 8 de las 10 pruebas iniciales fallaban (las otras 2 describen conducta que se conserva); frontend, 10 de 11 pruebas nuevas fallaban. La prueba de confirmaciones simultáneas se añadió después.
 
-**Candidato final:** backend 1472/1472 antes de las correcciones de archivos ilegibles y 136/136 pruebas focalizadas después; frontend 1474/1474 (70 archivos) y build de producción correcto. La suite completa sobre el contenido final la ejecuta la CI.
+**Candidato final:** backend 1472/1472 antes de las correcciones de archivos ilegibles y 136/136 pruebas focalizadas después; frontend 1474/1474 (70 archivos) y build de producción correcto. Suite e2e focal completa 264/264, que la CI no ejecuta entera (la CI corre `e2e:focal:critical`); incluye el 409 del importador como resultado incierto. La suite completa de backend sobre el contenido final la ejecuta la CI.
 
 **Expectativas anteriores modificadas** por el contrato literal:
 
@@ -187,7 +187,6 @@ Datos sintéticos, petición en proceso (sin Nginx), PostgreSQL en Docker Deskto
 - Salir de la pantalla durante la confirmación pierde la respuesta; el servidor puede continuar y queda el aviso de resultado incierto. Mientras la petición siga viva en la pestaña no se puede permitir otra importación; tras cerrar la pestaña o perder la conexión sí, aunque el servidor continúe: por eso el procedimiento.
 - Un fallo no clasificado a mitad de importación no detalla filas: hay que volver a validar.
 - El alta manual simultánea de un mismo SKU mantiene su mensaje genérico 409.
-- Prueba e2e obsoleta: «importación productos: error tras HTTP diferido» (suite focal completa, fuera de la CI) todavía espera que un 409 muestre el error y habilite el botón; con este PR un 409 es un resultado incierto. Ya fallaba en `e63b23a`; actualizarla queda pendiente.
 
 ## Preparación del catálogo real
 
