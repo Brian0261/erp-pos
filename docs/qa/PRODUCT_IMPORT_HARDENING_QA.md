@@ -109,6 +109,8 @@ No es una protección universal (OWASP, «CSV Injection»): Excel puede quitar c
 
 **Candidato final:** backend 1472/1472 antes de las correcciones de archivos ilegibles y 136/136 pruebas focalizadas después; frontend 1474/1474 (70 archivos) y build de producción correcto. Suite e2e focal completa 264/264, que la CI no ejecuta entera (la CI corre `e2e:focal:critical`); incluye el 409 del importador como resultado incierto. La suite completa de backend sobre el contenido final la ejecuta la CI.
 
+**Prueba de caja (procedencia H-41, commit `5facb61`):** la CI de `f5030be` falló en `historicalClosedCashKeepsUnknownAuthorshipAndIsNotCloseableAgain`, que buscaba una caja antigua solo en la primera página. Ahora recorre todas. Con 150 cajas cerradas más recientes falla sin el cambio y pasa con él; clase 12/12 en PostgreSQL 18.3 local desechable (la CI usa 16). Solo cambia la prueba.
+
 **Expectativas anteriores modificadas** por el contrato literal:
 
 - `readsBooleanNumericTextAndFormulaStates` pasa a `readsBooleanNumericAndTextStates`; el caso de fórmula (antes `false`) pasa a `marksAFormulaInEveryColumnWithoutUsingItsCachedResult`.
