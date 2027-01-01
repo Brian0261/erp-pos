@@ -41,11 +41,10 @@ import tools.jackson.databind.ObjectMapper;
 class MultipartLimitContractIntegrationTest {
 
     /**
-     * Estado observado en 3.5.16 para un archivo dentro del limite pero sin formato XLSX valido (congelado): HALLAZGO
-     * PREEXISTENTE, un error de cliente termina en 500 generico (el cuerpo no filtra internos). Si cambia a 400/422 debe
-     * aceptarse de forma consciente.
+     * Archivo dentro del limite pero sin formato XLSX valido: 400 desde el PR #112 (antes 500 generico, hallazgo H-B5a-1).
+     * Cambio de contrato aceptado de forma consciente; el cuerpo sigue sin filtrar internos.
      */
-    static final int EXPECTED_INVALID_FILE_STATUS = 500;
+    static final int EXPECTED_INVALID_FILE_STATUS = 400;
 
     /** Cuenta las veces que la peticion LLEGO al caso de uso (sin anotaciones de estereotipo: no se registra por escaneo en otras pruebas). */
     static final AtomicInteger PREVIEW_CALLS = new AtomicInteger();

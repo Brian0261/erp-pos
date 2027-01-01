@@ -194,6 +194,30 @@ for (const source of otherImports) {
         : { status: 409, json: { message: "Importación sintética rechazada" } });
       if (outcome === "success") {
         await expect(view.locator(".ui-alert--success").filter({ hasText: /importaci[oó]n finalizada/i })).toBeVisible();
+      } else if (source.name === "productos") {
+        // Un 409 no acredita que no se creara nada: el resultado queda incierto y el envío, bloqueado.
+        const warning = view.locator(".unresolved-import");
+        await expect(warning).toContainText("No se sabe cuántos productos se crearon");
+        await expect(warning).toContainText("no prueba que haya terminado");
+        await expect(button).toBeDisabled();
+        // Reconciliar (validar otra vez el mismo archivo) no habilita un segundo envío, ni forzando el clic.
+        const validate = view.getByRole("button", { name: /^validar archivo$/i });
+        await Promise.all([page.waitForResponse(reply => reply.url().endsWith("/preview")), validate.click()]);
+        await expect(validate).toBeEnabled();
+        await expect(button).toBeDisabled();
+        await button.dispatchEvent("click");
+        // La recuperación sigue disponible: cancelarla mantiene el bloqueo; aceptarla obliga a validar de nuevo.
+        const recover = warning.getByRole("button", { name: /permitir una nueva importaci[oó]n/i });
+        await recover.click();
+        await page.locator(".confirm-dialog").getByRole("button", { name: /todav[ií]a no/i }).click();
+        await expect(warning).toBeVisible();
+        await expect(button).toBeDisabled();
+        await recover.click();
+        await page.locator(".confirm-dialog").getByRole("button", { name: /permitir importar de nuevo/i }).click();
+        await expect(warning).toHaveCount(0);
+        await expect(button).toBeDisabled();
+        await validate.click();
+        await expect(button).toBeEnabled();
       } else {
         await expect(view.locator(".ui-alert--error")).toContainText("Importación sintética rechazada");
         await expect(button).toBeEnabled();

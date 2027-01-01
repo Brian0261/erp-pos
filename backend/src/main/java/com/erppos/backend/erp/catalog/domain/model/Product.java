@@ -16,4 +16,9 @@ public record Product(
         String createdBy,
         String updatedBy
 ) {
+    /** Longitudes de las columnas de catalogo (V3), comunes al alta manual y a la importacion. */
+    public static final int SKU_MAX_LENGTH = 60;
+    public static final int BARCODE_MAX_LENGTH = 50;
+    public static final int NAME_MAX_LENGTH = 180;
+    public static final int DESCRIPTION_MAX_LENGTH = 500;
 }

@@ -177,6 +177,13 @@ class CatalogApplicationServiceTest {
         assertEquals("SKU-001", product.sku());
     }
     @Test
+    void shouldCreateProductActiveByDefaultAndWithTheExplicitStateOfTheCommand() {
+        Long[] ids = seedActiveCategoryAndUnit();
+        assertTrue(productService.create(new CreateProductCommand("SKU-DEFAULT", null, "Synthetic", null, ids[0], ids[1], BigDecimal.ONE)).active());
+        assertTrue(productService.create(new CreateProductCommand("SKU-ON", null, "Synthetic", null, ids[0], ids[1], BigDecimal.ONE, true)).active());
+        assertFalse(productService.create(new CreateProductCommand("SKU-OFF", null, "Synthetic", null, ids[0], ids[1], BigDecimal.ONE, false)).active());
+    }
+    @Test
     void shouldCreateProductWithoutBarcode() {
         Long[] ids = seedActiveCategoryAndUnit();
         Product product = productService.create(new CreateProductCommand(
