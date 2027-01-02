@@ -29,7 +29,7 @@ export const EVALUATED_CHAIN = [];
  * Primera version sin aviso HIGH/CRITICAL de los paquetes que el toolchain volveria a traer afectados si se retirara su override. Ninguna version
  * resuelta puede quedar por debajo (`ws`: CVE-2026-140009; sin el override de `pnpm-workspace.yaml` entra 8.21.3). No sustituye al escaner.
  */
-export const VERSION_FLOORS = { ws: '8.23.0' };
+export const VERSION_FLOORS = { ws: '8.23.4' };
 
 /** Ordenes de Angular CLI medidas sin cargar `tar`. `add`, `update`, `new` y cualquier otra no estan evaluadas. */
 export const EVALUATED_NG_COMMANDS = ['build', 'serve', 'test'];
