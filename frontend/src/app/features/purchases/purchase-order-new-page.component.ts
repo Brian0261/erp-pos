@@ -1,5 +1,5 @@
 import { CommonModule } from "@angular/common";
-import { ChangeDetectorRef, Component, OnInit, inject } from "@angular/core";
+import { ChangeDetectorRef, Component, OnInit, inject, ChangeDetectionStrategy } from "@angular/core";
 import {
   FormArray,
   FormBuilder,
@@ -271,6 +271,7 @@ const UNIT_COST_PATTERN = /^(?:0\.(?:0[1-9]|[1-9]\d?)|[1-9]\d*(?:\.\d{1,2})?)$/;
       </form>
     </section>
   `,
+    changeDetection: ChangeDetectionStrategy.Eager,
     styles: [
         `
       .order-form-page {

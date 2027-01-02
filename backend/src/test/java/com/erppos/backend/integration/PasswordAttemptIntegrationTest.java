@@ -19,7 +19,7 @@ import com.erppos.backend.erp.security.application.port.PasswordAttemptStore;
 import com.erppos.backend.erp.security.application.port.PasswordAttemptStore.Outcome;
 import com.erppos.backend.erp.security.application.port.PasswordAttemptStore.Owner;
 import com.erppos.backend.erp.security.application.port.PasswordAttemptStore.State;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 
 class PasswordAttemptIntegrationTest extends AbstractSessionIntegrationTest {
     @Autowired PasswordAttemptStore attempts;
@@ -73,7 +73,7 @@ class PasswordAttemptIntegrationTest extends AbstractSessionIntegrationTest {
                 .put("currentPassword", "incorrecto");
         body.putArray("sessionRefs").add(UUID.randomUUID().toString());
         mockMvc.perform(post("/api/v1/auth/sessions/revoke").with(SessionTestSupport.session(handle))
-                .contentType(MediaType.APPLICATION_JSON).content(body.toString())).andExpect(status().isUnprocessableEntity());
+                .contentType(MediaType.APPLICATION_JSON).content(body.toString())).andExpect(status().isUnprocessableContent());
         assertEquals(5, failures(user));
         OffsetDateTime wait = jdbc.queryForObject("select wait_until from auth_password_retry where user_id=?",
                 OffsetDateTime.class, user);

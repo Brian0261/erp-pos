@@ -1,6 +1,6 @@
 import { injectSessionIntent } from "../../core/auth/session-intent";
 import { CommonModule } from "@angular/common";
-import { ChangeDetectorRef, inject, Component, ElementRef, ViewChild } from "@angular/core";
+import { ChangeDetectorRef, inject, Component, ElementRef, ViewChild, ChangeDetectionStrategy } from "@angular/core";
 import { RouterLink } from "@angular/router";
 
 import { ConfirmDialogService } from "../../shared/dialogs/confirm-dialog.service";
@@ -392,6 +392,7 @@ type PreviewFilter = "all" | "valid" | "error" | "warning";
 
     </section>
 `,
+    changeDetection: ChangeDetectionStrategy.Eager,
     styles: [
         `
       .import-page {

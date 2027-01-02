@@ -1,0 +1,38 @@
+[Unit]
+Description=InkToy publicacion de metricas en CloudWatch
+# La lanza inktoy-monitor.service; no tiene temporizador ni se habilita. Sin estos dos archivos no hace nada: InkToy funciona igual sin AWS.
+ConditionPathExists=/etc/inktoy/cloudwatch.env
+ConditionPathExists=/etc/inktoy/cloudwatch-credentials
+[Service]
+Type=oneshot
+TimeoutStartSec=20
+EnvironmentFile=/etc/inktoy/cloudwatch.env
+# La credencial es de root (0600); systemd entrega una copia solo a este proceso, que corre con un usuario efimero sin acceso a Docker ni a los secretos.
+LoadCredential=cloudwatch:/etc/inktoy/cloudwatch-credentials
+ExecStart=/opt/inktoy/scripts/publish-metrics.sh --metrics-file /var/lib/inktoy-monitor/metrics --credentials-file %d/cloudwatch --state-dir %S/inktoy-metrics --region ${INKTOY_CLOUDWATCH_REGION} --namespace ${INKTOY_CLOUDWATCH_NAMESPACE}
+DynamicUser=yes
+StateDirectory=inktoy-metrics
+# Nunca compite con el ERP.
+Nice=10
+CPUQuota=20%
+MemoryMax=64M
+TasksMax=16
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectProc=invisible
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+InaccessiblePaths=-/srv/inktoy -/run/docker.sock

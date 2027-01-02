@@ -1,4 +1,4 @@
-import { provideHttpClient } from "@angular/common/http";
+import { provideHttpClient, withXhr } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
 import { provideZonelessChangeDetection } from "@angular/core";
 import { ComponentFixture, TestBed } from "@angular/core/testing";
@@ -27,7 +27,7 @@ describe("COMM-RECOVERY-2 billing detail never offers a fiscal mutation without 
   afterEach(() => { try { http.verify(); } finally { TestBed.resetTestingModule(); vi.restoreAllMocks(); } });
 
   const mount = async (state: "SIMULATION" | "DISABLED" | "UNKNOWN", doc: ElectronicDocumentResponse) => {
-    TestBed.configureTestingModule({ providers: [provideZonelessChangeDetection(), provideRouter([]), provideHttpClient(), provideHttpClientTesting(), fiscalIssuanceProvider(state),
+    TestBed.configureTestingModule({ providers: [provideZonelessChangeDetection(), provideRouter([]), provideHttpClient(withXhr()), provideHttpClientTesting(), fiscalIssuanceProvider(state),
       { provide: ActivatedRoute, useValue: { snapshot: { paramMap: convertToParamMap({ id: "71" }), queryParamMap: convertToParamMap({}) } } },
       { provide: ConfirmDialogService, useValue: { confirm: () => new Promise<boolean>(() => undefined) } }] });
     vi.spyOn(TestBed.inject(AuthService), "getSessionId").mockReturnValue("verified-billing-fixture");

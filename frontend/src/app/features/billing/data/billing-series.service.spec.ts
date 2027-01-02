@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   provideHttpClient,
   withInterceptorsFromDi,
+  withXhr
 } from "@angular/common/http";
 import {
   HttpTestingController,
@@ -45,7 +46,7 @@ describe("BillingSeriesService concurrency contract", () => {
     TestBed.configureTestingModule({
       providers: [
         BillingSeriesService,
-        provideHttpClient(withInterceptorsFromDi()),
+        provideHttpClient(withXhr(), withInterceptorsFromDi()),
         provideHttpClientTesting(),
       ],
     });

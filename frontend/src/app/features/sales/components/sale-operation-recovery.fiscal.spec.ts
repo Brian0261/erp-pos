@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { provideHttpClient } from "@angular/common/http";
+import { provideHttpClient, withXhr } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
 import { provideZonelessChangeDetection } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
@@ -30,7 +30,7 @@ describe("COMM-RECOVERY-2 prepared fiscal operations under the disabled capabili
   beforeEach(async () => {
     capability = createFiscalIssuanceDouble("DISABLED");
     operations = createOperationDouble();
-    await TestBed.configureTestingModule({ imports: [SaleOperationRecoveryComponent], providers: [provideZonelessChangeDetection(), provideRouter([]), provideHttpClient(), provideHttpClientTesting(),
+    await TestBed.configureTestingModule({ imports: [SaleOperationRecoveryComponent], providers: [provideZonelessChangeDetection(), provideRouter([]), provideHttpClient(withXhr()), provideHttpClientTesting(),
       { provide: FiscalIssuanceService, useValue: capability }, { provide: SaleOperationsService, useValue: operations },
       { provide: AuthService, useValue: createMockedAuthDouble({ getSessionId: () => "synthetic-token", me: () => of({ id: "owner", username: "qa", email: "qa@example.test", roles: ["CAJERO"] }) }) }] }).compileComponents();
     fixture = TestBed.createComponent(SaleOperationRecoveryComponent); panel = fixture.componentInstance; http = TestBed.inject(HttpTestingController); await settle();

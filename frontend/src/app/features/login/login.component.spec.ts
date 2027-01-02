@@ -1,8 +1,8 @@
 import { coordinatedRequest } from '../../core/auth/testing/coordinated-request';
 import '../../core/auth/testing/csrf-contract';
-import { provideHttpClient, withInterceptors } from '@angular/common/http';
+import { provideHttpClient, withInterceptors, withXhr } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { Component, provideZonelessChangeDetection } from '@angular/core';
+import { Component, provideZonelessChangeDetection, ChangeDetectionStrategy } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { NavigationEnd, provideRouter, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
@@ -24,7 +24,8 @@ const profile = (actor: string, role = 'ADMIN') => ({
 });
 const credential = (token: string) => ({ bindingId: token, csrfToken: 'synthetic-csrf-token-0001', user: profile(token) });
 
-@Component({ template: '<p>Destino estable</p>' })
+@Component({ changeDetection: ChangeDetectionStrategy.Eager,
+ template: '<p>Destino estable</p>' })
 class DashboardDestination {}
 
 const shell = routes.find(r => r.path === '' && r.children)!;
@@ -45,7 +46,7 @@ describe('LoginComponent session ownership', () => {
     localStorage.removeItem(pendingKey);
     TestBed.configureTestingModule({providers: [
       provideRouter(probeRoutes), provideZonelessChangeDetection(),
-      provideHttpClient(withInterceptors([jwtInterceptor])), provideHttpClientTesting(),
+      provideHttpClient(withXhr(), withInterceptors([jwtInterceptor])), provideHttpClientTesting(),
     ]});
     auth = TestBed.inject(AuthService);
     http = TestBed.inject(HttpTestingController);

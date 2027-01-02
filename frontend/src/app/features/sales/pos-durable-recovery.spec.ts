@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mocked, type MockInstance } from "vitest";
-import { HttpContext, HttpErrorResponse, provideHttpClient } from "@angular/common/http";
+import { HttpContext, HttpErrorResponse, provideHttpClient, withXhr } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
 import { NgZone, provideZonelessChangeDetection } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
@@ -66,7 +66,7 @@ describe("A durable POS recovery", () => {
     confirm = { confirm: vi.fn<ConfirmDialogService["confirm"]>().mockReturnValue(Promise.resolve(true)) };
     cashApi = { current: () => of({ id: 7, status: "OPEN" }),
       getById: vi.fn<CashRegisterService["getById"]>().mockReturnValue(of({ id: 7, status: "OPEN" } as unknown as CashRegisterResponse)) };
-    await TestBed.configureTestingModule({ imports: [PosPageComponent], providers: [provideZonelessChangeDetection(), provideRouter([]), provideHttpClient(), provideHttpClientTesting(), fiscalIssuanceProvider(),
+    await TestBed.configureTestingModule({ imports: [PosPageComponent], providers: [provideZonelessChangeDetection(), provideRouter([]), provideHttpClient(withXhr()), provideHttpClientTesting(), fiscalIssuanceProvider(),
       { provide: AuthService, useValue: auth },
       { provide: SaleOperationsService, useValue: operations }, { provide: SalesService, useValue: sales },
       { provide: WarehouseService, useValue: { list: () => of([{ id: 1, active: true, name: "Synthetic", code: "QA" }]) } },

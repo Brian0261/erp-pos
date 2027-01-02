@@ -1,0 +1,266 @@
+# PREPROD-GATE-1 P1 — Compose PRODUCTIVO (preproduccion y produccion), separado del compose de desarrollo de la raiz.
+#
+# Principios (no son opcionales):
+#   - Sin `build:` ni compilacion en el VPS: las imagenes llegan terminadas, por DIGEST (INKTOY_*_IMAGE, ver scripts/build-release.sh).
+#   - Sin valores por defecto inseguros: todo dato de despliegue es obligatorio (`:?`); los secretos son ARCHIVOS (no variables).
+#   - PostgreSQL privado (jamas publicado fuera del bucle local del host). El Storefront no existe en este despliegue.
+#   - Backend sin salida a internet: solo redes `internal`. Solo PostgreSQL tiene salida (archivado hacia el almacenamiento externo).
+#   - Los limites de memoria/CPU son INICIALES (perfiles vps-1/vps-2) y se validan en P3; no sustituyen la medicion.
+#
+# Uso (ver deploy/production/README.md):
+#   docker compose --env-file deploy/production/inktoy.env --env-file deploy/production/profiles/vps-1.env \
+#       -f deploy/production/docker-compose.yml config --quiet
+#
+# Los archivos `inktoy.env` y los secretos viven FUERA del repositorio (INKTOY_SECRETS_DIR, INKTOY_CONFIG_DIR).
+
+name: inktoy
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+x-hardening: &hardening
+  restart: unless-stopped
+  init: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  read_only: true
+  logging: *default-logging
+
+x-backend-env: &backend-env
+  # Perfil y origen: sin ellos el backend no arranca (por diseno, SEC-SESSION-1D). Solo `production` o `preprod`.
+  APP_DEPLOYMENT_PROFILE: ${APP_DEPLOYMENT_PROFILE:?preprod | production}
+  AUTH_ENVIRONMENT: ${AUTH_ENVIRONMENT:?[a-z0-9]{2,8}, forma el nombre de la cookie}
+  ERP_PUBLIC_ORIGIN: ${ERP_PUBLIC_ORIGIN:?origen https exacto del ERP}
+  CLIENT_ADDRESS_MODE: trusted-proxy
+  # Solo el salto de Nginx (IP fija en la red `app`): nunca un rango.
+  TRUSTED_PROXIES: ${INKTOY_NGINX_APP_IP:-172.30.20.10}/32
+  DB_HOST: postgres
+  DB_PORT: "5432"
+  DB_NAME: inktoy
+  # Los secretos son ARCHIVOS de /run/secrets (configtree) nombrados como la PROPIEDAD de Spring (spring.datasource.password,
+  # app.security.auth.throttle-key): ningun secreto en el entorno del proceso. Verificado en QA: un archivo llamado DB_PASSWORD NO resuelve el
+  # placeholder ${DB_PASSWORD:...} del yaml (la aplicacion usaba otra contrasena y la autenticacion fallaba).
+  SPRING_CONFIG_IMPORT: configtree:/run/secrets/
+  JAVA_TOOL_OPTIONS: ${BACKEND_JAVA_OPTS:?perfil de recursos}
+  TZ: UTC
+
+services:
+  postgres:
+    <<: *hardening
+    image: ${INKTOY_POSTGRES_IMAGE:?imagen de PostgreSQL por digest (build-release.sh)}
+    user: "999:999"
+    command:
+      - postgres
+      - -c
+      - config_file=/etc/postgresql/postgresql.conf
+      - -c
+      - hba_file=/etc/postgresql/pg_hba.conf
+      - -c
+      - ident_file=/etc/postgresql/pg_ident.conf
+      - -c
+      - shared_buffers=${PG_SHARED_BUFFERS:?perfil de recursos (profiles/vps-*.env)}
+      - -c
+      - effective_cache_size=${PG_EFFECTIVE_CACHE_SIZE:?perfil de recursos}
+      - -c
+      - max_connections=${PG_MAX_CONNECTIONS:?perfil de recursos}
+      - -c
+      - work_mem=${PG_WORK_MEM:?perfil de recursos}
+      - -c
+      - maintenance_work_mem=${PG_MAINTENANCE_WORK_MEM:?perfil de recursos}
+    environment:
+      POSTGRES_USER: inktoy_bootstrap
+      POSTGRES_DB: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/pg_bootstrap_password
+      POSTGRES_INITDB_ARGS: "--encoding=UTF8 --locale=C.UTF-8 --auth-host=scram-sha-256 --auth-local=scram-sha-256 --data-checksums"
+      PGDATA: /var/lib/postgresql/data/pgdata
+      TZ: UTC
+    secrets:
+      - pg_bootstrap_password
+      - web_db_password
+      - migrator_db_password
+    volumes:
+      - ${INKTOY_DATA_DIR:?}/postgres:/var/lib/postgresql/data
+      - ${INKTOY_CONFIG_DIR:?}/postgres/postgresql.conf:/etc/postgresql/postgresql.conf:ro
+      - ${INKTOY_CONFIG_DIR:?}/postgres/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
+      - ${INKTOY_CONFIG_DIR:?}/postgres/pg_ident.conf:/etc/postgresql/pg_ident.conf:ro
+      - ${INKTOY_CONFIG_DIR:?}/postgres/pgbackrest.conf:/etc/pgbackrest/pgbackrest.conf:ro
+      # Secretos de pgBackRest (credenciales del almacenamiento y frase de cifrado): archivo aparte, nunca en el repositorio.
+      - ${INKTOY_SECRETS_DIR:?}/pgbackrest-secrets.conf:/etc/pgbackrest/conf.d/secrets.conf:ro
+      - ${INKTOY_CONFIG_DIR:?}/postgres/initdb:/docker-entrypoint-initdb.d:ro
+      - ${INKTOY_SECRETS_DIR:?}/pg-tls:/run/inktoy/pg-tls:ro
+    tmpfs:
+      - /tmp:size=64m
+      - /run/postgresql:size=8m,uid=999,gid=999
+      - /var/lib/pgbackrest-run:size=16m,uid=999,gid=999
+    # Solo el bucle local del HOST: el mantenimiento nominal llega por tunel SSH (MFA), nunca por una interfaz de red.
+    ports:
+      - "127.0.0.1:${PG_MAINTENANCE_PORT:-5432}:5432"
+    networks:
+      data: {}
+      egress: {}
+    healthcheck:
+      # Sano = el servidor DEFINITIVO responde a una consulta. En la primera inicializacion la imagen usa antes uno temporal (listen_addresses='') que
+      # tambien contesta por este socket y luego se apaga: contarlo como sano hacia fallar lo que viene despues (B-18, H-38).
+      # La primera consulta REARMA `archive_timeout` (H-32). PostgreSQL arranca el checkpointer durante la recuperacion y en ese momento ignora
+      # `archive_timeout`: duerme `checkpoint_timeout` (5 min) y nada lo despierta despues, asi que el primer archivado forzado tardaria 5 min y no 1.
+      # Una recarga de la configuracion lo despierta. Solo se pide si la configuracion se cargo ANTES de nacer el checkpointer actual: una vez por
+      # arranque, y otra si PostgreSQL se recupera dentro del mismo contenedor (un proceso terminado por falta de memoria), que repite el defecto.
+      # Peer con mapa (pg_hba.conf), sin contrasena ni permisos nuevos: `pg_isready` ya abria esta misma sesion, y sin entrada local daria un FATAL.
+      test:
+        - CMD-SHELL
+        - >-
+          psql --no-psqlrc -qAt -v ON_ERROR_STOP=1 -h /run/postgresql -U inktoy_bootstrap -d postgres
+          -c "SELECT pg_reload_conf() FROM pg_stat_activity WHERE backend_type = 'checkpointer' AND pg_conf_load_time() < backend_start AND NOT pg_is_in_recovery()"
+          -c "SELECT 'definitivo' WHERE current_setting('listen_addresses') <> ''" | grep -qx definitivo
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 30s
+    stop_grace_period: 60s
+    mem_limit: ${PG_MEM_LIMIT:?perfil de recursos}
+    memswap_limit: ${PG_MEM_LIMIT}
+    cpus: ${PG_CPUS:?perfil de recursos}
+    pids_limit: 512
+
+  backend:
+    <<: *hardening
+    image: ${INKTOY_BACKEND_IMAGE:?imagen del backend por digest (build-release.sh)}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      <<: *backend-env
+      DB_USER: inktoy_web
+      # TLS verificado hacia PostgreSQL (CA privada del despliegue).
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/inktoy?sslmode=verify-full&sslrootcert=/run/inktoy/pg-tls/ca.crt
+      # Las migraciones las aplica el migrador (scripts/migrate.sh) con su propia identidad; el rol web no tiene DDL.
+      SPRING_FLYWAY_ENABLED: "false"
+    secrets:
+      - source: web_db_password
+        target: spring.datasource.password
+      - source: auth_throttle_key
+        target: app.security.auth.throttle-key
+    volumes:
+      - ${INKTOY_SECRETS_DIR:?}/pg-tls/ca.crt:/run/inktoy/pg-tls/ca.crt:ro
+    tmpfs:
+      - /tmp:size=128m
+    networks:
+      app: {}
+      data: {}
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -o /dev/null http://127.0.0.1:8080/api/v1/health"]
+      interval: 15s
+      timeout: 5s
+      retries: 6
+      start_period: 120s
+    stop_grace_period: 30s
+    mem_limit: ${BACKEND_MEM_LIMIT:?perfil de recursos}
+    memswap_limit: ${BACKEND_MEM_LIMIT}
+    cpus: ${BACKEND_CPUS:?perfil de recursos}
+    pids_limit: 400
+
+  # Migrador de un solo uso (perfil `migrate`; lo arranca scripts/migrate.sh con el backend DETENIDO). Misma imagen, otra identidad:
+  # el proceso web nunca recibe las credenciales del migrador. Sin puertos y fuera de la red `app`.
+  migrate:
+    <<: *hardening
+    profiles: ["migrate"]
+    restart: "no"
+    image: ${INKTOY_BACKEND_IMAGE}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      <<: *backend-env
+      DB_USER: inktoy_migrator
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/inktoy?sslmode=verify-full&sslrootcert=/run/inktoy/pg-tls/ca.crt
+      SPRING_FLYWAY_ENABLED: "true"
+      # Instalacion limpia: se deshabilitan las cuentas semilla (V15); las cuentas nominales se provisionan por el flujo V33.
+      HARDEN_DEFAULT_SEED_USERS: ${INKTOY_HARDEN_SEED_USERS:-true}
+      HARDEN_DEFAULT_SEED_USERS_INCLUDE_ADMIN: ${INKTOY_HARDEN_SEED_USERS:-true}
+    secrets:
+      - source: migrator_db_password
+        target: spring.datasource.password
+      - source: auth_throttle_key
+        target: app.security.auth.throttle-key
+    volumes:
+      - ${INKTOY_SECRETS_DIR}/pg-tls/ca.crt:/run/inktoy/pg-tls/ca.crt:ro
+    tmpfs:
+      - /tmp:size=128m
+    networks:
+      data: {}
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS -o /dev/null http://127.0.0.1:8080/api/v1/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    mem_limit: ${BACKEND_MEM_LIMIT}
+    cpus: ${BACKEND_CPUS}
+    pids_limit: 400
+
+  frontend:
+    <<: *hardening
+    image: ${INKTOY_FRONTEND_IMAGE:?imagen de Nginx productivo por digest (build-release.sh)}
+    depends_on:
+      backend:
+        condition: service_healthy
+    # B4: Nginx SIN root (maestro y workers 101:101, igual que `USER` de la imagen) y SIN capacidades (cap_drop ALL del ancla, ningun cap_add):
+    # escucha en los puertos internos 8080/8443 (> 1023). El FS es de solo lectura; el unico directorio escribible es /tmp (PID y temporales).
+    user: "101:101"
+    volumes:
+      - ${INKTOY_CONFIG_DIR:?}/nginx/server-name.conf:/etc/nginx/inktoy/server-name.conf:ro
+      - ${INKTOY_SECRETS_DIR:?}/nginx-tls:/run/inktoy/tls:ro
+    tmpfs:
+      - /tmp:size=48m,uid=101,gid=101,mode=0700
+    # Solo la interfaz privada (WireGuard): nunca 0.0.0.0. El filtrado fino lo aplica DOCKER-USER (firewall/) por el puerto EXTERNO original
+    # (80/443, previo al DNAT): los puertos publicados no cambian; solo el del contenedor (8080/8443).
+    ports:
+      - "${INKTOY_PRIVATE_BIND_IP:?direccion de wg0 del servidor}:${INKTOY_HTTP_PORT:-80}:8080"
+      - "${INKTOY_PRIVATE_BIND_IP}:${INKTOY_HTTPS_PORT:-443}:8443"
+    networks:
+      edge: {}
+      app:
+        ipv4_address: ${INKTOY_NGINX_APP_IP:-172.30.20.10}
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8081/nginx-health"]
+      interval: 15s
+      timeout: 3s
+      retries: 4
+      start_period: 10s
+    mem_limit: ${NGINX_MEM_LIMIT:-96m}
+    memswap_limit: ${NGINX_MEM_LIMIT:-96m}
+    cpus: ${NGINX_CPUS:-0.5}
+    pids_limit: 128
+
+networks:
+  # Unica red con puertos publicados (solo Nginx, solo en la interfaz privada).
+  edge:
+    ipam:
+      config: [{ subnet: 172.30.10.0/24 }]
+  # Nginx <-> backend. Sin salida a internet.
+  app:
+    internal: true
+    ipam:
+      config: [{ subnet: 172.30.20.0/24 }]
+  # Backend <-> PostgreSQL. Sin salida a internet.
+  data:
+    internal: true
+    ipam:
+      config: [{ subnet: 172.30.21.0/24 }]
+  # Solo PostgreSQL: archivado hacia el almacenamiento externo y puerto de mantenimiento en el bucle local del host.
+  egress:
+    ipam:
+      config: [{ subnet: 172.30.30.0/24 }]
+
+secrets:
+  pg_bootstrap_password:
+    file: ${INKTOY_SECRETS_DIR:?}/pg_bootstrap_password
+  web_db_password:
+    file: ${INKTOY_SECRETS_DIR}/web_db_password
+  migrator_db_password:
+    file: ${INKTOY_SECRETS_DIR}/migrator_db_password
+  auth_throttle_key:
+    file: ${INKTOY_SECRETS_DIR}/auth_throttle_key

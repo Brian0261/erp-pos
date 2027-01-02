@@ -1,0 +1,11 @@
+[Unit]
+Description=InkToy monitor operativo
+# Tras CADA pasada, tambien si hay CRIT (codigo 1) o se agota el tiempo, se intenta publicar. Es otra unidad, sin privilegios: que CloudWatch falle no
+# cambia el resultado del monitor. Si el monitor no termino, su archivo es viejo y el publicador no lo envia (la ausencia de datos avisa).
+OnSuccess=inktoy-metrics.service
+OnFailure=inktoy-metrics.service
+[Service]
+Type=oneshot
+# Un Docker colgado no debe dejar el monitor parado para siempre: se corta y la pasada siguiente empieza de cero.
+TimeoutStartSec=50
+ExecStart=/opt/inktoy/scripts/monitor.sh --env-file /etc/inktoy/inktoy.env --profile-file /etc/inktoy/profile.env --metrics-file /var/lib/inktoy-monitor/metrics --tls-cert /srv/inktoy/secrets/nginx-tls/fullchain.pem --tls-cert /srv/inktoy/secrets/pg-tls/server.crt --tls-served

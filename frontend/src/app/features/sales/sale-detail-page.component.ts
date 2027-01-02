@@ -1,6 +1,6 @@
 import { formatCommercialInstant } from "../../shared/utils/commercial-date";
 import { CommonModule } from "@angular/common";
-import { ChangeDetectorRef, Component, DoCheck, ElementRef, HostListener, Injector, OnDestroy, OnInit, ViewChild, afterNextRender, inject } from "@angular/core";
+import { ChangeDetectorRef, Component, DoCheck, ElementRef, HostListener, Injector, OnDestroy, OnInit, ViewChild, afterNextRender, inject, ChangeDetectionStrategy } from "@angular/core";
 import { ActivatedRoute, Params, RouterLink } from "@angular/router";
 import { Subscription, timeout } from "rxjs";
 import { AuthService } from "../../core/auth/auth.service";
@@ -21,6 +21,7 @@ type DocumentPhase = "loading" | "absent" | "present" | "error";
   selector: "app-sale-detail-page",
   imports: [CommonModule, RouterLink],
   templateUrl: "./sale-detail-page.component.html",
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: "./sale-detail-page.component.css",
 })
 export class SaleDetailPageComponent implements OnInit, OnDestroy, DoCheck {

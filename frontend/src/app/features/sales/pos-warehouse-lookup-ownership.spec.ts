@@ -1,7 +1,7 @@
 import { AuthService } from "../../core/auth/auth.service";
-import { HttpInterceptorFn, provideHttpClient, withInterceptors } from '@angular/common/http';
+import { HttpInterceptorFn, provideHttpClient, withInterceptors, withXhr } from '@angular/common/http';
 import { HttpTestingController, TestRequest, provideHttpClientTesting } from '@angular/common/http/testing';
-import { Component, provideZonelessChangeDetection } from '@angular/core';
+import { Component, provideZonelessChangeDetection, ChangeDetectionStrategy } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
@@ -29,7 +29,8 @@ const pending: CreateSaleRequest = {
   items: [{productId: 441, quantity: 1, confirmedUnitPrice: 7}],
   payments: [{paymentMethod: 'CASH', amount: 7}],
 };
-@Component({template: 'Otra página'})
+@Component({changeDetection: ChangeDetectionStrategy.Eager,
+template: 'Otra página'})
 class Away {}
 
 describe('POS warehouse lookup ownership', () => {
@@ -65,7 +66,7 @@ describe('POS warehouse lookup ownership', () => {
     TestBed.configureTestingModule({
       providers: [provideZonelessChangeDetection(), provideRouter([
         {path: 'pos', component: PosPageComponent}, {path: 'away', component: Away},
-      ]), provideHttpClient(withInterceptors([readOnly, jwtInterceptor])), provideHttpClientTesting()],
+      ]), provideHttpClient(withXhr(), withInterceptors([readOnly, jwtInterceptor])), provideHttpClientTesting()],
     });
     http = TestBed.inject(HttpTestingController);
     state = TestBed.inject(PosStateService);

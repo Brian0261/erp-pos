@@ -1,0 +1,175 @@
+[
+  {
+    "AlarmName": "inktoy-@ENVIRONMENT@-ChecksInCrit",
+    "AlarmDescription": "LATIDO Y ESTADO GENERAL. Hay comprobaciones en CRIT desde hace 3 min o NO LLEGAN DATOS (VPS caido, sin red, monitor parado o credencial invalida). Si el ERP no responde, consola del proveedor; si responde: journalctl -u inktoy-monitor -u inktoy-metrics -n 50.",
+    "Namespace": "InkToy/@ENVIRONMENT@",
+    "MetricName": "ChecksInCrit",
+    "Statistic": "Maximum",
+    "Period": 60,
+    "EvaluationPeriods": 3,
+    "DatapointsToAlarm": 3,
+    "ComparisonOperator": "GreaterThanOrEqualToThreshold",
+    "Threshold": 1,
+    "TreatMissingData": "breaching",
+    "ActionsEnabled": true,
+    "AlarmActions": [
+      "arn:aws:sns:@REGION@:@ACCOUNT_ID@:inktoy-@ENVIRONMENT@-alertas"
+    ],
+    "OKActions": [
+      "arn:aws:sns:@REGION@:@ACCOUNT_ID@:inktoy-@ENVIRONMENT@-alertas"
+    ]
+  },
+  {
+    "AlarmName": "inktoy-@ENVIRONMENT@-CpuUsedPercent",
+    "AlarmDescription": "CPU al 90 % o mas durante 15 min (incluye lo que retiene el hipervisor).",
+    "Namespace": "InkToy/@ENVIRONMENT@",
+    "MetricName": "CpuUsedPercent",
+    "Statistic": "Average",
+    "Period": 300,
+    "EvaluationPeriods": 3,
+    "DatapointsToAlarm": 3,
+    "ComparisonOperator": "GreaterThanOrEqualToThreshold",
+    "Threshold": 90,
+    "TreatMissingData": "missing",
+    "ActionsEnabled": true,
+    "AlarmActions": [
+      "arn:aws:sns:@REGION@:@ACCOUNT_ID@:inktoy-@ENVIRONMENT@-alertas"
+    ]
+  },
+  {
+    "AlarmName": "inktoy-@ENVIRONMENT@-MemoryAvailablePercent",
+    "AlarmDescription": "Memoria disponible en el 8 % o menos durante 5 min.",
+    "Namespace": "InkToy/@ENVIRONMENT@",
+    "MetricName": "MemoryAvailablePercent",
+    "Statistic": "Average",
+    "Period": 60,
+    "EvaluationPeriods": 5,
+    "DatapointsToAlarm": 5,
+    "ComparisonOperator": "LessThanOrEqualToThreshold",
+    "Threshold": 8,
+    "TreatMissingData": "missing",
+    "ActionsEnabled": true,
+    "AlarmActions": [
+      "arn:aws:sns:@REGION@:@ACCOUNT_ID@:inktoy-@ENVIRONMENT@-alertas"
+    ]
+  },
+  {
+    "AlarmName": "inktoy-@ENVIRONMENT@-DiskUsedPercent",
+    "AlarmDescription": "Disco al 85 % o mas. Revisar pg_wal, registros e imagenes antiguas. No borrar nada de pg_wal.",
+    "Namespace": "InkToy/@ENVIRONMENT@",
+    "MetricName": "DiskUsedPercent",
+    "Statistic": "Maximum",
+    "Period": 60,
+    "EvaluationPeriods": 3,
+    "DatapointsToAlarm": 3,
+    "ComparisonOperator": "GreaterThanOrEqualToThreshold",
+    "Threshold": 85,
+    "TreatMissingData": "missing",
+    "ActionsEnabled": true,
+    "AlarmActions": [
+      "arn:aws:sns:@REGION@:@ACCOUNT_ID@:inktoy-@ENVIRONMENT@-alertas"
+    ]
+  },
+  {
+    "AlarmName": "inktoy-@ENVIRONMENT@-UnhealthyServices",
+    "AlarmDescription": "PostgreSQL, backend o frontend no esta sano desde hace 3 min.",
+    "Namespace": "InkToy/@ENVIRONMENT@",
+    "MetricName": "UnhealthyServices",
+    "Statistic": "Maximum",
+    "Period": 60,
+    "EvaluationPeriods": 3,
+    "DatapointsToAlarm": 3,
+    "ComparisonOperator": "GreaterThanOrEqualToThreshold",
+    "Threshold": 1,
+    "TreatMissingData": "missing",
+    "ActionsEnabled": true,
+    "AlarmActions": [
+      "arn:aws:sns:@REGION@:@ACCOUNT_ID@:inktoy-@ENVIRONMENT@-alertas"
+    ]
+  },
+  {
+    "AlarmName": "inktoy-@ENVIRONMENT@-UnprotectedWalSeconds",
+    "AlarmDescription": "Hay ventas sin copia fuera del VPS desde hace mas de 4 min: el RPO de 5 min esta en riesgo. Revisar red, S3 y credencial de copias.",
+    "Namespace": "InkToy/@ENVIRONMENT@",
+    "MetricName": "UnprotectedWalSeconds",
+    "Statistic": "Maximum",
+    "Period": 60,
+    "EvaluationPeriods": 1,
+    "DatapointsToAlarm": 1,
+    "ComparisonOperator": "GreaterThanThreshold",
+    "Threshold": 240,
+    "TreatMissingData": "missing",
+    "ActionsEnabled": true,
+    "AlarmActions": [
+      "arn:aws:sns:@REGION@:@ACCOUNT_ID@:inktoy-@ENVIRONMENT@-alertas"
+    ]
+  },
+  {
+    "AlarmName": "inktoy-@ENVIRONMENT@-PgWalMegabytes",
+    "AlarmDescription": "pg_wal supera 3 GB: el archivado falla y puede llenar el disco.",
+    "Namespace": "InkToy/@ENVIRONMENT@",
+    "MetricName": "PgWalMegabytes",
+    "Statistic": "Maximum",
+    "Period": 60,
+    "EvaluationPeriods": 3,
+    "DatapointsToAlarm": 3,
+    "ComparisonOperator": "GreaterThanOrEqualToThreshold",
+    "Threshold": 3000,
+    "TreatMissingData": "missing",
+    "ActionsEnabled": true,
+    "AlarmActions": [
+      "arn:aws:sns:@REGION@:@ACCOUNT_ID@:inktoy-@ENVIRONMENT@-alertas"
+    ]
+  },
+  {
+    "AlarmName": "inktoy-@ENVIRONMENT@-BackupAgeSeconds",
+    "AlarmDescription": "La ultima copia tiene 49 h o mas.",
+    "Namespace": "InkToy/@ENVIRONMENT@",
+    "MetricName": "BackupAgeSeconds",
+    "Statistic": "Maximum",
+    "Period": 60,
+    "EvaluationPeriods": 3,
+    "DatapointsToAlarm": 3,
+    "ComparisonOperator": "GreaterThanOrEqualToThreshold",
+    "Threshold": 176400,
+    "TreatMissingData": "missing",
+    "ActionsEnabled": true,
+    "AlarmActions": [
+      "arn:aws:sns:@REGION@:@ACCOUNT_ID@:inktoy-@ENVIRONMENT@-alertas"
+    ]
+  },
+  {
+    "AlarmName": "inktoy-@ENVIRONMENT@-FullBackupAgeSeconds",
+    "AlarmDescription": "La ultima copia completa tiene 14 dias o mas.",
+    "Namespace": "InkToy/@ENVIRONMENT@",
+    "MetricName": "FullBackupAgeSeconds",
+    "Statistic": "Maximum",
+    "Period": 60,
+    "EvaluationPeriods": 3,
+    "DatapointsToAlarm": 3,
+    "ComparisonOperator": "GreaterThanOrEqualToThreshold",
+    "Threshold": 1209600,
+    "TreatMissingData": "missing",
+    "ActionsEnabled": true,
+    "AlarmActions": [
+      "arn:aws:sns:@REGION@:@ACCOUNT_ID@:inktoy-@ENVIRONMENT@-alertas"
+    ]
+  },
+  {
+    "AlarmName": "inktoy-@ENVIRONMENT@-TlsCertDaysLeft",
+    "AlarmDescription": "Un certificado caduca en 10 dias o menos: la renovacion automatica lleva dias fallando, o renovo y Nginx no recargo.",
+    "Namespace": "InkToy/@ENVIRONMENT@",
+    "MetricName": "TlsCertDaysLeft",
+    "Statistic": "Minimum",
+    "Period": 60,
+    "EvaluationPeriods": 3,
+    "DatapointsToAlarm": 3,
+    "ComparisonOperator": "LessThanOrEqualToThreshold",
+    "Threshold": 10,
+    "TreatMissingData": "missing",
+    "ActionsEnabled": true,
+    "AlarmActions": [
+      "arn:aws:sns:@REGION@:@ACCOUNT_ID@:inktoy-@ENVIRONMENT@-alertas"
+    ]
+  }
+]

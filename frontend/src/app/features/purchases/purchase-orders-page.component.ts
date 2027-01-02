@@ -1,6 +1,6 @@
 import { injectSessionIntent } from "../../core/auth/session-intent";
 import { CommonModule } from "@angular/common";
-import { ChangeDetectorRef, Component, OnInit, inject } from "@angular/core";
+import { ChangeDetectorRef, Component, OnInit, inject, ChangeDetectionStrategy } from "@angular/core";
 import { FormBuilder, ReactiveFormsModule } from "@angular/forms";
 import { RouterLink } from "@angular/router";
 import { forkJoin } from "rxjs";
@@ -199,6 +199,7 @@ import { SupplierService } from "./data/supplier.service";
       }
     </section>
   `,
+    changeDetection: ChangeDetectionStrategy.Eager,
     styles: [
         `
       .purchase-orders-page {

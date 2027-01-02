@@ -93,7 +93,7 @@ class VentasRd0DocumentWriteAuthorizationIntegrationTest extends AbstractHttpInt
             var result = write(actor, doc, operation);
             assertEquals(200, result.getResponse().getStatus());
             var expected = switch (operation) { case "generate-xml" -> "GENERATED"; case "sign" -> "SIGNED"; default -> "ACCEPTED"; };
-            assertEquals(expected, readJson(result).path("status").asText());
+            assertEquals(expected, readJson(result).path("status").asString());
             assertEquals(expected, jdbc.queryForObject("select status from electronic_documents where id=?", String.class, doc.id()));
             if (operation.equals("generate-xml")) verify(generator).generate(any(), any(), any());
             if (operation.equals("sign")) {

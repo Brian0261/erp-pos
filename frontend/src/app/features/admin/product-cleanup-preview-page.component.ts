@@ -1,6 +1,6 @@
 import { CommonModule } from "@angular/common";
 import { HttpErrorResponse } from "@angular/common/http";
-import { ChangeDetectorRef, inject, Component } from "@angular/core";
+import { ChangeDetectorRef, inject, Component, ChangeDetectionStrategy } from "@angular/core";
 import { FormBuilder, ReactiveFormsModule } from "@angular/forms";
 import { RouterLink } from "@angular/router";
 
@@ -29,6 +29,7 @@ type DetailTabId =
 @Component({
     selector: "app-product-cleanup-preview-page",
     imports: [CommonModule, ReactiveFormsModule, RouterLink],
+    changeDetection: ChangeDetectionStrategy.Eager,
     template: `
     <section class="ui-card cleanup-page">
       <header class="ui-page-head">

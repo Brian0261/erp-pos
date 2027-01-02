@@ -11,7 +11,7 @@ import com.erppos.backend.erp.quotes.application.usecase.ConvertQuoteToSaleComma
 import com.erppos.backend.erp.billing.domain.port.BillingSeriesRepositoryPort;
 import com.erppos.backend.erp.billing.domain.port.FiscalIssuanceCapabilityPort;
 import com.erppos.backend.erp.shared.domain.policy.CommercialMoneyPolicy;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.slf4j.Logger;

@@ -1,8 +1,8 @@
 package com.erppos.backend.integration;
 
 import static com.erppos.backend.integration.SessionTestSupport.session;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
@@ -81,7 +81,7 @@ class PosMoneyIntegrationTest extends AbstractHttpIntegrationTest {
             assertEquals(payments.get(i).method(), rows.get(i).get("payment_method"));
             money(payments.get(i).amount(), (BigDecimal) rows.get(i).get("amount"));
             assertEquals("QA-" + i, rows.get(i).get("reference"));
-            assertEquals(payments.get(i).method(), response.path("payments").get(i).path("paymentMethod").asText());
+            assertEquals(payments.get(i).method(), response.path("payments").get(i).path("paymentMethod").asString());
         }
         money(9, jdbc.queryForObject("SELECT quantity FROM stock_balances WHERE product_id = ? AND warehouse_id = ?",
                 BigDecimal.class, f.product(), f.warehouse()));

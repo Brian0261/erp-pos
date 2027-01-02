@@ -1,7 +1,7 @@
 package com.erppos.backend.integration;
 
 import static com.erppos.backend.integration.SessionTestSupport.session;
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
 import org.springframework.test.web.servlet.MvcResult;
@@ -57,7 +57,7 @@ class BtRulesIntegrationTest extends AbstractHttpIntegrationTest {
                         .with(session(adminToken))
                         .contentType("application/json")
                         .content("{\"productId\":" + productId + ",\"warehouseId\":" + warehouseId + ",\"quantity\":3,\"reason\":\"BT-003 second stock\"}"))
-                .andExpect(status().isUnprocessableEntity())
+                .andExpect(status().isUnprocessableContent())
                 .andReturn();
 
         assertTrue(secondInitialStock.getResponse().getStatus() != 500);
@@ -72,7 +72,7 @@ class BtRulesIntegrationTest extends AbstractHttpIntegrationTest {
         JsonNode movements = readJson(kardex).path("content");
         int initialStockCount = 0;
         for (JsonNode movement : movements) {
-            if ("INITIAL_STOCK".equals(movement.path("movementType").asText())) {
+            if ("INITIAL_STOCK".equals(movement.path("movementType").asString())) {
                 initialStockCount++;
             }
         }
@@ -86,7 +86,7 @@ class BtRulesIntegrationTest extends AbstractHttpIntegrationTest {
                 .andReturn();
 
         JsonNode stockBody = readJson(stocks);
-        BigDecimal currentQty = new BigDecimal(stockBody.path("content").get(0).path("quantity").asText());
+        BigDecimal currentQty = new BigDecimal(stockBody.path("content").get(0).path("quantity").asString());
         assertEquals(0, currentQty.compareTo(new BigDecimal("7.00")));
     }
 
@@ -134,11 +134,11 @@ class BtRulesIntegrationTest extends AbstractHttpIntegrationTest {
                 .andExpect(status().isOk())
                 .andReturn()).path("content");
         assertEquals(1, fromOnly.size());
-        assertEquals("Producto IT " + suffix, fromOnly.get(0).path("productName").asText());
-        assertEquals("SKU-IT-" + suffix, fromOnly.get(0).path("productSku").asText());
-        assertEquals("BC-IT-" + suffix, fromOnly.get(0).path("productBarcode").asText());
-        assertEquals("Warehouse IT " + suffix, fromOnly.get(0).path("warehouseName").asText());
-        assertEquals("WIT" + suffix, fromOnly.get(0).path("warehouseCode").asText());
+        assertEquals("Producto IT " + suffix, fromOnly.get(0).path("productName").asString());
+        assertEquals("SKU-IT-" + suffix, fromOnly.get(0).path("productSku").asString());
+        assertEquals("BC-IT-" + suffix, fromOnly.get(0).path("productBarcode").asString());
+        assertEquals("Warehouse IT " + suffix, fromOnly.get(0).path("warehouseName").asString());
+        assertEquals("WIT" + suffix, fromOnly.get(0).path("warehouseCode").asString());
 
         assertEquals(200, mockMvc.perform(get("/api/v1/inventory/kardex")
                         .with(session(adminToken))

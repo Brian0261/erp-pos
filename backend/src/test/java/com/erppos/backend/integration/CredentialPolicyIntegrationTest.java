@@ -16,7 +16,7 @@ import org.springframework.http.MediaType;
 
 import com.erppos.backend.erp.security.application.password.PasswordPolicy;
 import com.erppos.backend.erp.security.infrastructure.credential.MixedPasswordEncoder;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 
 class CredentialPolicyIntegrationTest extends AbstractSessionIntegrationTest {
     @Autowired PasswordPolicy policy;

@@ -46,14 +46,14 @@ class CommercialDatesIntegrationTest extends AbstractHttpIntegrationTest {
         jdbc.update("insert into sale_payments(sale_id,payment_method,amount) values (?,'CASH',8),(?,'CARD',6)", id, id);
         ids.add(id); instants.add(instant);
     }
-    private com.fasterxml.jackson.databind.JsonNode read(String route, String token, String... params) throws Exception {
+    private tools.jackson.databind.JsonNode read(String route, String token, String... params) throws Exception {
         var request = get(route).with(session(token));
         for (int i=0;i<params.length;i+=2) request.param(params[i],params[i+1]);
         var result=mockMvc.perform(request).andReturn();
         assertEquals(200,result.getResponse().getStatus(),result.getResponse().getContentAsString());
         return readJson(result);
     }
-    private List<Long> ids(com.fasterxml.jackson.databind.JsonNode rows) {
+    private List<Long> ids(tools.jackson.databind.JsonNode rows) {
         List<Long> found=new ArrayList<>(); rows.forEach(row->found.add(row.path("id").asLong())); return found;
     }
 
@@ -69,7 +69,7 @@ class CommercialDatesIntegrationTest extends AbstractHttpIntegrationTest {
         var report=read("/api/v1/reports/sales",admin,"from","2032-12-31","to","2032-12-31");
         assertEquals(20,report.path("totalSalesAmount").decimalValue().intValueExact());
         assertEquals(2,report.path("totalSalesCount").asInt()); assertEquals(1,report.path("voidedSalesCount").asInt());
-        assertEquals(1,report.path("salesByDay").size()); assertEquals("2032-12-31",report.path("salesByDay").get(0).path("day").asText());
+        assertEquals(1,report.path("salesByDay").size()); assertEquals("2032-12-31",report.path("salesByDay").get(0).path("day").asString());
         assertEquals(2,report.path("salesByDay").get(0).path("salesCount").asInt());
         assertEquals(28,report.path("salesByPaymentMethod").findValues("amount").stream().mapToInt(n->n.decimalValue().intValueExact()).sum());
         var top=read("/api/v1/reports/top-products",admin,"from","2032-12-31","to","2032-12-31");
@@ -109,7 +109,7 @@ class CommercialDatesIntegrationTest extends AbstractHttpIntegrationTest {
     @Test void todayUsesServerDayWithNoStoreAndPreservesPermissions() throws Exception {
         fixture();String admin=login(ADMIN_EMAIL,ADMIN_PASSWORD);
         var initial=read("/api/v1/sales/today",admin);
-        var day=java.time.LocalDate.parse(initial.path("businessDate").asText());
+        var day=java.time.LocalDate.parse(initial.path("businessDate").asString());
         UUID actor=UUID.randomUUID();String username="f3_"+actor.toString().replace("-","");
         jdbc.update("insert into users(id,username,email,password_hash,active) values (?,?,?,?,true)",
                 actor,username,username+"@synthetic.invalid",passwords.encode(CAJERO_PASSWORD));
@@ -122,7 +122,7 @@ class CommercialDatesIntegrationTest extends AbstractHttpIntegrationTest {
             add(at,"COMPLETED","f3.other");
         }
         var empty=read("/api/v1/sales/today",cashier);
-        assertEquals("America/Lima",empty.path("timeZone").asText());assertTrue(empty.path("sales").isEmpty());
+        assertEquals("America/Lima",empty.path("timeZone").asString());assertTrue(empty.path("sales").isEmpty());
         for(int delta=-1;delta<=1;delta++) {
             var start=day.plusDays(delta).atStartOfDay(java.time.ZoneId.of("America/Lima")).toInstant();
             var end=day.plusDays(delta+1).atStartOfDay(java.time.ZoneId.of("America/Lima")).toInstant();
@@ -134,13 +134,13 @@ class CommercialDatesIntegrationTest extends AbstractHttpIntegrationTest {
             var response=mockMvc.perform(get("/api/v1/sales/today").with(session(token))
                     .param("createdBy","f3.other").param("from","2000-01-01")).andReturn();
             assertEquals(200,response.getResponse().getStatus());assertEquals("no-store",response.getResponse().getHeader("Cache-Control"));
-            var body=readJson(response);Instant reference=Instant.parse(body.path("referenceInstant").asText());
+            var body=readJson(response);Instant reference=Instant.parse(body.path("referenceInstant").asString());
             var selected=reference.atZone(java.time.ZoneId.of("America/Lima")).toLocalDate();
-            assertEquals("America/Lima",body.path("timeZone").asText());
-            assertEquals(selected.toString(),body.path("businessDate").asText());
+            assertEquals("America/Lima",body.path("timeZone").asString());
+            assertEquals(selected.toString(),body.path("businessDate").asString());
             var start=selected.atStartOfDay(java.time.ZoneId.of("America/Lima")).toInstant();
             var end=selected.plusDays(1).atStartOfDay(java.time.ZoneId.of("America/Lima")).toInstant();
-            assertEquals(end,Instant.parse(body.path("nextDayStartsAt").asText()));
+            assertEquals(end,Instant.parse(body.path("nextDayStartsAt").asString()));
             var expected=new ArrayList<Long>();
             for(int i=0;i<ids.size();i++) {
                 if(!instants.get(i).isBefore(start)&&instants.get(i).isBefore(end)
@@ -149,7 +149,7 @@ class CommercialDatesIntegrationTest extends AbstractHttpIntegrationTest {
             }
             var actual=new ArrayList<Long>();
             body.path("sales").forEach(sale->{
-                Instant sold=Instant.parse(sale.path("soldAt").asText());
+                Instant sold=Instant.parse(sale.path("soldAt").asString());
                 assertFalse(sold.isBefore(start));assertTrue(sold.isBefore(end));
                 if(sale.path("cashRegisterSessionId").asLong()==cash)actual.add(sale.path("id").asLong());
             });
@@ -157,7 +157,7 @@ class CommercialDatesIntegrationTest extends AbstractHttpIntegrationTest {
             assertEquals(new java.util.HashSet<>(expected),new java.util.HashSet<>(actual));
             assertEquals(expected.size(),actual.size());
             if(token.equals(cashier))assertEquals(expected.size(),body.path("sales").size());
-            if(token.equals(cashier)) body.path("sales").forEach(sale->assertEquals(username,sale.path("createdBy").asText()));
+            if(token.equals(cashier)) body.path("sales").forEach(sale->assertEquals(username,sale.path("createdBy").asString()));
         }
         assertEquals(401,mockMvc.perform(get("/api/v1/sales/today")).andReturn().getResponse().getStatus());
         String warehouseUser=login(ALMACENERO_EMAIL,ALMACENERO_PASSWORD);

@@ -1,0 +1,6 @@
+# SOLO QA LOCAL (PREPROD-GATE-1 P1). Override minimo para ensayar el compose productivo SIN almacenamiento externo: el repositorio de
+# pgBackRest es un directorio local (tipo posix) en lugar de S3/R2/B2. No se usa en el VPS. El repositorio real es externo y cifrado.
+services:
+  postgres:
+    volumes:
+      - ${INKTOY_DATA_DIR:?}/repo:/qa-repo

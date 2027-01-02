@@ -1,6 +1,6 @@
 import { CommonModule } from "@angular/common";
 import { HttpContext, HttpErrorResponse } from "@angular/common/http";
-import { ChangeDetectorRef, inject, Component, DoCheck, effect, HostListener, OnDestroy, OnInit } from "@angular/core";
+import { ChangeDetectorRef, inject, Component, DoCheck, effect, HostListener, OnDestroy, OnInit, ChangeDetectionStrategy } from "@angular/core";
 import { FormBuilder, ReactiveFormsModule } from "@angular/forms";
 import { Subscription, take } from "rxjs";
 
@@ -173,6 +173,7 @@ import { SESSION_MARKER_KEY } from '../../core/auth/session-marker';
       }
     </section>
   `,
+    changeDetection: ChangeDetectionStrategy.Eager,
     styles: [
         `
       .cash-filters {

@@ -1,0 +1,4 @@
+# PREPROD-GATE-1 P1: los artefactos de despliegue se ejecutan o se montan en Linux. Conservan LF en cualquier checkout
+# (core.autocrlf=true en Windows rompe los scripts y los .conf montados).
+deploy/** text eol=lf
+*.sh text eol=lf

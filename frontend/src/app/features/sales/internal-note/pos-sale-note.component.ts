@@ -1,5 +1,5 @@
 import { CommonModule } from "@angular/common";
-import { ChangeDetectorRef, Component, DestroyRef, DoCheck, EventEmitter, HostListener, Injector, Input, OnDestroy, Output, effect } from "@angular/core";
+import { ChangeDetectorRef, Component, DestroyRef, DoCheck, EventEmitter, HostListener, Injector, Input, OnDestroy, Output, effect, ChangeDetectionStrategy } from "@angular/core";
 import { takeUntilDestroyed } from "@angular/core/rxjs-interop";
 import { RouterLink } from "@angular/router";
 import { Subscription } from "rxjs";
@@ -86,6 +86,7 @@ export interface PosConfirmedDelivery {
         </section>
       </div>
     }`,
+  changeDetection: ChangeDetectionStrategy.Eager,
   styles: [`:host{display:contents}.delivery-backdrop{position:fixed;inset:0;z-index:90;background:rgba(0,0,0,.55);display:grid;place-items:center;padding:1rem;box-sizing:border-box}.delivery-card{width:min(34rem,100%);max-height:calc(100dvh - 2rem);overflow:auto;padding:1rem;box-sizing:border-box;display:grid;gap:.85rem;overflow-wrap:anywhere}.delivery-card header{display:flex;justify-content:space-between;gap:.6rem;align-items:center}.delivery-card h2{font-size:1.25rem;margin:0}.delivery-card h3{font-size:1rem;margin:0}.delivery-card p{margin:0;font-size:.875rem;line-height:1.5}.confirmed-total{font-size:1.1rem!important;font-variant-numeric:tabular-nums}.close-delivery{min-width:44px;flex-shrink:0;background:transparent;border:1px solid var(--color-border-default);font-size:1.35rem}.note-delivery{display:grid;gap:.7rem;border-block:1px solid var(--color-border-default);padding-block:.8rem}.note-delivery label{display:flex;gap:.7rem;align-items:center;flex-wrap:wrap}.note-delivery select{min-height:44px;max-width:100%;background:var(--color-bg-surface);color:var(--color-text-primary);border:1px solid var(--color-border-default);border-radius:var(--radius-sm);padding:.45rem}.note-actions{display:flex;gap:.5rem;flex-wrap:wrap}.delivery-card .ui-button{min-height:44px;white-space:normal}.electronic-state{display:grid;gap:.6rem;color:var(--color-text-secondary)}.electronic-state .ui-button{justify-self:start}.new-sale{width:100%}@media(max-width:360px){.delivery-backdrop{padding:.5rem}.delivery-card{padding:.75rem;max-height:calc(100dvh - 1rem)}.note-actions>*{flex:1 1 100%}.delivery-card h2{font-size:1.1rem}}`],
 })
 export class PosSaleNoteComponent implements DoCheck, OnDestroy {

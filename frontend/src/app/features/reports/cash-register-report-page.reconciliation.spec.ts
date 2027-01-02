@@ -1,4 +1,4 @@
-import { provideHttpClient, withInterceptors } from '@angular/common/http';
+import { provideHttpClient, withInterceptors, withXhr } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
@@ -16,7 +16,7 @@ describe('COMM-RECOVERY-2 cash report separates received payments from net cash 
   beforeEach(() => {
     saved = localStorage.getItem(key);
     localStorage.setItem(key, 'synthetic-recon');
-    TestBed.configureTestingModule({ providers: [provideZonelessChangeDetection(), provideHttpClient(withInterceptors([jwtInterceptor])), provideHttpClientTesting()] });
+    TestBed.configureTestingModule({ providers: [provideZonelessChangeDetection(), provideHttpClient(withXhr(), withInterceptors([jwtInterceptor])), provideHttpClientTesting()] });
     http = TestBed.inject(HttpTestingController);
   });
   afterEach(async () => {

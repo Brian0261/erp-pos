@@ -1,5 +1,5 @@
 import { CommonModule } from "@angular/common";
-import { Component, EventEmitter, Input, Output } from "@angular/core";
+import { Component, EventEmitter, Input, Output, ChangeDetectionStrategy } from "@angular/core";
 
 import { PosProductResponse } from "../data/sales.models";
 
@@ -60,6 +60,7 @@ import { PosProductResponse } from "../data/sales.models";
       }
     </section>
   `,
+    changeDetection: ChangeDetectionStrategy.Eager,
     styles: [`
 :host{display:block;min-width:0}.results-panel{border:1px solid var(--color-border-default);border-radius:var(--radius-lg);padding:.65rem;background:var(--color-bg-surface);min-width:0}.panel-head{display:flex;gap:.5rem;align-items:center;justify-content:space-between;margin-bottom:.55rem;flex-wrap:wrap}.panel-head h2{font-size:1rem;margin:0}.results-count{font-size:.8rem;color:var(--color-text-secondary)}.result-hint{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 .results-grid{display:grid;gap:.35rem;max-height:55dvh;overflow:auto;scrollbar-gutter:stable;padding:.2rem;min-width:0}.result-card{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:.65rem;padding:.4rem .5rem;border:1px solid var(--color-border-default);border-radius:var(--radius-md);background:var(--color-bg-surface);min-height:60px;box-sizing:border-box}.result-card__body{min-width:0}.result-card h3{margin:0 0 .2rem;font-size:.95rem;line-height:1.25;overflow-wrap:anywhere}.result-card__sku{margin:0;color:var(--color-text-secondary);font-size:.75rem;line-height:1.25;overflow-wrap:anywhere}.result-meta__stock{font-size:.8rem;white-space:nowrap;color:var(--color-text-secondary)}.result-card__action{display:flex;align-items:center;gap:.6rem}.result-price{margin:0;font-size:1.05rem;font-weight:700;white-space:nowrap;font-variant-numeric:tabular-nums}.result-add-button{min-height:44px;min-width:88px;padding:.5rem .75rem;background:#B45A2D;color:#FFFFFF;font-size:.875rem}.result-add-button:disabled{background:var(--color-bg-soft);color:var(--color-text-secondary);opacity:1;border:1px solid var(--color-border-default)}.empty-results{min-height:8rem;display:grid;place-content:center;gap:.5rem;text-align:center;color:var(--color-text-secondary);padding:1rem}.empty-results strong{color:var(--color-text-primary)}

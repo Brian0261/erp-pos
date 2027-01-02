@@ -1,0 +1,6 @@
+[Unit]
+Description=InkToy pgBackRest (backup-full)
+After=docker.service
+[Service]
+Type=oneshot
+ExecStart=/opt/inktoy/scripts/backup-pgbackrest.sh --env-file /etc/inktoy/inktoy.env --profile-file /etc/inktoy/profile.env --type full

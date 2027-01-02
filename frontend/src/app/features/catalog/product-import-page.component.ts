@@ -1,5 +1,5 @@
 import { CommonModule } from "@angular/common";
-import { ChangeDetectorRef, inject, Component, PendingTasks } from "@angular/core";
+import { ChangeDetectorRef, inject, Component, ChangeDetectionStrategy, PendingTasks } from "@angular/core";
 import { RouterLink } from "@angular/router";
 import { HttpErrorResponse } from "@angular/common/http";
 import { finalize } from "rxjs";
@@ -458,6 +458,7 @@ const LENGTH_FIELDS: Record<string, string> = {
 
     </section>
 `,
+    changeDetection: ChangeDetectionStrategy.Eager,
     styles: [
         `
       .import-page {

@@ -40,8 +40,8 @@ import com.erppos.backend.erp.security.adapter.security.JpaUserDetailsService;
 import com.erppos.backend.erp.security.application.port.AuthSessionStore;
 import com.erppos.backend.erp.security.application.port.SessionStoreUnavailableException;
 import com.erppos.backend.erp.security.infrastructure.credential.SessionCredentialCodec;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 import jakarta.servlet.http.Cookie;
 
@@ -88,15 +88,15 @@ class AuthHttpContractIntegrationTest extends AbstractSessionIntegrationTest {
         assertEquals(parsed.sessionId(), row.get("id"), "the selector is the session id");
         assertArrayEquals(SessionCredentialCodec.hash(parsed.secret()), (byte[]) row.get("credential_hash"), "only the verifier is stored");
         assertFalse(MessageDigest.isEqual(parsed.secret(), (byte[]) row.get("credential_hash")), "the stored value is not the secret");
-        assertEquals(UUID.fromString(body.path("bindingId").asText()), row.get("binding_id"));
-        assertEquals(SessionCredentialCodec.csrf(parsed.secret()), body.path("csrfToken").asText());
-        assertFalse(value.contains(body.path("bindingId").asText()), "the binding never travels in the cookie");
+        assertEquals(UUID.fromString(body.path("bindingId").asString()), row.get("binding_id"));
+        assertEquals(SessionCredentialCodec.csrf(parsed.secret()), body.path("csrfToken").asString());
+        assertFalse(value.contains(body.path("bindingId").asString()), "the binding never travels in the cookie");
         assertEquals(((java.sql.Timestamp) row.get("expires_at")).toInstant().truncatedTo(java.time.temporal.ChronoUnit.MILLIS),
-                Instant.parse(body.path("expiresAt").asText()).truncatedTo(java.time.temporal.ChronoUnit.MILLIS));
+                Instant.parse(body.path("expiresAt").asString()).truncatedTo(java.time.temporal.ChronoUnit.MILLIS));
         assertEquals(policy.absoluteTtl(), Duration.between(
                 jdbc.queryForObject("select created_at from auth_sessions where user_id=?", java.time.OffsetDateTime.class, user).toInstant(),
-                Instant.parse(body.path("expiresAt").asText())).truncatedTo(java.time.temporal.ChronoUnit.SECONDS));
-        assertEquals(user.toString(), body.path("user").path("id").asText());
+                Instant.parse(body.path("expiresAt").asString())).truncatedTo(java.time.temporal.ChronoUnit.SECONDS));
+        assertEquals(user.toString(), body.path("user").path("id").asString());
         parsed.clear();
     }
 
@@ -113,8 +113,8 @@ class AuthHttpContractIntegrationTest extends AbstractSessionIntegrationTest {
         for (MvcResult result : results) {
             JsonNode node = json.readTree(result.getResponse().getContentAsString());
             assertEquals(401, node.path("status").asInt());
-            assertEquals("Invalid credentials", node.path("message").asText());
-            assertEquals("INVALID_CREDENTIALS", node.path("code").asText());
+            assertEquals("Invalid credentials", node.path("message").asString());
+            assertEquals("INVALID_CREDENTIALS", node.path("code").asString());
             assertEquals(java.util.Set.of("timestamp", "status", "error", "code", "message", "path", "traceId"), fieldNames(node));
             assertNull(result.getResponse().getHeader(HttpHeaders.SET_COOKIE), "a rejection never sets a cookie (I-1)");
             assertEquals("not-applied", result.getResponse().getHeader("X-Inktoy-Auth-Outcome"));
@@ -175,7 +175,7 @@ class AuthHttpContractIntegrationTest extends AbstractSessionIntegrationTest {
                 .andExpect(header().doesNotExist(HttpHeaders.WWW_AUTHENTICATE))
                 .andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE))
                 .andExpect(header().string(HttpHeaders.CACHE_CONTROL, "no-store")).andReturn();
-        String bodyTrace = json.readTree(result.getResponse().getContentAsString()).path("traceId").asText();
+        String bodyTrace = json.readTree(result.getResponse().getContentAsString()).path("traceId").asString();
         String headerTrace = result.getResponse().getHeader("X-Trace-Id");
         assertNotEquals("N/A", bodyTrace, "F-3: security-chain errors are correlated");
         assertEquals(bodyTrace, headerTrace);
@@ -465,7 +465,7 @@ class AuthHttpContractIntegrationTest extends AbstractSessionIntegrationTest {
 
     private static java.util.Set<String> fieldNames(JsonNode node) {
         java.util.Set<String> names = new java.util.TreeSet<>();
-        node.fieldNames().forEachRemaining(names::add);
+        node.propertyNames().forEach(names::add);
         return names;
     }
 }

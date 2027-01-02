@@ -29,7 +29,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.web.servlet.MvcResult;
 
 import com.erppos.backend.erp.security.application.login.LoginThrottleService;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * SEC-SESSION-1D (R-2): resolucion del origen del cliente de extremo a extremo y saturacion de la capacidad de login.
@@ -75,7 +75,7 @@ class LoginThrottleOriginAndSaturationIntegrationTest extends AbstractSessionInt
         }
         MvcResult blocked = attempt("ghost-" + UUID.randomUUID(), UNTRUSTED_PEER, "203.0.113.200");
         assertEquals(429, blocked.getResponse().getStatus(), "rotating X-Forwarded-For from an untrusted peer never evades the origin limit");
-        assertEquals("LOGIN_THROTTLED", json.readTree(blocked.getResponse().getContentAsString()).path("code").asText());
+        assertEquals("LOGIN_THROTTLED", json.readTree(blocked.getResponse().getContentAsString()).path("code").asString());
         assertTrue(Long.parseLong(blocked.getResponse().getHeader(HttpHeaders.RETRY_AFTER)) >= 1);
         assertNull(blocked.getResponse().getHeader(HttpHeaders.SET_COOKIE));
     }

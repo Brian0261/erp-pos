@@ -6,6 +6,7 @@ import {
   OnChanges,
   Output,
   SimpleChanges,
+  ChangeDetectionStrategy
 } from "@angular/core";
 
 import { BillingSeriesResponse } from "../../billing/data/billing.models";
@@ -205,6 +206,7 @@ import { PosReceiptType } from "../data/pos-ui.models";
       }
     </section>
   `,
+    changeDetection: ChangeDetectionStrategy.Eager,
     styles: [
         `
       .receipt-explanation{font-size:.875rem;color:var(--color-text-secondary);margin:0;line-height:1.45}.receipt-segment{min-height:52px;white-space:normal;min-width:0}.receipt-segment small{display:block;font-size:.75rem;font-weight:400}

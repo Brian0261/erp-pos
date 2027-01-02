@@ -1,13 +1,13 @@
 package com.erppos.backend.integration;
 
 import com.erppos.backend.erp.reports.domain.port.ReportsQueryPort;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
-import org.springframework.boot.test.autoconfigure.web.servlet.MockMvcPrint;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.MockMvcPrint;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.annotation.DirtiesContext;
@@ -73,7 +73,7 @@ class CashRegisterAuthorizationIntegrationTest extends AbstractHttpIntegrationTe
         var current = perform(get(CASH + "/current"), cashier);
         assertEquals(200, current.getResponse().getStatus());
         assertEquals(ownOpen, readJson(current).path("id").asLong());
-        assertTrue(readJson(current).path("notes").asText().contains(NOTE));
+        assertTrue(readJson(current).path("notes").asString().contains(NOTE));
         assertDetail(cashier, cashier, ownOpen, "OPEN");
         assertDetail(cashier, cashier, ownClosed, "CLOSED");
         assertDetail(other, other, foreignOpen, "OPEN");
@@ -126,8 +126,8 @@ class CashRegisterAuthorizationIntegrationTest extends AbstractHttpIntegrationTe
                 MvcResult ownClose = perform(closeRequest(own), operator);
                 assertNoStore(200, ownClose);
                 JsonNode body = readJson(ownClose);
-                assertEquals("CLOSED", body.path("status").textValue());
-                assertTrue(body.path("notes").asText().contains(NOTE));
+                assertEquals("CLOSED", body.path("status").stringValue());
+                assertTrue(body.path("notes").asString().contains(NOTE));
                 assertEquals(0, BigDecimal.TEN.compareTo(body.path("expectedCashAmount").decimalValue()));
                 assertEquals(0, BigDecimal.ZERO.compareTo(body.path("differenceAmount").decimalValue()));
                 assertDenied(409, perform(closeRequest(own), operator));
@@ -233,8 +233,8 @@ class CashRegisterAuthorizationIntegrationTest extends AbstractHttpIntegrationTe
         assertNoStore(200, result);
         JsonNode body = readJson(result);
         assertEquals(id, body.path("id").asLong());
-        assertEquals(owner.id().toString(), body.path("openedByUserId").textValue());
-        assertEquals(state, body.path("status").textValue());
+        assertEquals(owner.id().toString(), body.path("openedByUserId").stringValue());
+        assertEquals(state, body.path("status").stringValue());
         assertTrue(body.path("notes").isNull());
         assertTrue(body.has("openingAmount") && body.has("countedAmount") && body.has("expectedCashAmount")
                 && body.has("differenceAmount") && body.has("openedAt") && body.has("closedAt"));

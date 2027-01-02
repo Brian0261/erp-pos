@@ -1,5 +1,5 @@
 import '../../core/auth/testing/csrf-contract';
-import { HttpInterceptorFn, HttpRequest, provideHttpClient, withInterceptors } from "@angular/common/http";
+import { HttpInterceptorFn, HttpRequest, provideHttpClient, withInterceptors, withXhr } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
 import { provideZonelessChangeDetection } from "@angular/core";
 import { Observable, Observer } from "rxjs";
@@ -47,7 +47,7 @@ describe("CashRegisterPageComponent commercial confirmation", () => {
     };
     TestBed.configureTestingModule({
       imports: [CashRegisterPageComponent],
-      providers: [provideHttpClient(withInterceptors([trace, jwtInterceptor])), provideHttpClientTesting()],
+      providers: [provideHttpClient(withXhr(), withInterceptors([trace, jwtInterceptor])), provideHttpClientTesting()],
     });
     http = TestBed.inject(HttpTestingController);
     dialog = TestBed.inject(ConfirmDialogService);
@@ -347,7 +347,7 @@ describe("CashRegisterPageComponent lookup ownership", () => {
     localStorage.setItem(storageKey, ownerToken);
     TestBed.configureTestingModule({
       imports: [CashRegisterPageComponent],
-      providers: [provideZonelessChangeDetection(), provideHttpClient(withInterceptors([jwtInterceptor])), provideHttpClientTesting()],
+      providers: [provideZonelessChangeDetection(), provideHttpClient(withXhr(), withInterceptors([jwtInterceptor])), provideHttpClientTesting()],
     });
     http = TestBed.inject(HttpTestingController);
     dialog = TestBed.inject(ConfirmDialogService);

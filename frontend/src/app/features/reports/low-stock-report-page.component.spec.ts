@@ -4,7 +4,7 @@ import { BOUND_AUTH_CREDENTIALS } from '../../core/auth/bound-auth-context';
 import { jwtInterceptor } from '../../core/interceptors/jwt.interceptor';
 import { userEvent } from 'vitest/browser';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { HttpInterceptorFn, provideHttpClient, withInterceptors } from '@angular/common/http';
+import { HttpInterceptorFn, provideHttpClient, withInterceptors, withXhr } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting, TestRequest } from '@angular/common/http/testing';
 import { provideZonelessChangeDetection } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
@@ -43,7 +43,7 @@ describe('LowStockReportPageComponent', () => {
       imports: [LowStockReportPageComponent],
       providers: [
         provideZonelessChangeDetection(),
-        provideHttpClient(),
+        provideHttpClient(withXhr()),
         provideHttpClientTesting(),
         { provide: AuthService, useValue: createAuthDouble({ credentialChanges$: EMPTY, getSessionId: () => 'synthetic-existing-reports-owner', me: () => profile.asObservable() }) },
       ],
@@ -267,7 +267,7 @@ describe('S2 Stock bajo ownership in Chromium', () => {
     };
     TestBed.configureTestingModule({
       imports: [LowStockReportPageComponent],
-      providers: [provideZonelessChangeDetection(), provideHttpClient(withInterceptors([observe, jwtInterceptor])),
+      providers: [provideZonelessChangeDetection(), provideHttpClient(withXhr(), withInterceptors([observe, jwtInterceptor])),
         provideHttpClientTesting()],
     });
     http = TestBed.inject(HttpTestingController);

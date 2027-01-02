@@ -6,7 +6,7 @@ import com.erppos.backend.erp.billing.application.usecase.FiscalEvidenceReadines
 import com.erppos.backend.erp.sales.domain.exception.SalesBusinessRuleException;
 import com.erppos.backend.erp.security.adapter.security.ErpUserDetails;
 import com.erppos.backend.erp.security.domain.RoleName;
-import com.fasterxml.jackson.databind.JsonNode;
+import tools.jackson.databind.JsonNode;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -151,11 +151,11 @@ class VentasRd0DocumentReadAuthorizationIntegrationTest extends AbstractHttpInte
             case "" -> {
                 assertEquals(document.id(), json.path("id").asLong());
                 assertEquals(document.sale(), json.path("saleId").asLong());
-                assertEquals(document.customer(), json.path("customerName").asText());
+                assertEquals(document.customer(), json.path("customerName").asString());
                 assertTrue(json.path("items").isArray());
             }
-            case "/xml" -> assertEquals(document.xml(), json.path("content").asText());
-            case "/history" -> assertEquals("Synthetic RD0 history", json.get(0).path("message").asText());
+            case "/xml" -> assertEquals(document.xml(), json.path("content").asString());
+            case "/history" -> assertEquals("Synthetic RD0 history", json.get(0).path("message").asString());
             case "/evidence-readiness" -> {
                 assertEquals(document.id(), json.path("documentId").asLong());
                 assertEquals(1, json.path("evidenceCount").asInt());
@@ -185,7 +185,7 @@ class VentasRd0DocumentReadAuthorizationIntegrationTest extends AbstractHttpInte
     }
 
     private Set<String> fieldNames(JsonNode node) {
-        var fields = new HashSet<String>(); node.fieldNames().forEachRemaining(fields::add); return fields;
+        var fields = new HashSet<String>(); node.propertyNames().forEach(fields::add); return fields;
     }
 
     private Set<Long> ids(MvcResult result) throws Exception {

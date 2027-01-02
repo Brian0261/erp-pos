@@ -1,6 +1,6 @@
-import { HttpInterceptorFn, HttpRequest, provideHttpClient, withInterceptors } from "@angular/common/http";
+import { HttpInterceptorFn, HttpRequest, provideHttpClient, withInterceptors, withXhr } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting, TestRequest } from "@angular/common/http/testing";
-import { Component } from "@angular/core";
+import { Component, ChangeDetectionStrategy } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
 import {
   NavigationCancel, NavigationCancellationCode, NavigationStart, provideRouter, Router, RouterOutlet,
@@ -16,17 +16,23 @@ import { jwtInterceptor } from "../interceptors/jwt.interceptor";
 import { authGuard } from "./auth.guard";
 import { roleGuard } from "./role.guard";
 
-@Component({ imports: [RouterOutlet], template: "<router-outlet />" })
+@Component({ imports: [RouterOutlet], changeDetection: ChangeDetectionStrategy.Eager,
+ template: "<router-outlet />" })
 class LayoutStub {}
-@Component({ selector: "s1-dashboard", template: "<p>Dashboard stub</p>" })
+@Component({ selector: "s1-dashboard", changeDetection: ChangeDetectionStrategy.Eager,
+ template: "<p>Dashboard stub</p>" })
 class DashboardStub {}
-@Component({ selector: "s1-login", template: "<p>Login stub</p>" })
+@Component({ selector: "s1-login", changeDetection: ChangeDetectionStrategy.Eager,
+ template: "<p>Login stub</p>" })
 class LoginStub {}
-@Component({ selector: "s1-restricted", template: "<p>Restricted stub</p>" })
+@Component({ selector: "s1-restricted", changeDetection: ChangeDetectionStrategy.Eager,
+ template: "<p>Restricted stub</p>" })
 class RestrictedStub {}
-@Component({ selector: "s1-replacement", template: "<p>Replacement stub</p>" })
+@Component({ selector: "s1-replacement", changeDetection: ChangeDetectionStrategy.Eager,
+ template: "<p>Replacement stub</p>" })
 class ReplacementStub {}
-@Component({ selector: "s1-no-roles", template: "<p>No roles stub</p>" })
+@Component({ selector: "s1-no-roles", changeDetection: ChangeDetectionStrategy.Eager,
+ template: "<p>No roles stub</p>" })
 class NoRolesStub {}
 
 const storageKey = 'erp_pos_session:localhost';
@@ -97,7 +103,7 @@ describe("roleGuard session isolation", () => {
             { path: "empty-roles", component: NoRolesStub, data: { allowedRoles: [] } },
           ] },
       ]),
-      provideHttpClient(withInterceptors([observeBeforeJwt, jwtInterceptor])),
+      provideHttpClient(withXhr(), withInterceptors([observeBeforeJwt, jwtInterceptor])),
       provideHttpClientTesting(),
     ] });
     auth = TestBed.inject(AuthService);

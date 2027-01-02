@@ -32,7 +32,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 
 import com.erppos.backend.BackendApplication;
 import com.erppos.backend.erp.security.application.port.AuthSessionStore;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * L1/L2 — consistencia entre DOS contextos Spring independientes (dos instancias reales con servidor HTTP) sobre el
@@ -222,7 +222,7 @@ class AuthSessionTwoInstancesIntegrationTest {
         String cookie = response.headers().firstValue("Set-Cookie").orElseThrow();
         var body = JSON.readTree(response.body());
         String token = new SessionTestSupport.Handle(cookie.substring(SessionTestSupport.COOKIE.length() + 1, cookie.indexOf(';')),
-                body.path("bindingId").asText(), body.path("csrfToken").asText()).value();
+                body.path("bindingId").asString(), body.path("csrfToken").asString()).value();
         assertNotNull(token);
         return token;
     }

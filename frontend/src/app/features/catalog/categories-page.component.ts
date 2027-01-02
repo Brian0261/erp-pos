@@ -1,6 +1,6 @@
 import { injectSessionIntent } from "../../core/auth/session-intent";
 import { CommonModule } from "@angular/common";
-import { ChangeDetectorRef, inject, Component, OnInit } from "@angular/core";
+import { ChangeDetectorRef, inject, Component, OnInit, ChangeDetectionStrategy } from "@angular/core";
 import { FormBuilder, ReactiveFormsModule, Validators } from "@angular/forms";
 
 import { Category } from "./data/catalog.models";
@@ -170,6 +170,7 @@ import { ConfirmDialogService } from "../../shared/dialogs/confirm-dialog.servic
       </div>
     </section>
   `,
+    changeDetection: ChangeDetectionStrategy.Eager,
     styles: [
         `
       .catalog-page {

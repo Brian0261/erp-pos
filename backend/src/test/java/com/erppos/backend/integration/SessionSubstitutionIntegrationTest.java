@@ -37,9 +37,9 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 
 import com.erppos.backend.erp.security.application.port.AuthSessionStore;
 import com.erppos.backend.erp.security.application.port.SessionStoreUnavailableException;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
+import tools.jackson.databind.node.ObjectNode;
 
 import jakarta.servlet.http.Cookie;
 
@@ -268,7 +268,7 @@ class SessionSubstitutionIntegrationTest extends AbstractSessionIntegrationTest 
 
         MvcResult admitted = discard(h2);
         assertEquals(409, admitted.getResponse().getStatus());
-        assertEquals("CREDENTIAL_VALID", json.readTree(admitted.getResponse().getContentAsString()).path("code").asText());
+        assertEquals("CREDENTIAL_VALID", json.readTree(admitted.getResponse().getContentAsString()).path("code").asString());
         assertNull(admitted.getResponse().getHeader(HttpHeaders.SET_COOKIE), "a valid cookie is never discarded");
 
         MvcResult superseded = discard(valid);                   // sustituida
@@ -337,7 +337,7 @@ class SessionSubstitutionIntegrationTest extends AbstractSessionIntegrationTest 
         for (Attempt attempt : attempts) {
             MvcResult result = mockMvc.perform(attempt.request()).andReturn();
             assertEquals(403, result.getResponse().getStatus(), attempt.label());
-            assertEquals("CSRF_REJECTED", json.readTree(result.getResponse().getContentAsString()).path("code").asText(), attempt.label());
+            assertEquals("CSRF_REJECTED", json.readTree(result.getResponse().getContentAsString()).path("code").asString(), attempt.label());
             assertNull(result.getResponse().getHeader(HttpHeaders.SET_COOKIE), attempt.label());
         }
         assertEquals(200, me(h1).getResponse().getStatus(), "a CSRF rejection is not a logout");
@@ -355,11 +355,11 @@ class SessionSubstitutionIntegrationTest extends AbstractSessionIntegrationTest 
 
         MvcResult noBinding = mockMvc.perform(get("/api/v1/units").cookie(new Cookie(COOKIE, parts.cookie()))).andReturn();
         assertEquals(428, noBinding.getResponse().getStatus());
-        assertEquals("BINDING_REQUIRED", json.readTree(noBinding.getResponse().getContentAsString()).path("code").asText());
+        assertEquals("BINDING_REQUIRED", json.readTree(noBinding.getResponse().getContentAsString()).path("code").asString());
         MvcResult wrongBinding = mockMvc.perform(get("/api/v1/units").cookie(new Cookie(COOKIE, parts.cookie()))
                 .header("X-Inktoy-Session", UUID.randomUUID().toString())).andReturn();
         assertEquals(409, wrongBinding.getResponse().getStatus());
-        assertEquals("AUTH_SESSION_MISMATCH", json.readTree(wrongBinding.getResponse().getContentAsString()).path("code").asText());
+        assertEquals("AUTH_SESSION_MISMATCH", json.readTree(wrongBinding.getResponse().getContentAsString()).path("code").asString());
         MvcResult badOrigin = mockMvc.perform(post("/api/v1/auth/logout").cookie(new Cookie(COOKIE, parts.cookie()))
                 .header("X-Inktoy-Session", parts.binding()).header("X-XSRF-TOKEN", parts.csrf()).header("Origin", "https://evil.example")).andReturn();
         assertEquals(403, badOrigin.getResponse().getStatus(), "CORS (first in the chain) rejects a foreign origin before authentication");
@@ -367,7 +367,7 @@ class SessionSubstitutionIntegrationTest extends AbstractSessionIntegrationTest 
         MvcResult noOrigin = mockMvc.perform(post("/api/v1/auth/login").contentType(MediaType.APPLICATION_JSON)
                 .content("{\"usernameOrEmail\":\"s1c-" + user + "\",\"password\":\"synthetic-" + user + "\"}")).andReturn();
         assertEquals(403, noOrigin.getResponse().getStatus());
-        assertEquals("ORIGIN_REJECTED", json.readTree(noOrigin.getResponse().getContentAsString()).path("code").asText());
+        assertEquals("ORIGIN_REJECTED", json.readTree(noOrigin.getResponse().getContentAsString()).path("code").asString());
         assertNull(noOrigin.getResponse().getHeader(HttpHeaders.SET_COOKIE));
 
         assertEquals(1, count(user), "none of the rejections created or ended a session");
@@ -421,7 +421,7 @@ class SessionSubstitutionIntegrationTest extends AbstractSessionIntegrationTest 
     private void assertRejected(MvcResult result, int status, String code) throws Exception {
         assertEquals(status, result.getResponse().getStatus(), result.getResponse().getContentAsString());
         JsonNode body = json.readTree(result.getResponse().getContentAsString());
-        assertEquals(code, body.path("code").asText());
+        assertEquals(code, body.path("code").asString());
         assertNull(result.getResponse().getHeader(HttpHeaders.SET_COOKIE), "a rejection never sets a cookie (I-1)");
         assertEquals("not-applied", result.getResponse().getHeader("X-Inktoy-Auth-Outcome"));
     }

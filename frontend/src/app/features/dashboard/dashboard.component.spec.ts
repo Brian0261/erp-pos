@@ -1,4 +1,4 @@
-import { HttpInterceptorFn, provideHttpClient, withInterceptors } from '@angular/common/http';
+import { HttpInterceptorFn, provideHttpClient, withInterceptors, withXhr } from '@angular/common/http';
 import { HttpTestingController, TestRequest, provideHttpClientTesting } from '@angular/common/http/testing';
 import { Type, provideZonelessChangeDetection } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
@@ -71,7 +71,6 @@ describe('Dashboard server-authoritative day', () => {
         markForCheck: vi.fn(),
         detach: vi.fn(),
         detectChanges: vi.fn(),
-        checkNoChanges: vi.fn(),
         reattach: vi.fn(),
       },
     );
@@ -271,7 +270,7 @@ describe('Dashboard view ownership and read contracts', () => {
     };
     TestBed.configureTestingModule({ providers: [
       provideZonelessChangeDetection(), provideRouter(routes),
-      provideHttpClient(withInterceptors([guard, jwtInterceptor])), provideHttpClientTesting(),
+      provideHttpClient(withXhr(), withInterceptors([guard, jwtInterceptor])), provideHttpClientTesting(),
     ] });
     http = TestBed.inject(HttpTestingController);
   });

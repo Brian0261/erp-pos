@@ -1,6 +1,6 @@
 import { injectSessionIntent } from "../../core/auth/session-intent";
 import { CommonModule } from "@angular/common";
-import { ChangeDetectorRef, inject, Component, OnInit } from "@angular/core";
+import { ChangeDetectorRef, inject, Component, OnInit, ChangeDetectionStrategy } from "@angular/core";
 import { FormBuilder, ReactiveFormsModule, Validators } from "@angular/forms";
 import { ActivatedRoute, RouterLink } from "@angular/router";
 import { forkJoin } from "rxjs";
@@ -773,6 +773,7 @@ interface DetailTab {
       }
     </section>
   `,
+    changeDetection: ChangeDetectionStrategy.Eager,
     styles: [
         `
       .ecommerce-detail-page {

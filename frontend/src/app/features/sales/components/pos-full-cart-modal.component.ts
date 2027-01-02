@@ -1,6 +1,6 @@
 import { PosDialogFocusDirective } from "./pos-dialog-focus.directive";
 import { CommonModule } from "@angular/common";
-import { Component, EventEmitter, Input, Output } from "@angular/core";
+import { Component, EventEmitter, Input, Output, ChangeDetectionStrategy } from "@angular/core";
 
 import {
   PosCartItemQuantityChange,
@@ -163,6 +163,7 @@ import { canPosStep, posUnitPriceText } from "../utils/pos-calculations";
       </section>
     }
   `,
+    changeDetection: ChangeDetectionStrategy.Eager,
     styles: [
         `
       .full-cart-modal{display:flex!important;flex-direction:column}.full-cart-list{flex:1;min-height:0}.full-cart-actions input,.quantity-stepper,.full-cart-remove{min-height:44px!important}

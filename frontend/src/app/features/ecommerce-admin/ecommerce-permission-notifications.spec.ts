@@ -1,4 +1,4 @@
-import { provideHttpClient } from "@angular/common/http";
+import { provideHttpClient, withXhr } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
 import { TestBed } from "@angular/core/testing";
 import { ActivatedRoute, convertToParamMap, provideRouter } from "@angular/router";
@@ -17,7 +17,7 @@ describe.each([
 
   it.each(["denied", "unavailable"] as const)("publica el aviso de permiso %s en Zoneless", async outcome => {
     TestBed.configureTestingModule({ providers: [
-      provideHttpClient(), provideHttpClientTesting(), provideRouter([]),
+      provideHttpClient(withXhr()), provideHttpClientTesting(), provideRouter([]),
       { provide: ActivatedRoute, useValue: { snapshot: {
         paramMap: convertToParamMap({ productId: "71" }), queryParamMap: convertToParamMap({}),
       } } },

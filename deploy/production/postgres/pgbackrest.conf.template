@@ -1,0 +1,37 @@
+# PREPROD-GATE-1 P1 — pgBackRest (plantilla). `provision-config.sh` sustituye los marcadores entre arrobas y la deja en INKTOY_CONFIG_DIR.
+# Los secretos (clave de acceso del almacenamiento y frase de cifrado) van en conf.d/secrets.conf (pgbackrest-secrets.conf, 0600).
+#
+# PROHIBIDO en este archivo (y verificado por scripts/validate-config.sh):
+#   archive-push-queue-max  -> con archivado ASINCRONO, al superar ese tamano pgBackRest DESCARTA WAL y responde exito a PostgreSQL
+#                              (perdida silenciosa de WAL: la restauracion a un punto en el tiempo quedaria rota sin aviso).
+#   archive-async=y         -> el piloto usa archivado SINCRONO: sin cola ni descarte; si el repositorio falla, archive-push falla y
+#                              PostgreSQL conserva el WAL y reintenta (el crecimiento de pg_wal se vigila en monitor.sh).
+[global]
+repo1-type=s3
+repo1-s3-endpoint=@S3_ENDPOINT@
+repo1-s3-region=@S3_REGION@
+repo1-s3-bucket=@S3_BUCKET@
+repo1-s3-uri-style=@S3_URI_STYLE@
+repo1-path=/inktoy/@ENVIRONMENT@
+repo1-storage-verify-tls=y
+repo1-cipher-type=aes-256-cbc
+# PITR de 14 dias: copia completa semanal + diferencial diaria; se conservan 3 completas (>= 14 dias de cobertura) y 7 diferenciales.
+repo1-retention-full-type=count
+repo1-retention-full=3
+repo1-retention-diff=7
+archive-async=n
+# Parametro de pgBackRest (segundos que archive-push espera a que un segmento llegue al repositorio). NO es `archive_timeout` de PostgreSQL.
+archive-timeout=60
+compress-type=zst
+compress-level=3
+process-max=1
+start-fast=y
+log-level-console=warn
+log-level-file=off
+lock-path=/tmp/pgbackrest
+
+[inktoy]
+pg1-path=/var/lib/postgresql/data/pgdata
+pg1-socket-path=/run/postgresql
+pg1-user=inktoy_backup
+pg1-database=inktoy

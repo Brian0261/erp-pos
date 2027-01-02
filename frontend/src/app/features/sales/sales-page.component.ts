@@ -1,5 +1,5 @@
 import { CommonModule } from "@angular/common";
-import { ChangeDetectorRef, Component, DoCheck, ElementRef, HostListener, Injector, OnDestroy, OnInit, afterNextRender, inject } from "@angular/core";
+import { ChangeDetectorRef, Component, DoCheck, ElementRef, HostListener, Injector, OnDestroy, OnInit, afterNextRender, inject, ChangeDetectionStrategy } from "@angular/core";
 import { FormBuilder, ReactiveFormsModule } from "@angular/forms";
 import { ActivatedRoute, ParamMap, Params, Router, RouterLink } from "@angular/router";
 import { Subscription, timeout } from "rxjs";
@@ -24,6 +24,7 @@ const emptyFilters = {
   selector: "app-sales-page",
   imports: [CommonModule, ReactiveFormsModule, RouterLink],
   templateUrl: "./sales-page.component.html",
+  changeDetection: ChangeDetectionStrategy.Eager,
   styleUrl: "./sales-page.component.css",
 })
 export class SalesPageComponent implements OnInit, OnDestroy, DoCheck {

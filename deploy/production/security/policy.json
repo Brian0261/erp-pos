@@ -1,0 +1,93 @@
+{
+  "schemaVersion": 1,
+  "_comment": "Politica del security scan (PREPROD-GATE-1 P1). Cambiarla es una decision de seguridad: requiere revision y autorizacion; nunca se relaja para volver verde una ejecucion.",
+  "failOnSeverities": [
+    "CRITICAL",
+    "HIGH"
+  ],
+  "failOnAnySecret": true,
+  "reportOnlySeverities": [
+    "UNKNOWN",
+    "LOW",
+    "MEDIUM"
+  ],
+  "databases": {
+    "maxAgeHours": {
+      "trivyDb": 72,
+      "javaDb": 120,
+      "checks": 336
+    }
+  },
+  "exceptions": {
+    "maxLifetimeDays": 90
+  },
+  "evidence": {
+    "maxAgeHoursForDeploy": 72,
+    "_note": "Cota adicional: las bases se miden contra la hora de APROBACION (check-evidence reevalua), de modo que la evidencia deja de servir antes si sus bases caducan."
+  },
+  "coverage": {
+    "images": {
+      "backend": {
+        "osFamily": "ubuntu",
+        "requireJavaJar": true,
+        "requiredPackages": [
+          "libssl3",
+          "ca-certificates"
+        ],
+        "labels": {
+          "org.opencontainers.image.revision": "revision",
+          "com.inktoy.source-tree": "tree"
+        }
+      },
+      "frontend": {
+        "osFamily": "alpine",
+        "requireJavaJar": false,
+        "requiredPackages": [
+          "nginx"
+        ],
+        "labels": {}
+      },
+      "postgres": {
+        "osFamily": "debian",
+        "requireJavaJar": false,
+        "requiredPackages": [
+          "pgbackrest",
+          "postgresql-16"
+        ],
+        "labels": {
+          "org.opencontainers.image.revision": "revision"
+        }
+      }
+    },
+    "dockerfiles": [
+      "backend/Dockerfile",
+      "frontend/Dockerfile",
+      "postgres/Dockerfile"
+    ],
+    "minLockfilePackages": 100,
+    "_labelsNote": "La imagen frontend no lleva etiquetas OCI de revision (su identidad es el id del manifiesto). Residual documentado en docs/deployment/SECURITY_SCAN.md.",
+    "sources": [
+      "frontend/package.json",
+      "frontend/pnpm-lock.yaml",
+      "backend/Dockerfile",
+      "frontend/Dockerfile",
+      "deploy/production/postgres/Dockerfile"
+    ]
+  },
+  "scanner": {
+    "maxVerificationAgeHours": 24,
+    "_note": "La firma cosign del escaner debe haberse verificado como maximo 24 h antes del escaneo y quedar en la evidencia."
+  },
+  "runtime": {
+    "jre": {
+      "_note": "H-20: Trivy NO analiza el JRE de Temurin (no figura en dpkg). Control complementario a nivel de VERSION, no de CVE: version efectiva del JRE de la imagen >= minimumVersion (parche de Oracle CPU) y la base de ejecucion es la fijada por digest. La revision debe repetirse cada ciclo trimestral de CPU (el control caduca solo).",
+      "implementor": "Eclipse Adoptium",
+      "line": 17,
+      "minimumVersion": "17.0.21",
+      "baseImage": "eclipse-temurin:17-jre-jammy@sha256:5a08413e590b6e5a47435cd77447bd965c76317a627dcc9b8239a43db5bde096",
+      "advisoryBasis": "Oracle Critical Patch Update Advisory - October 2026 (Java SE 17.0.20.1 y anteriores afectadas); Eclipse Temurin jdk-17.0.21.1+2 (2026-11-18)",
+      "reviewedAt": "2026-12-18",
+      "maxReviewAgeDays": 100
+    }
+  }
+}

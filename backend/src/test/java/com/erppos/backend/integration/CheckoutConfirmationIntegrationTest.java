@@ -5,15 +5,15 @@ import com.erppos.backend.erp.catalog.infrastructure.persistence.ProductJpaRepos
 import com.erppos.backend.erp.sales.domain.port.CheckoutReadPort;
 import com.erppos.backend.erp.sales.domain.port.InventorySalesPort;
 import com.erppos.backend.erp.sales.domain.exception.SalesBusinessRuleException;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.node.ObjectNode;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
-import org.springframework.boot.test.autoconfigure.web.servlet.MockMvcPrint;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.MockMvcPrint;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -89,7 +89,7 @@ class CheckoutConfirmationIntegrationTest extends AbstractHttpIntegrationTest {
         MvcResult result = submit(f, request);
         assertEquals(409, result.getResponse().getStatus());
         JsonNode body = readJson(result);
-        assertEquals("PRICE_CONFIRMATION_REQUIRED", body.path("code").asText());
+        assertEquals("PRICE_CONFIRMATION_REQUIRED", body.path("code").asString());
         assertEquals(0, BigDecimal.TEN.compareTo(body.path("proposedTotal").decimalValue()));
         assertEquals(1, body.path("changes").size());
         assertEquals(before, snapshot(f));
@@ -111,8 +111,8 @@ class CheckoutConfirmationIntegrationTest extends AbstractHttpIntegrationTest {
         ((ObjectNode) request.withArray("payments").get(0)).put("amount", 11);
         MvcResult conflict = submit(f, request);
         assertEquals(409, conflict.getResponse().getStatus());
-        assertEquals("OPERATION_CONTENT_MISMATCH", readJson(conflict).path("code").asText());
-        assertTrue(readJson(conflict).path("message").asText().contains("OPERATION_CONTENT_MISMATCH"));
+        assertEquals("OPERATION_CONTENT_MISMATCH", readJson(conflict).path("code").asString());
+        assertTrue(readJson(conflict).path("message").asString().contains("OPERATION_CONTENT_MISMATCH"));
         assertEquals(before, snapshot(f));
     }
 
@@ -146,7 +146,7 @@ class CheckoutConfirmationIntegrationTest extends AbstractHttpIntegrationTest {
         MvcResult result = submit(second, request);
         assertEquals(201, result.getResponse().getStatus()); assertNotEquals(first, readJson(result).path("id").asLong());
         assertEquals(2, jdbc.queryForObject("select count(distinct actor_user_id) from sale_operations where operation_id=?",
-                Integer.class, UUID.fromString(request.path("operationId").asText())));
+                Integer.class, UUID.fromString(request.path("operationId").asString())));
         assertEquals(jdbc.queryForObject("select opened_by_user_id from cash_register_sessions where id=?", UUID.class, cash),
                 jdbc.queryForObject("select actor_user_id from sale_operations where sale_id=?", UUID.class, readJson(result).path("id").asLong()));
     }
@@ -157,10 +157,10 @@ class CheckoutConfirmationIntegrationTest extends AbstractHttpIntegrationTest {
         jdbc.update("delete from sales where id=?", id);
         var afterRemoval = snapshot(f);
         assertEquals(1, jdbc.queryForObject("select count(*) from sale_operations where operation_id=? and sale_id is null",
-                Integer.class, UUID.fromString(request.path("operationId").asText())));
+                Integer.class, UUID.fromString(request.path("operationId").asString())));
         MvcResult replay = submit(f, request);
         assertEquals(409, replay.getResponse().getStatus());
-        assertEquals("OPERATION_RESULT_UNAVAILABLE", readJson(replay).path("code").asText());
+        assertEquals("OPERATION_RESULT_UNAVAILABLE", readJson(replay).path("code").asString());
         assertEquals(afterRemoval, snapshot(f), "A tombstone must never be treated as a new operation");
     }
 
@@ -170,7 +170,7 @@ class CheckoutConfirmationIntegrationTest extends AbstractHttpIntegrationTest {
         request.put("confirmedTotal", 1);
         jdbc.update("update products set sale_price=8 where id=?", f.products().get(0));
         MvcResult result = submit(f, request);
-        assertEquals(409, result.getResponse().getStatus()); assertEquals("PRICE_CONFIRMATION_REQUIRED", readJson(result).path("code").asText());
+        assertEquals(409, result.getResponse().getStatus()); assertEquals("PRICE_CONFIRMATION_REQUIRED", readJson(result).path("code").asString());
         assertTrue(readJson(result).path("proposedTotal").isNull(), "An invalid discounted proposal must never invent a valid total");
         assertEquals(before, snapshot(f));
     }
@@ -339,7 +339,7 @@ class CheckoutConfirmationIntegrationTest extends AbstractHttpIntegrationTest {
                 .param("warehouseId", Long.toString(f.warehouse())).with(session(f.token()))).andReturn();
         assertEquals(200, snapshot.getResponse().getStatus()); assertEquals(10, readJson(snapshot).get(0).path("salePrice").asInt());
         assertEquals(10, readJson(snapshot).get(0).path("stockAvailable").asInt());
-        assertEquals("WHOLE", readJson(snapshot).get(0).path("quantityPolicy").asText());
+        assertEquals("WHOLE", readJson(snapshot).get(0).path("quantityPolicy").asString());
         assertEquals(401, mockMvc.perform(get("/api/v1/pos/products/snapshot").param("productIds", f.products().get(0).toString()).param("warehouseId", Long.toString(f.warehouse()))).andReturn().getResponse().getStatus());
         String denied = login(ALMACENERO_EMAIL, ALMACENERO_PASSWORD);
         assertEquals(403, mockMvc.perform(get("/api/v1/pos/products/snapshot").param("productIds", f.products().get(0).toString()).param("warehouseId", Long.toString(f.warehouse()))

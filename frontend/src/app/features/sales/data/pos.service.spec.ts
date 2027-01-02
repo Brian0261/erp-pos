@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { provideHttpClient } from "@angular/common/http";
+import { provideHttpClient, withXhr } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
 import { TestBed } from "@angular/core/testing";
 import { createBoundAuthContext, BOUND_AUTH_CREDENTIALS } from "../../../core/auth/bound-auth-context";
@@ -8,7 +8,7 @@ import { PosService } from "./pos.service";
 describe("POS batch snapshot read contract", () => {
   let service: PosService; let http: HttpTestingController;
   beforeEach(() => {
-    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    TestBed.configureTestingModule({ providers: [provideHttpClient(withXhr()), provideHttpClientTesting()] });
     service = TestBed.inject(PosService); http = TestBed.inject(HttpTestingController);
   });
   afterEach(() => http.verify());

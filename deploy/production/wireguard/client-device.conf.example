@@ -1,0 +1,15 @@
+# PREPROD-GATE-1 P1 — configuracion de un DISPOSITIVO (caja o estacion de administracion). Plantilla ficticia.
+# La clave privada se genera EN EL DISPOSITIVO (`wg genkey`) y nunca sale de el; al servidor solo se entrega la clave publica.
+[Interface]
+PrivateKey = <CLAVE_PRIVADA_GENERADA_EN_ESTE_DISPOSITIVO>
+Address = 10.77.1.10/32
+
+[Peer]
+PublicKey = <CLAVE_PUBLICA_DEL_SERVIDOR>
+PresharedKey = <PSK_ENTREGADA_POR_UN_CANAL_SEGURO>
+# NOMBRE DNS con TTL bajo, no una IP: permite migrar el servidor. OJO: WireGuard resuelve el nombre SOLO al levantar el tunel; tras una
+# migracion hay que reiniciar el tunel en cada dispositivo (ver docs/deployment/PREPROD_VPS_RUNBOOK.md, seccion de migracion).
+Endpoint = vpn.example.invalid:51820
+# SOLO el servidor: ningun otro trafico del equipo viaja por el tunel (ni ruta por defecto).
+AllowedIPs = 10.77.0.1/32
+PersistentKeepalive = 25

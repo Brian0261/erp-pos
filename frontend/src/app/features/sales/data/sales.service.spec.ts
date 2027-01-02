@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { provideHttpClient, withInterceptors } from '@angular/common/http';
+import { provideHttpClient, withInterceptors, withXhr } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { AuthService } from '../../../core/auth/auth.service';
@@ -16,7 +16,7 @@ describe('SalesService optional bound HTTP context', () => {
     warehouseId: 1, items: [{ productId: 1, quantity: 1, discountAmount: 0, confirmedUnitPrice: 10 }],
     payments: [{ paymentMethod: 'CASH', amount: 10 }] };
   beforeEach(() => {
-    TestBed.configureTestingModule({ providers: [provideHttpClient(withInterceptors([jwtInterceptor])), provideHttpClientTesting(),
+    TestBed.configureTestingModule({ providers: [provideHttpClient(withXhr(), withInterceptors([jwtInterceptor])), provideHttpClientTesting(),
       { provide: AuthService, useValue: createAuthDouble({ getSessionId: () => token, requestCredential: () => ({ owner: token, binding: token, csrf: 'synthetic-csrf-token-0001' }) }) }] });
     service = TestBed.inject(SalesService); http = TestBed.inject(HttpTestingController);
   });

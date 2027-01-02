@@ -5,7 +5,7 @@
 	<parent>
 		<groupId>org.springframework.boot</groupId>
 		<artifactId>spring-boot-starter-parent</artifactId>
-		<version>3.5.14</version>
+		<version>4.2.1</version>
 		<relativePath/> <!-- lookup parent from repository -->
 	</parent>
 	<groupId>com.erppos</groupId>
@@ -28,10 +28,17 @@
 	</scm>
 	<properties>
 		<java.version>17</java.version>
-		<aws.sdk.version>2.25.70</aws.sdk.version>
-		<!-- Apache POI 5.5.1 usa commons-compress 1.28.0, que necesita commons-lang3 en ejecucion y declara 3.18.0; Spring Boot 3.5 gestiona
-		     3.17.0 (CVE-2025-48924). Retirar cuando el BOM de Spring Boot gestione 3.18.0 o posterior. -->
-		<commons-lang3.version>3.18.0</commons-lang3.version>
+		<!-- PREPROD-GATE-1 P1 (R-1, B-28): todos los modulos AWS comparten esta version. El SDK sombrea su propia copia de jackson-core dentro de
+		     third-party-jackson-core, fuera del alcance de jackson-2-bom: 2.61.3 traia 2.21.8 (afectada por CVE-2026-142547) y 2.61.7 trae 2.21.10
+		     (corregida). Al actualizar, comprobar el jackson.version de aws-sdk-java-pom; AwsSdkClasspathGuardTest impide retroceder. -->
+		<aws.sdk.version>2.61.7</aws.sdk.version>
+		<!-- PREPROD-GATE-1 P1 (A-14, B-28): Spring Boot 4.2.1 gestiona Jackson 3.1.9 y jackson-2-bom 2.21.9, ambos anteriores a la
+		     correccion de CVE-2026-142547 (jackson-core, ByteQuadsCanonicalizer; corregido en 3.1.10 y 2.21.10). Estas propiedades son el
+		     mecanismo documentado de Spring Boot para adelantar solo estos BOM dentro de su MISMA linea (parche). Retirarlas cuando el BOM de
+		     Spring Boot las alcance. Los pines de Tomcat, Netty y PostgreSQL de Spring Boot 3.5 se retiraron en B5b-1: el BOM 4.2.1 ya
+		     gestiona la ultima version publicada de cada una de sus lineas (Tomcat 11.0.30, Netty 4.2.22.Final) y PostgreSQL JDBC 42.7.15. -->
+		<jackson-bom.version>3.1.10</jackson-bom.version>
+		<jackson-2-bom.version>2.21.10</jackson-2-bom.version>
 	</properties>
 	<dependencies>
 		<dependency>
@@ -53,11 +60,11 @@
 		</dependency>
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
-			<artifactId>spring-boot-starter-web</artifactId>
+			<artifactId>spring-boot-starter-webmvc</artifactId>
 		</dependency>
 		<dependency>
-			<groupId>org.flywaydb</groupId>
-			<artifactId>flyway-core</artifactId>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-flyway</artifactId>
 		</dependency>
 		<dependency>
 			<groupId>org.flywaydb</groupId>
@@ -76,11 +83,6 @@
 			<scope>runtime</scope>
 		</dependency>
 		<dependency>
-			<groupId>org.projectlombok</groupId>
-			<artifactId>lombok</artifactId>
-			<optional>true</optional>
-		</dependency>
-		<dependency>
 			<groupId>org.apache.poi</groupId>
 			<artifactId>poi-ooxml</artifactId>
 			<version>5.5.1</version>
@@ -89,6 +91,19 @@
 			<groupId>software.amazon.awssdk</groupId>
 			<artifactId>s3</artifactId>
 			<version>${aws.sdk.version}</version>
+			<!-- PREPROD-GATE-1 P1 B5b-2a: el S3Client se construye siempre con UrlConnectionHttpClient
+			     (S3EcommerceImageStorageConfiguration) y no hay clientes asincronos: los clientes HTTP por defecto del SDK no se usan.
+			     Acreditado por S3EcommerceImageStorageLoopbackTest; si se necesita otro cliente, declararlo de forma explicita. -->
+			<exclusions>
+				<exclusion>
+					<groupId>software.amazon.awssdk</groupId>
+					<artifactId>apache5-client</artifactId>
+				</exclusion>
+				<exclusion>
+					<groupId>software.amazon.awssdk</groupId>
+					<artifactId>netty-nio-client</artifactId>
+				</exclusion>
+			</exclusions>
 		</dependency>
 		<dependency>
 			<groupId>software.amazon.awssdk</groupId>
@@ -103,7 +118,7 @@
 		</dependency>
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
-			<artifactId>spring-boot-starter-test</artifactId>
+			<artifactId>spring-boot-starter-webmvc-test</artifactId>
 			<scope>test</scope>
 		</dependency>
 		<dependency>
@@ -112,18 +127,18 @@
 			<scope>test</scope>
 		</dependency>
 		<dependency>
-			<groupId>org.springframework.security</groupId>
-			<artifactId>spring-security-test</artifactId>
+			<groupId>org.springframework.boot</groupId>
+			<artifactId>spring-boot-starter-security-test</artifactId>
 			<scope>test</scope>
 		</dependency>
 		<dependency>
 			<groupId>org.testcontainers</groupId>
-			<artifactId>junit-jupiter</artifactId>
+			<artifactId>testcontainers-junit-jupiter</artifactId>
 			<scope>test</scope>
 		</dependency>
 		<dependency>
 			<groupId>org.testcontainers</groupId>
-			<artifactId>postgresql</artifactId>
+			<artifactId>testcontainers-postgresql</artifactId>
 			<scope>test</scope>
 		</dependency>
 	</dependencies>
@@ -133,50 +148,6 @@
 			<plugin>
 				<groupId>org.springframework.boot</groupId>
 				<artifactId>spring-boot-maven-plugin</artifactId>
-				<configuration>
-					<excludes>
-						<exclude>
-							<groupId>org.projectlombok</groupId>
-							<artifactId>lombok</artifactId>
-						</exclude>
-					</excludes>
-				</configuration>
-			</plugin>
-			<plugin>
-				<groupId>org.apache.maven.plugins</groupId>
-				<artifactId>maven-compiler-plugin</artifactId>
-				<executions>
-					<execution>
-						<id>default-compile</id>
-						<phase>compile</phase>
-						<goals>
-							<goal>compile</goal>
-						</goals>
-						<configuration>
-							<annotationProcessorPaths>
-								<path>
-									<groupId>org.projectlombok</groupId>
-									<artifactId>lombok</artifactId>
-								</path>
-							</annotationProcessorPaths>
-						</configuration>
-					</execution>
-					<execution>
-						<id>default-testCompile</id>
-						<phase>test-compile</phase>
-						<goals>
-							<goal>testCompile</goal>
-						</goals>
-						<configuration>
-							<annotationProcessorPaths>
-								<path>
-									<groupId>org.projectlombok</groupId>
-									<artifactId>lombok</artifactId>
-								</path>
-							</annotationProcessorPaths>
-						</configuration>
-					</execution>
-				</executions>
 			</plugin>
 		</plugins>
 	</build>

@@ -131,6 +131,8 @@ test("restored POS reference never confirms a sale and detail reprint uses GET o
   await expect(page).toHaveURL(/\/ventas\/81\/nota$/);
   await page.getByRole("link",{name:"Volver al detalle",exact:true}).click();
   await expect(page).toHaveURL(/\/ventas\/81$/);
+  // The URL changes before the detail issues its read: count only once the sale is on screen.
+  await expect(page.getByRole("link",{name:"Ver nota de venta",exact:true})).toBeVisible();
   const saleReads=methods.filter(method=>method==='GET /api/v1/sales/81').length;
   expect(saleReads).toBeGreaterThan(0);
   await page.getByRole('link',{name:'Punto de venta',exact:true}).click();

@@ -41,7 +41,7 @@ import com.erppos.backend.erp.security.domain.session.SessionSecurityPolicy;
 import com.erppos.backend.erp.security.infrastructure.credential.SessionCredentialCodec;
 import com.erppos.backend.erp.security.infrastructure.credential.SessionCredentialCodec.Issued;
 import com.erppos.backend.erp.shared.adapter.rest.ErrorResponseFactory;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.json.JsonMapper;
 
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.http.Cookie;
@@ -82,7 +82,7 @@ class SessionCookieAuthenticationFilterTest {
     private SessionCookieAuthenticationFilter filter() {
         SessionSecurityPolicy policy = new SessionSecurityPolicy(Duration.ofMinutes(60), Duration.ofMinutes(15), Duration.ofSeconds(60), 60, Duration.ofHours(1));
         SecurityAuditLogger audit = new SecurityAuditLogger();
-        AuthErrorWriter writer = new AuthErrorWriter(new ObjectMapper().findAndRegisterModules(), new ErrorResponseFactory());
+        AuthErrorWriter writer = new AuthErrorWriter(JsonMapper.builder().findAndAddModules().build(), new ErrorResponseFactory());
         return new SessionCookieAuthenticationFilter(codec, new SessionAdmissionService(store, policy, clock, audit),
                 TestAuthSettings.settings(), writer, audit);
     }

@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi, type Mocked } from "vitest";
-import { HttpErrorResponse, provideHttpClient } from "@angular/common/http";
+import { HttpErrorResponse, provideHttpClient, withXhr } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
 import { provideZonelessChangeDetection, signal, type WritableSignal } from "@angular/core";
 import { TestBed } from "@angular/core/testing";
@@ -46,7 +46,7 @@ describe("UX POS workspace presentation", () => {
       lookup: vi.fn<PosService["lookup"]>().mockReturnValue(of(product)),
     };
     confirm = { confirm: vi.fn<ConfirmDialogService["confirm"]>().mockResolvedValue(false) };
-    await TestBed.configureTestingModule({imports:[PosPageComponent],providers:[provideZonelessChangeDetection(),provideRouter([]),provideHttpClient(),provideHttpClientTesting(),fiscalIssuanceProvider(),
+    await TestBed.configureTestingModule({imports:[PosPageComponent],providers:[provideZonelessChangeDetection(),provideRouter([]),provideHttpClient(withXhr()),provideHttpClientTesting(),fiscalIssuanceProvider(),
       {provide:AuthService,useValue:createAuthDouble({credentialChanges$: EMPTY, getSessionId:()=>token,me:()=>of({id:"synthetic-owner",username:"qa",email:"synthetic-owner@example.invalid",roles:["CAJERO"]})})},
       {provide:WarehouseService,useValue:{list:()=>of([{id:1,code:"SYN",name:"Synthetic store",active:true}])}},
       {provide:CashRegisterService,useValue:cash},{provide:PosService,useValue:pos},{provide:ConfirmDialogService,useValue:confirm},

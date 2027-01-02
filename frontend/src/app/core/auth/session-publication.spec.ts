@@ -1,5 +1,5 @@
 import { coordinatedRequest } from './testing/coordinated-request';
-import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClient, withXhr } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { firstValueFrom } from 'rxjs';
@@ -11,7 +11,7 @@ it('publishes both completed logins even when their synthetic credentials are id
   const storageKey = 'erp_pos_session:localhost';
   const original = localStorage.getItem(storageKey);
   localStorage.removeItem(storageKey);
-  TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+  TestBed.configureTestingModule({ providers: [provideHttpClient(withXhr()), provideHttpClientTesting()] });
   const auth = TestBed.inject(AuthService);
   const http = TestBed.inject(HttpTestingController);
   const observed = vi.fn();
@@ -38,7 +38,7 @@ it('publishes a new verification boundary on a cached-document restore', async (
   const storageKey = 'erp_pos_session:localhost';
   const original = localStorage.getItem(storageKey);
   localStorage.removeItem(storageKey);
-  TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+  TestBed.configureTestingModule({ providers: [provideHttpClient(withXhr()), provideHttpClientTesting()] });
   const auth = TestBed.inject(AuthService);
   const http = TestBed.inject(HttpTestingController);
   const observed = vi.fn();

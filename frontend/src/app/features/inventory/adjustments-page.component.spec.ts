@@ -1,5 +1,5 @@
 import '../../core/auth/testing/csrf-contract';
-import { HttpInterceptorFn, HttpRequest, provideHttpClient, withInterceptors } from "@angular/common/http";
+import { HttpInterceptorFn, HttpRequest, provideHttpClient, withInterceptors, withXhr } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
 import { TestBed } from "@angular/core/testing";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -44,7 +44,7 @@ describe("AdjustmentsPageComponent commercial confirmation", () => {
     };
     TestBed.configureTestingModule({
       imports: [AdjustmentsPageComponent],
-      providers: [provideHttpClient(withInterceptors([trace, jwtInterceptor])), provideHttpClientTesting()],
+      providers: [provideHttpClient(withXhr(), withInterceptors([trace, jwtInterceptor])), provideHttpClientTesting()],
     });
     http = TestBed.inject(HttpTestingController);
     dialog = TestBed.inject(ConfirmDialogService);

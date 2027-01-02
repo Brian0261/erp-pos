@@ -15,8 +15,8 @@ import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MvcResult;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 /**
  * SEC-CREDENTIAL-1: la rotacion formal (cambio propio de contrasena y cierre efectivo de las demas sesiones propias) sustituye
@@ -55,7 +55,7 @@ class SessionRotationCsrfIntegrationTest extends AbstractSessionIntegrationTest 
         JsonNode page = json.readTree(mockMvc.perform(get(SESSIONS).with(session(predecessor))).andReturn()
                 .getResponse().getContentAsString());
         List<String> refs = new ArrayList<>();
-        page.path("otherSessions").forEach(entry -> refs.add(entry.path("sessionRef").asText()));
+        page.path("otherSessions").forEach(entry -> refs.add(entry.path("sessionRef").asString()));
         assertEquals(1, refs.size(), "the other session of the same account is listed");
 
         var body = json.createObjectNode().put("currentPassword", "synthetic-" + user)
@@ -65,7 +65,7 @@ class SessionRotationCsrfIntegrationTest extends AbstractSessionIntegrationTest 
                 .contentType(MediaType.APPLICATION_JSON).content(body.toString())).andReturn();
         assertEquals(200, result.getResponse().getStatus());
         JsonNode state = json.readTree(result.getResponse().getContentAsString());
-        assertEquals("APPLIED", state.path("result").asText());
+        assertEquals("APPLIED", state.path("result").asString());
         String successor = SessionTestSupport.handleOf(result, state.path("session"));
 
         assertCsrfBoundary(user, predecessor, successor);
@@ -99,7 +99,7 @@ class SessionRotationCsrfIntegrationTest extends AbstractSessionIntegrationTest 
         String mixed = new SessionTestSupport.Handle(after.cookie(), after.binding(), before.csrf()).value();
         MvcResult rejected = protectedRequest(user, foreign, mixed);
         assertEquals(403, rejected.getResponse().getStatus(), "the predecessor's CSRF token does not authorize the successor's requests");
-        assertEquals("CSRF_REJECTED", json.readTree(rejected.getResponse().getContentAsString()).path("code").asText());
+        assertEquals("CSRF_REJECTED", json.readTree(rejected.getResponse().getContentAsString()).path("code").asString());
         assertEquals("not-applied", rejected.getResponse().getHeader("X-Inktoy-Auth-Outcome"), "the request never reached the controller");
         assertFalse(rejected.getResponse().containsHeader("Set-Cookie"), "a rejected request emits no cookie");
         assertTrue(snapshot.equals(effects(user, foreign)), "a rejected request leaves no effect");

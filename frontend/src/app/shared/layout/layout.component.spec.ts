@@ -1,9 +1,9 @@
 import { coordinatedRequest } from '../../core/auth/testing/coordinated-request';
 import '../../core/auth/testing/csrf-contract';
 import { page as browserPage } from 'vitest/browser';
-import { HttpClient, provideHttpClient, withInterceptors } from '@angular/common/http';
+import { HttpClient, provideHttpClient, withInterceptors, withXhr } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { Component, NgZone, afterNextRender, provideZonelessChangeDetection, signal } from '@angular/core';
+import { Component, NgZone, afterNextRender, provideZonelessChangeDetection, signal, ChangeDetectionStrategy } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { NavigationEnd, provideRouter, Router } from '@angular/router';
 import { RouterTestingHarness } from '@angular/router/testing';
@@ -19,13 +19,16 @@ import { PosStateService } from '../../features/sales/data/pos-state.service';
 import { ConfirmDialogService } from '../dialogs/confirm-dialog.service';
 import { LayoutComponent } from './layout.component';
 
-@Component({ template: '<p>Hijo sintético</p>' })
+@Component({ changeDetection: ChangeDetectionStrategy.Eager,
+ template: '<p>Hijo sintético</p>' })
 class Child {}
 
-@Component({ template: '@if (shown()) { <button type="button" id="screen-action">Acción sintética</button> }' })
+@Component({ changeDetection: ChangeDetectionStrategy.Eager,
+ template: '@if (shown()) { <button type="button" id="screen-action">Acción sintética</button> }' })
 class FocusChild { readonly shown = signal(true); }
 
-@Component({ template: '<button type="button" id="screen-own-focus">Foco propio</button>' })
+@Component({ changeDetection: ChangeDetectionStrategy.Eager,
+ template: '<button type="button" id="screen-own-focus">Foco propio</button>' })
 class SelfFocusChild {
   constructor() { afterNextRender(() => document.getElementById('screen-own-focus')?.focus()); }
 }
@@ -78,7 +81,7 @@ describe('Layout profile session ownership', () => {
         { path: 'focus', component: FocusChild }, { path: 'focus-own', component: SelfFocusChild },
         { ...pos, component: Child }, { ...createOrder, component: Child },
       ] }]),
-      provideHttpClient(withInterceptors([
+      provideHttpClient(withXhr(), withInterceptors([
         jwtInterceptor,
         (request, next) => {
           if (me(request)) onProfileRequest?.();

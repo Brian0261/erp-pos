@@ -19,7 +19,7 @@ Push-Location -LiteralPath $work
 try {
     $listing = @(& jar tf $webArtifact)
     Assert-Exit
-    $deps = @($listing | Where-Object { $_ -match '^BOOT-INF/lib/(bcprov-jdk18on|spring-security-crypto|spring-jcl|postgresql)-[\w.-]+\.jar$' })
+    $deps = @($listing | Where-Object { $_ -match '^BOOT-INF/lib/(bcprov-jdk18on|spring-security-crypto|commons-logging|postgresql)-[\w.-]+\.jar$' })
     if ($deps.Count -ne 4) { throw 'Dependencias de mantenimiento inesperadas.' }
     $shared = @($listing | Where-Object {
         $_ -match '^BOOT-INF/classes/(security/password-blocklist\.(sha256|LICENSE)|com/erppos/backend/erp/security/(application/password/PasswordPolicy|infrastructure/credential/MixedPasswordEncoder)(\$[^/]+)?\.class)$'

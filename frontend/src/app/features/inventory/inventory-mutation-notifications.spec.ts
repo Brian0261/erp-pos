@@ -1,4 +1,4 @@
-import { provideHttpClient } from "@angular/common/http";
+import { provideHttpClient, withXhr } from "@angular/common/http";
 import { HttpTestingController, provideHttpClientTesting } from "@angular/common/http/testing";
 import { TestBed } from "@angular/core/testing";
 import { provideRouter } from "@angular/router";
@@ -19,7 +19,7 @@ describe("Notificaciones de movimientos de inventario en Zoneless", () => {
   beforeEach(() => {
     localStorage.setItem('erp_pos_session:localhost', "synthetic-stock");
     TestBed.configureTestingModule({ providers: [
-      provideRouter([]), provideHttpClient(), provideHttpClientTesting(),
+      provideRouter([]), provideHttpClient(withXhr()), provideHttpClientTesting(),
       { provide: WarehouseService, useValue: { list: () => of([
         { id: 1, name: "Origen QA", active: true, type: "STORE" },
         { id: 2, name: "Destino QA", active: true, type: "STORE" },

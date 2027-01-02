@@ -33,6 +33,9 @@ import {
 import { Blocked, parseArgs, rawRequest, resolveBaseUrlTarget } from './verify-nginx-headers.mjs';
 
 const sources = loadRepositorySources();
+// PREPROD-GATE-1 P1: el Dockerfile ahora tambien tiene una etapa `production` (repite la misma base y los mismos COPY). Las pruebas de mutacion
+// de SEC-HEADERS-1 ejercen la etapa FINAL (local); la etapa `production` la cubre `nginx-production.test.mjs`.
+const localStageDockerfile = sources.dockerfile.replace(/# PREPROD-GATE-1 P1: variante productiva[\s\S]*?(?=# Etapa final)/, '');
 
 /** Cambia exactamente una aparicion de `from`; si la fuente cambia de forma, la prueba falla en vez de pasar en vacio. */
 function mutate(text, from, to) {
@@ -182,14 +185,14 @@ describe('SEC-HEADERS-1 image, build and generated shell', () => {
   it('rejects a floating, unpinned or malformed final image', () => {
     const { reference } = nginxImageReference(sources.dockerfile);
     for (const replacement of ['nginx:alpine', 'nginx:latest', 'nginx:1.31.11-alpine', `nginx:alpine@${reference.split('@')[1]}`, `nginx:1.31.11-alpine@sha256:${'0'.repeat(63)}`, 'evil/nginx:1.31.11-alpine@sha256:' + '0'.repeat(64)]) {
-      assert.throws(() => validateDockerfile(mutate(sources.dockerfile, reference, replacement)), /NGINX_IMAGE_NOT_PINNED/, replacement);
+      assert.throws(() => validateDockerfile(mutate(localStageDockerfile, reference, replacement)), /NGINX_IMAGE_NOT_PINNED/, replacement);
     }
   });
 
   it('keeps the snippet outside conf.d and requires it in the image', () => {
-    assert.throws(() => validateDockerfile(mutate(sources.dockerfile, '/etc/nginx/inktoy/security-headers.conf', '/etc/nginx/conf.d/security-headers.conf')), /SNIPPET/);
-    assert.throws(() => validateDockerfile(mutate(sources.dockerfile, 'COPY nginx-security-headers.conf /etc/nginx/inktoy/security-headers.conf', '')), /SNIPPET/);
-    assert.throws(() => validateDockerfile(mutate(sources.dockerfile, 'COPY nginx.conf /etc/nginx/conf.d/default.conf', '')), /NGINX_CONF/);
+    assert.throws(() => validateDockerfile(mutate(localStageDockerfile, '/etc/nginx/inktoy/security-headers.conf', '/etc/nginx/conf.d/security-headers.conf')), /SNIPPET/);
+    assert.throws(() => validateDockerfile(mutate(localStageDockerfile, 'COPY nginx-security-headers.conf /etc/nginx/inktoy/security-headers.conf', '')), /SNIPPET/);
+    assert.throws(() => validateDockerfile(mutate(localStageDockerfile, 'COPY nginx.conf /etc/nginx/conf.d/default.conf', '')), /NGINX_CONF/);
   });
 
   it('requires critical CSS inlining to stay disabled with the rest of the optimization intact', () => {
